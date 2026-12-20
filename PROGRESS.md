@@ -25,3 +25,5 @@ Lash check: original Ribbon is a held cast, spellSystem polls spellHeld2, tap gi
 Step 7a worm beauty pushing: parked 63 m segmented worm beside spawn, mouth, teeth, ring grooves, spine NaN guard, warmUp gate. Gate pending.
 Step 7a worm beauty commit 62bbbad pushed, gate pending.
 Step 7b worm shadow pushing: depth vertex reuses wormSkinPoint, 2 cascades, terrainDepth fragment. Gate pending.
+Step 7b worm shadow commit 4a49a5f pushed, gate pending.
+Step 7c worm prepass pushing: wormPrepass vertex, shared prepass fragment, vMask 0. Gate pending.

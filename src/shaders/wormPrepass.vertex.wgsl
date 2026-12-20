@@ -1,16 +1,18 @@
-// Depth-prepass vertex shader for the sandworm. World-space positions in,
-// linear view depth out through the shared prepass fragment stage.
-
+#include<snowWorm>
 attribute position: vec3f;
-
+attribute normal: vec3f;
+attribute wormData: vec4f;
 uniform viewProjection: mat4x4f;
-
+uniform wormCount: f32;
+uniform wormTime: f32;
+var wormTex: texture_2d<f32>;
+var wormTexSampler: sampler;
 varying vViewZ: f32;
 varying vMask: f32;
-
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
-    let clip = uniforms.viewProjection * vec4f(vertexInputs.position, 1.0);
+    let world = wormSkinPoint(wormTex, uniforms.wormCount, vertexInputs.wormData.x, vertexInputs.position);
+    let clip = uniforms.viewProjection * vec4f(world, 1.0);
     vertexOutputs.vViewZ = clip.w;
     vertexOutputs.vMask = 0.0;
     vertexOutputs.position = clip;
