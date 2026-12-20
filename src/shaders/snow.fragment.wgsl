@@ -317,18 +317,18 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Snow albedo sits in a narrow, high, slightly blue band. It is never 1.0:
     // pushing albedo to white is what produces the blown-out clipped highlights
     // that read as "untextured white blob" rather than as snow.
-    var albedo = vec3f(0.855, 0.885, 0.945);
+    var albedo = vec3f(0.62, 0.42, 0.24);
     var roughness = 0.62;
     var f0 = vec3f(0.028);
     var thickness = 1.0; // 1 = deep drift, 0 = thin crust
 
     // Compressed snow: denser, darker, tighter specular, scatters less.
-    albedo = mix(albedo, vec3f(0.62, 0.665, 0.755), compression * 0.85);
+    albedo = mix(albedo, vec3f(0.46, 0.30, 0.165), compression * 0.85);
     roughness = mix(roughness, 0.34, compression);
     thickness = mix(thickness, 0.35, compression);
 
     // Refrozen ice: smooth and genuinely reflective.
-    albedo = mix(albedo, vec3f(0.42, 0.56, 0.70), iceAmount * 0.8);
+    albedo = mix(albedo, vec3f(0.34, 0.22, 0.13), iceAmount * 0.8);
     roughness = mix(roughness, 0.07, iceAmount);
     f0 = mix(f0, vec3f(0.045), iceAmount);
     thickness = mix(thickness, 0.15, iceAmount);
@@ -338,7 +338,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let rockExposed = rockMask * smoothstep(0.32, 0.66, 1.0 - N.y);
     if (rockExposed > 0.001) {
         let rn = noise2(world.xz * 2.3) * 0.5 + 0.5;
-        let rockCol = mix(vec3f(0.055, 0.058, 0.068), vec3f(0.115, 0.112, 0.118), rn);
+        let rockCol = mix(vec3f(0.045, 0.035, 0.028), vec3f(0.11, 0.085, 0.065), rn);
         albedo = mix(albedo, rockCol, rockExposed);
         roughness = mix(roughness, 0.85, rockExposed);
         thickness = mix(thickness, 0.0, rockExposed);
@@ -368,7 +368,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     //     sky out of it.
     if (deformBerm > 0.002) {
         let loose = clamp(deformBerm * 5.0, 0.0, 1.0);
-        albedo = mix(albedo, vec3f(0.895, 0.920, 0.965), loose * 0.55);
+        albedo = mix(albedo, vec3f(0.70, 0.49, 0.29), loose * 0.55);
         roughness = mix(roughness, 0.78, loose * 0.7);
         thickness = mix(thickness, 1.0, loose * 0.6);
         // Broken snow has crystal faces pointing everywhere, which is where the
@@ -508,7 +508,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     //     is blue and not grey. The tint is the same `deepTint` the subsurface
     //     term uses, and tying it to the darkening rather than to `deformDepth`
     //     means the two can never drift apart.
-    let caveTint = mix(vec3f(1.0), vec3f(0.55, 0.72, 1.0), (1.0 - ao) * 0.95);
+    let caveTint = mix(vec3f(1.0), vec3f(0.98, 0.66, 0.42), (1.0 - ao) * 0.95);
     color *= ao * caveTint;
 
     // ------------------------------------------------------- aerial perspective

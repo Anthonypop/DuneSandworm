@@ -137,3 +137,6 @@ CEO owns main.js, the debug panel, safe mode, integration, push, and Vercel veri
 
 Debug tools shipped with the fix: F2 debug panel (fps, camera, rider, ground height, sun, exposure, adapter, last error on screen, system toggles), ?debug=1, and ?safe=1 forcing original Snow Flow sun, exposure and post values with worm, props and objectives hidden.
 Screenshot gates: title, gameplay POV, debug overlay. Final proof is Anthony desktop Chrome or parent driving his Chrome. UI alone never counts as playable.
+
+## Round 5 expansion: 101 agents (Anthony order, Dec 20 18:43 HKT)
+CEO + original 30 + 70 new in 7 departments of 10: A Reading Academy, B Shader Lab, C Worm Division, D World and Art, E Gameplay, F QA and Screenshot, G Release and Comms. New 70 write notes/prototypes/reviews in docs/company/r5x-*.md, never edit owned files directly, propose diffs through owners or CEO. Original 30 reassigned to cross-check pairs, root-cause ranking, Step 2 palette preparation (docs/company/r5b-*.md). Step 1 screenshot gate PASSED in Anthony Chrome Dec 20 18:41-18:43 HKT: snow scene renders, W moves downhill with track, camera follows. Green base commit 25e6800. Build one system at a time with gates. No em dashes.

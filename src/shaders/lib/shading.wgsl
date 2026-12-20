@@ -84,8 +84,8 @@ fn snowSubsurface(
     // Deeper snow scatters longer and comes back bluer, because red is absorbed
     // first over any appreciable path length. This is the entire reason snow
     // shadows are blue rather than merely dark.
-    let shallowTint = vec3f(0.94, 0.965, 1.0);
-    let deepTint = vec3f(0.55, 0.72, 1.0);
+    let shallowTint = vec3f(1.0, 0.90, 0.76);
+    let deepTint = vec3f(0.98, 0.66, 0.42);
     let tint = mix(shallowTint, deepTint, clamp(thickness * radius, 0.0, 1.0));
 
     // Lobe width and amplitude both key off thickness, and both run the

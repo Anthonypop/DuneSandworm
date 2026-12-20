@@ -49,8 +49,8 @@ fn shadeRidge(hit: RidgeHit, dir: vec3f) -> vec3f {
     let steep = 1.0 - N.y;
     let snowMask = clamp(1.0 - smoothstep(0.46, 0.80, steep), 0.0, 1.0);
 
-    let rock = vec3f(0.052, 0.055, 0.066);
-    let snow = vec3f(0.855, 0.885, 0.945);
+    let rock = vec3f(0.075, 0.058, 0.042);
+    let snow = vec3f(0.62, 0.45, 0.28);
     let albedo = mix(rock, snow, snowMask);
 
     let shadow = ridgeShadow(hit.pos, hit.height, L, uniforms.ridgeAmp);
@@ -194,7 +194,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
         // Lit from below-ish by a low sun, so the underside catches warmth.
         let sunLit = pow(max(0.0, mu * 0.5 + 0.5), 3.0);
-        let cloudCol = mix(vec3f(0.52, 0.60, 0.74), uniforms.sunColor * 1.35, sunLit * 0.75);
+        let cloudCol = mix(vec3f(0.62, 0.58, 0.52), uniforms.sunColor * 1.35, sunLit * 0.75);
         col = mix(col, cloudCol * (0.55 + uniforms.sunIntensity * 0.06), cloud * 0.62);
     }
 

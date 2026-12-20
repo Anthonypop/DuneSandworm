@@ -253,9 +253,9 @@ export class Sky {
         // Lambertian re-emission: L = albedo * E / PI.
         const k = 1 / Math.PI;
         this.groundBounce.set(
-            SNOW_ALBEDO[0] * er * k,
-            SNOW_ALBEDO[1] * eg * k,
-            SNOW_ALBEDO[2] * eb * k
+            SAND_ALBEDO[0] * er * k,
+            SAND_ALBEDO[1] * eg * k,
+            SAND_ALBEDO[2] * eb * k
         );
     }
 
@@ -354,7 +354,7 @@ export class Sky {
         m.setFloat("sunIntensity", this.sunScale);
         m.setFloat("time", time);
         m.setVector2("windDir", _wind);
-        m.setFloat("cloudAmount", 0.55);
+        m.setFloat("cloudAmount", 0.35);
 
         // The far range. Lit by the same radiance and the same SH the snow is —
         // see `shadeRidge` in the fragment shader.
@@ -384,4 +384,4 @@ const _irrTmp = new Float32Array(3);
 const _wind = new Vector2(0, 1);
 
 /** Fresh snow reflects most of what hits it, slightly more at the blue end. */
-const SNOW_ALBEDO = [0.83, 0.86, 0.91];
+const SAND_ALBEDO = [0.60, 0.44, 0.27];
