@@ -33,3 +33,7 @@ Step 8 riding commit 55e8b0b pushed, gate pending.
 Step 9 spice loop plus HUD pushing: 12 spice, 120 s, compass arrow plus distance, speed, R restart, DOM only. Gate pending.
 Step 9 spice commit f18d662 pushed, gate pending.
 Step 10 procedural audio pushing: wind noise, worm rumble, speed tracked, M mute, gesture start. Gate pending.
+Step 10 audio commit 436508a pushed, gate pending.
+Max shaders pass 1 pushing: worm sun rim, hint reads hold 2 lash. Gate pending.
+Round 8 headcount: workflow sandworm-round8-100, 100 of 100 employee notes in docs/company/r8-*.md. CEO integrated and pushed steps 4b, 7a, 7b, 7c, 8, 9, 10, max shaders 1.
+Next: parent screenshot gate on live link for scarf speed/carve, worm beauty/shadow/prepass, riding, spice HUD, audio check by ear.

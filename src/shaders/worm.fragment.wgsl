@@ -82,6 +82,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let upBounce = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR) * uniforms.ambientIntensity * 0.4 * upBounce;
     color += albedo * INV_PI * irradiance * ao;
+    // sun rim on hide silhouette, warm spice edge
+    let rim = pow(1.0 - NdotV, 3.0) * clamp(NdotL * 0.5 + 0.5, 0.0, 1.0);
+    color += sun * vec3f(0.30, 0.13, 0.04) * rim * 0.35 * shadow * f32(slot == 0);
     if (slot == 2) {
         color += vec3f(0.45, 0.12, 0.02) * (0.015 + 0.10 * uniforms.wormMouth) * ao;
     }
