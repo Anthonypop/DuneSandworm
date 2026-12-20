@@ -24,7 +24,7 @@
  * `shafts` carries a forced output texture, which does three things at once: it
  * gives the temporal resolve somewhere persistent to land, it means `shafts`
  * allocates no target of its own, and it puts the resolved frame in a texture
- * this class owns, so `bloomA` and `dof` can read the full-resolution scene
+ * this class owns — so `bloomA` and `dof` can read the full-resolution scene
  * even though the chain has moved on to sixteenth-resolution bloom levels by
  * then. Two history textures, alternating, because a pass may not sample the
  * target it is writing to.
@@ -33,7 +33,7 @@
  *
  * Toggling a post-process off detaches it from the camera and reshuffles which
  * texture every remaining pass renders into, mid-frame. Instead each pass
- * early-outs in its own shader and becomes a full-screen copy, a fraction of a
+ * early-outs in its own shader and becomes a full-screen copy — a fraction of a
  * millisecond, for a settings overlay that is hidden by default.
  *
  * ## Jitter
@@ -45,7 +45,7 @@
  * matrix elements that shear clip x and y by w, and freezes the result so nothing
  * recomputes it mid-frame. The depth prepass and the beauty pass both read
  * `scene.getTransformMatrix()`, so both get the same jittered matrix and line up
- * to the subpixel, which they have to, or the resolve integrates two different
+ * to the subpixel — which they have to, or the resolve integrates two different
  * samplings of the same surface.
  */
 
@@ -73,7 +73,7 @@ const TONEMAP_MODES = { agx: 0, aces: 1, none: 2 };
 /**
  * Halton(2,3). Eight subpixel positions, low-discrepancy so the accumulated
  * sample pattern is even at every prefix length rather than only after all eight
- * which matters because the history is continuously being partially rejected
+ * — which matters because the history is continuously being partially rejected
  * and rarely gets a clean run of eight.
  */
 const JITTER = buildHalton(8);
@@ -116,18 +116,10 @@ export class PostChain {
         this.time = 0;
 
         /**
-         * 0..1, written each frame by the ride state. Drives the radial smear,
-         * the blown sand strands, the chromatic edge and a deeper vignette in
-         * the display transform.
+         * 0..1, written each frame by the surf state. Drives the radial smear
+         * and the spindrift strands in the display transform.
          */
         this.speedStreak = 0;
-
-        /**
-         * The eased value actually sent to the composite. Fast attack, slow
-         * release, so speed effects swell in with a breach and settle out
-         * after landing instead of popping frame to frame.
-         */
-        this._streakShown = 0;
 
         /** Eased focal distance, metres. Tracks the spring arm. */
         this.focusDist = 6.2;
@@ -163,10 +155,10 @@ export class PostChain {
             ["sunUV", "sunOnScreen", "sunColor", "enabled", "strength", "aspect"],
             ["depthTex"], Constants.TEXTURETYPE_HALF_FLOAT);
         this.bloomA = this._pass("snowBloomDown", 0.25,
-            ["srcTexel", "prefilter", "curve", "exposure"], ["sourceTex"],
+            ["srcTexel", "prefilter", "curve"], ["sourceTex"],
             Constants.TEXTURETYPE_HALF_FLOAT);
         this.bloomB = this._pass("snowBloomDown", 0.25,
-            ["srcTexel", "prefilter", "curve", "exposure"], ["sourceTex"],
+            ["srcTexel", "prefilter", "curve"], ["sourceTex"],
             Constants.TEXTURETYPE_HALF_FLOAT);
         this.bloomC = this._pass("snowBloomBlur", 0.0625, ["srcTexel"], [],
             Constants.TEXTURETYPE_HALF_FLOAT);
@@ -175,12 +167,11 @@ export class PostChain {
             Constants.TEXTURETYPE_HALF_FLOAT);
         this.composite = this._pass("snowTonemap", 1.0,
             ["exposure", "contrast", "mode", "grainAmount", "time", "vignette",
-             "speedStreak", "bloomAmount", "shaftAmount", "warmGrade",
-             "aspect", "invRes"],
+             "speedStreak", "bloomAmount", "shaftAmount"],
             ["bloomNear", "bloomFar", "shaftsTex"], Constants.TEXTURETYPE_HALF_FLOAT);
         this.sharpen = this._pass("snowSharpen", 1.0, ["invRes", "amount"], [],
             // The last stage before the swapchain, and the only one working on
-            // display-encoded values, eight bits is exactly what it needs.
+            // display-encoded values — eight bits is exactly what it needs.
             Constants.TEXTURETYPE_UNSIGNED_BYTE);
 
         this.passes = [
@@ -221,7 +212,7 @@ export class PostChain {
         );
         t.wrapU = Constants.TEXTURE_CLAMP_ADDRESSMODE;
         t.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
-        // Never rendered by the scene, the temporal resolve writes it directly.
+        // Never rendered by the scene — the temporal resolve writes it directly.
         t.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
         t.renderList = [];
         return t;
@@ -295,9 +286,6 @@ export class PostChain {
             e.setFloat("prefilter", 1);
             const c = this._bloomCurve;
             e.setFloat4("curve", c.x, c.y, c.z, c.w);
-            // The prefilter thresholds in exposed units, matching the
-            // composite, which adds bloom after exposure.
-            e.setFloat("exposure", S.exposure);
             e.setTexture("sourceTex", this.history[this._k]);
         };
 
@@ -307,18 +295,14 @@ export class PostChain {
             e.setFloat2("srcTexel", t.x * 2, t.y * 2);
             e.setFloat("prefilter", 0);
             e.setFloat4("curve", 0, 0, 0, 0);
-            e.setFloat("exposure", S.exposure);
             e.setTextureFromPostProcessOutput("sourceTex", this.bloomA);
         };
 
         this.bloomC.onApply = (e) => {
-            // Spread wider than one texel: this is the level that has to read
-            // as haze in the air rather than as a ring around the sun. The
-            // kernel reaches two steps each way, so 1.7 texels per step puts
-            // the halo edge near 3.4 coarse texels out, wider and softer
-            // than the round 1 tent at the same total energy.
+            // Spread wider than one texel: this is the level that has to read as
+            // haze in the air rather than as a ring around the sun.
             const t = _texelOf(this.bloomB, _tmpTexel);
-            e.setFloat2("srcTexel", t.x * 1.7, t.y * 1.7);
+            e.setFloat2("srcTexel", t.x * 2.0, t.y * 2.0);
         };
 
         this.dof.onApply = (e) => {
@@ -340,21 +324,11 @@ export class PostChain {
             e.setFloat("mode", TONEMAP_MODES[S.tonemap] ?? 0);
             e.setFloat("grainAmount", S.grain ? S.grainStrength : 0);
             e.setFloat("time", this.time);
-            // Warm corner falloff, tuned for a bright desert frame. Reads a
-            // settings key when one exists and falls back to the tuned
-            // default until then.
-            e.setFloat("vignette", S.vignetteStrength ?? 0.32);
-            // The warm filmic grade rides the existing sun warmth slider, so
-            // sky, sun and grade cool down together from one control.
-            e.setFloat("warmGrade", S.sunTempWarm ?? 1);
+            e.setFloat("vignette", 0.22);
             e.setFloat(
                 "speedStreak",
-                S.windStreaks ? this._streakShown * S.streakStrength : 0
+                S.windStreaks ? this.speedStreak * S.streakStrength : 0
             );
-            e.setFloat(
-                "aspect", this.engine.getRenderWidth() / this.engine.getRenderHeight()
-            );
-            e.setVector2("invRes", this._invRes);
             e.setFloat("bloomAmount", S.bloom ? S.bloomStrength : 0);
             e.setFloat("shaftAmount", S.showLightShafts ? 1 : 0);
             e.setTextureFromPostProcessOutput("bloomNear", this.bloomA);
@@ -373,7 +347,7 @@ export class PostChain {
      * everything the screen-space passes derive from the camera.
      *
      * Must run after the rig has moved the camera and set its field of view, and
-     * before `scene.render()`, the depth prepass and the beauty pass both take
+     * before `scene.render()` — the depth prepass and the beauty pass both take
      * their matrix from the scene at render time.
      *
      * @param {number} dt
@@ -383,12 +357,6 @@ export class PostChain {
     update(dt, streak, focus) {
         this.time += dt;
         if (streak !== undefined) this.speedStreak = streak;
-        // Ease the shown streak: attack near 10/s so a breach swells the
-        // speed effects in over a tenth of a second, release near 3.5/s so
-        // they settle gently after landing. Frame-rate independent form.
-        const rate = this.speedStreak > this._streakShown ? 10 : 3.5;
-        this._streakShown += (this.speedStreak - this._streakShown)
-            * (1 - Math.exp(-rate * Math.max(dt, 0)));
         if (focus !== undefined) {
             // Eased: a focal plane that snaps when the spring arm re-lengthens is
             // the one thing a restrained depth of field can still make obvious.
@@ -423,19 +391,12 @@ export class PostChain {
 
         // ---- bloom knee ----------------------------------------------------
         // Threshold in exposed units, so it does not move when the exposure
-        // slider does. The prefilter applies exposure before the knee, which
-        // the composite always assumed. Estimates from the shading maths at
-        // default settings: lit sand exposes near 0.6 in red, sun-facing
-        // crests near 0.75, horizon haze and the sun disc far above 1. A
-        // threshold of 0.95 with a 0.40 knee starts the soft ramp at 0.55,
-        // so dune faces contribute almost nothing, crests glow a whisper,
-        // and true highlights bloom hard. Spice is handled by colour inside
-        // the prefilter shader: its emissive exposes near 0.15 in red, far
-        // below any brightness threshold that keeps sand clean, so the
-        // spice gate scales the knee down to 0.12 and adds gain. Retune
-        // against a live frame on Anthony desktop Chrome.
-        const th = 0.95;
-        const knee = 0.40;
+        // slider does. Sunlit snow here exposes to ~1.26, so anything near 1.0
+        // puts the entire lit half of the frame above the knee and the bloom
+        // becomes a uniform milky veil. At 3.0 the field sits a stop and a half
+        // below it and only the sun disc, the glints and lit spray reach it.
+        const th = 3.0;
+        const knee = 1.4;
         this._bloomCurve.x = th;
         this._bloomCurve.y = th - knee;
         this._bloomCurve.z = knee * 2;
@@ -477,7 +438,7 @@ export class PostChain {
         if (this._historyValid < 1) this._historyValid += 0.5;
     }
 
-    /** Discard the temporal history, after a teleport, or a resolution change. */
+    /** Discard the temporal history — after a teleport, or a resolution change. */
     resetHistory() {
         this._historyValid = 0;
     }

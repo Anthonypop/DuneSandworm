@@ -32,14 +32,13 @@ import {
 } from "./figure.js";
 
 // ------------------------------------------------------------- material slots
-export const M_ROBE = 0;     // stillsuit body, near-black warm charcoal
-export const M_MANTLE = 1;   // cloak and mantle, dusty dark umber
-export const M_TUNIC = 2;    // sand cloth under-layer
-export const M_LEATHER = 3;  // belt, boots, gloves, straps
-export const M_SKIN = 4;     // face, deep in shade under the hood
-export const M_TRIM = 5;     // spice orange: face wrap, bands, cuffs
-export const M_FUR = 6;      // hood rim trim, sandy and short
-export const M_HOOK = 7;     // maker hooks, pale bone
+export const M_ROBE = 0;     // deep indigo wool
+export const M_MANTLE = 1;   // lighter blue-grey over-mantle
+export const M_TUNIC = 2;    // pale cream under-layer
+export const M_LEATHER = 3;  // belt and boots
+export const M_SKIN = 4;     // face, deep in shade
+export const M_TRIM = 5;     // pale blue banding
+export const M_FUR = 6;      // hood and cuff trim
 
 /** Segments around a limb. 14 is smooth at the distances this is seen from. */
 const SEG = 14;
@@ -244,21 +243,6 @@ function limbRings(x0, y0, z0, x1, y1, z1, r0, r1, steps, boneA, boneB, ao, from
     return out;
 }
 
-/**
- * A strap band around a limb or the torso: three rings, the middle one pushed
- * out a little so the band catches light as a raised strap with soft edges.
- * Spice orange bands on the dark suit are the rider accent, so they sit where
- * the cloak and skirt leave the body visible: face, forearms, shins, boots.
- */
-function band(B, cx, cy, cz, rx, rz, halfH, matId, bones) {
-    const rings = [
-        ring(cx, cy - halfH, cz, rx, rz, 0.55, bones),
-        ring(cx, cy, cz, rx + 0.006, rz + 0.006, 0.62, bones),
-        ring(cx, cy + halfH, cz, rx, rz, 0.55, bones),
-    ];
-    loft(B, rings, matId, [0, 0, 1], false, false);
-}
-
 // -----------------------------------------------------------------------------
 //  Body
 // -----------------------------------------------------------------------------
@@ -277,14 +261,14 @@ export function buildBody(scene) {
     const torso = [];
     const TORSO = [
         [0.88, 0.150, 0.120], [0.98, 0.142, 0.113], [1.06, 0.134, 0.106],
-        [1.14, 0.140, 0.109], [1.22, 0.158, 0.118], [1.30, 0.178, 0.128],
-        [1.38, 0.184, 0.128], [1.44, 0.168, 0.118],
+        [1.14, 0.140, 0.109], [1.22, 0.156, 0.118], [1.30, 0.172, 0.126],
+        [1.38, 0.176, 0.126], [1.44, 0.160, 0.116],
     ];
     for (let i = 0; i < TORSO.length; i++) {
         const [y, rx, rz] = TORSO[i];
         torso.push(ring(0, y, 0, rx, rz, 0.72, spineBones(y)));
     }
-    loft(B, torso, M_ROBE, [0, 0, 1], true, false);
+    loft(B, torso, M_TRIM, [0, 0, 1], true, false);
 
     // ---- belt -------------------------------------------------------------
     const belt = [
@@ -293,13 +277,6 @@ export function buildBody(scene) {
         ring(0, 1.035, 0, 0.152, 0.123, 0.62, spineBones(1.035)),
     ];
     loft(B, belt, M_LEATHER, [0, 0, 1], false, false);
-
-    // Spice sash over the belt and a chest harness band. The cloak covers
-    // much of the chest today; both bands read the moment the garment panels
-    // become scarf and cloak, and the sash peeks above the skirt meanwhile.
-    band(B, 0, 1.005, 0, 0.162, 0.132, 0.020, M_TRIM, spineBones(1.005));
-    band(B, 0, 1.315, 0, 0.182, 0.132, 0.026, M_TRIM, spineBones(1.315));
-    band(B, 0, 1.205, 0, 0.164, 0.124, 0.016, M_LEATHER, spineBones(1.205));
 
     // ---- neck + head ------------------------------------------------------
     const neck = [
@@ -326,34 +303,14 @@ export function buildBody(scene) {
     }
     loft(B, head, M_SKIN, [0, 0, 1], true, true);
 
-    // The spice orange face wrap across the lower face. It stops the
-    // shadowed skull reading as an empty hood, and it is the brightest accent
-    // on the figure, placed where the eye lands first.
+    // A scarf across the lower face, as in the reference. It is what stops the
+    // shadowed skull reading as an empty hood.
     const scarf = [
         ring(0, 1.560, 0.010, 0.086, 0.092, 0.30, [B_HEAD, 1, 0, 0]),
         ring(0, 1.600, 0.012, 0.094, 0.100, 0.34, [B_HEAD, 1, 0, 0]),
         ring(0, 1.638, 0.008, 0.092, 0.098, 0.30, [B_HEAD, 1, 0, 0]),
     ];
     loft(B, scarf, M_TRIM, [0, 0, 1], false, false);
-
-    // Goggle strap across the eyes with a thin spice line above it. A full
-    // ring reads as a strap from every angle, which is all a lens needs at
-    // this distance.
-    band(B, 0, 1.682, 0.008, 0.096, 0.103, 0.021, M_LEATHER, [B_HEAD, 1, 0, 0]);
-    band(B, 0, 1.712, 0.008, 0.092, 0.099, 0.008, M_TRIM, [B_HEAD, 1, 0, 0]);
-
-    // Stillsuit nose tubes: two thin lines running from the chest up to the
-    // face wrap. Small geometry, strong silhouette cue at the throat.
-    for (let a = 0; a < 2; a++) {
-        const s = a === 0 ? -1 : 1;
-        const tube = [
-            ring(s * 0.070, 1.320, 0.112, 0.015, 0.015, 0.45, spineBones(1.320)),
-            ring(s * 0.088, 1.450, 0.092, 0.014, 0.014, 0.42, spineBones(1.450)),
-            ring(s * 0.078, 1.540, 0.082, 0.013, 0.013, 0.40, [B_NECK, 0.4, B_HEAD, 0.6]),
-            ring(s * 0.058, 1.590, 0.078, 0.012, 0.012, 0.40, [B_HEAD, 1, 0, 0]),
-        ];
-        loft(B, tube, M_LEATHER, [1, 0, 0], true, true);
-    }
 
     buildHood(B);
 
@@ -366,7 +323,7 @@ export function buildBody(scene) {
 
         const upper = limbRings(
             s * 0.185, 1.400, 0, s * 0.230, 1.123, 0,
-            0.068, 0.052, 4, up, fo, 0.55, 0.72, 1.0
+            0.064, 0.050, 4, up, fo, 0.55, 0.72, 1.0
         );
         loft(B, upper, M_ROBE, [0, 0, 1], true, false);
 
@@ -385,39 +342,6 @@ export function buildBody(scene) {
             ring(s * 0.248, 0.752, 0.038, 0.030, 0.026, 0.50, [hd, 1, 0, 0]),
         ];
         loft(B, hand, M_LEATHER, [0, 0, 1], false, true);
-
-        // Leather bracer over the forearm with a spice cuff at the wrist.
-        const bracer = limbRings(
-            s * 0.235, 1.033, 0.006, s * 0.243, 0.880, 0.015,
-            0.057, 0.050, 3, fo, hd, 0.55, 0.80, 1.0
-        );
-        loft(B, bracer, M_LEATHER, [0, 0, 1], false, false);
-        const cuff = limbRings(
-            s * 0.241, 0.928, 0.012, s * 0.243, 0.888, 0.015,
-            0.056, 0.054, 1, fo, hd, 0.58, 0.60, 1.0
-        );
-        loft(B, cuff, M_TRIM, [0, 0, 1], false, false);
-
-        // The maker hook, gripped in the fist: a pale bone shaft running
-        // down past the hand, curving forward into the hook tip. Bound to
-        // the hand bone, so the low forward riding pose points both hooks
-        // down at the worm flanks, ready to pry a segment open.
-        const hookPts = [
-            [0.905, 0.004, 0.014], [0.820, 0.018, 0.016], [0.700, 0.040, 0.015],
-            [0.600, 0.078, 0.013], [0.535, 0.135, 0.010], [0.540, 0.200, 0.007],
-            [0.600, 0.242, 0.003],
-        ];
-        const hook = hookPts.map(([y, z, r]) =>
-            ring(s * 0.246, y, z, r, r, 0.55, [hd, 1, 0, 0]));
-        loft(B, hook, M_HOOK, [1, 0, 0], true, true);
-
-        // Spice grip wrap where the fist closes on the shaft.
-        const grip = [
-            ring(s * 0.246, 0.845, 0.014, 0.019, 0.019, 0.55, [hd, 1, 0, 0]),
-            ring(s * 0.246, 0.795, 0.021, 0.020, 0.020, 0.58, [hd, 1, 0, 0]),
-            ring(s * 0.246, 0.752, 0.028, 0.018, 0.018, 0.55, [hd, 1, 0, 0]),
-        ];
-        loft(B, grip, M_TRIM, [1, 0, 0], false, false);
     }
 
     // ---- legs and boots ---------------------------------------------------
@@ -429,7 +353,7 @@ export function buildBody(scene) {
 
         const thigh = limbRings(
             s * 0.100, 0.905, 0, s * 0.100, 0.460, 0,
-            0.118, 0.088, 5, th, sh, 0.5, 0.74, 1.0
+            0.114, 0.086, 5, th, sh, 0.5, 0.74, 1.0
         );
         loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
 
@@ -455,14 +379,6 @@ export function buildBody(scene) {
             ring(s * 0.100, 0.040, 0.190, 0.033, 0.031, 0.48, [ft, 1, 0, 0]),
         ];
         loft(B, boot, M_LEATHER, [0, 1, 0], true, true);
-
-        // Stillsuit leg straps. The skirt hides the thigh strap most of the
-        // time; the spice shin wraps and boot band sit below the hem at the
-        // front, right where the stance reads.
-        band(B, s * 0.100, 0.720, 0, 0.106, 0.106, 0.020, M_LEATHER, [th, 1, 0, 0]);
-        band(B, s * 0.100, 0.340, 0.005, 0.082, 0.082, 0.018, M_TRIM, [sh, 1, 0, 0]);
-        band(B, s * 0.100, 0.245, 0.006, 0.077, 0.077, 0.016, M_TRIM, [sh, 1, 0, 0]);
-        band(B, s * 0.100, 0.135, 0.004, 0.086, 0.088, 0.016, M_TRIM, [sh, 0.3, ft, 0.7]);
     }
 
     return finishSkinned(scene, "charBody", B);
@@ -499,17 +415,17 @@ export function hoodRimPoint(s, out) {
     const cx = HEAD_C[0] + FACE_DIR[0] * 0.105;
     const cy = HEAD_C[1] + FACE_DIR[1] * 0.105;
     const cz = HEAD_C[2] + FACE_DIR[2] * 0.105;
-    out[0] = cx + ux * 0.138 * Math.sin(a) + wx * 0.150 * Math.cos(a);
-    out[1] = cy + uy * 0.138 * Math.sin(a) + wy * 0.150 * Math.cos(a);
-    out[2] = cz + uz * 0.138 * Math.sin(a) + wz * 0.150 * Math.cos(a);
+    out[0] = cx + ux * 0.152 * Math.sin(a) + wx * 0.163 * Math.cos(a);
+    out[1] = cy + uy * 0.152 * Math.sin(a) + wy * 0.163 * Math.cos(a);
+    out[2] = cz + uz * 0.152 * Math.sin(a) + wz * 0.163 * Math.cos(a);
     return out;
 }
 
 function hoodBasePoint(s, out) {
     const a = s * Math.PI * 2;
-    out[0] = 0.192 * Math.sin(a);
+    out[0] = 0.212 * Math.sin(a);
     out[1] = 1.352;
-    out[2] = -0.012 - 0.166 * Math.cos(a);
+    out[2] = -0.012 - 0.182 * Math.cos(a);
     return out;
 }
 
@@ -547,7 +463,7 @@ function buildHood(B) {
             nx /= nl; ny /= nl; nz /= nl;
             // Radius out from the head: widest over the crown, tightest at the
             // throat, which is what gives the cowl its peak.
-            const rad = 0.190 + 0.054 * ca;
+            const rad = 0.205 + 0.062 * ca;
             const mx = HEAD_C[0] + nx * rad;
             const my = HEAD_C[1] + ny * rad;
             const mz = HEAD_C[2] + nz * rad;
@@ -579,13 +495,11 @@ function buildHood(B) {
 // -----------------------------------------------------------------------------
 
 /** Shells per fur band. Below about 18 the layering is visible as banding. */
-const HOOD_SHELLS = 14;
-const CUFF_SHELLS = 10;
+const HOOD_SHELLS = 22;
+const CUFF_SHELLS = 18;
 
 /**
- * Shell trim. On the rider this reads as the short sandy edging of the hood
- * and cuffs, kept short and sparse so the silhouette stays a tight stillsuit
- * hood with a worn rim.
+ * Shell fur.
  *
  * A trim band is modelled as a partial torus around the edge it decorates: a
  * ring of cross-sections, each an arc of directions pointing away from the
@@ -622,7 +536,7 @@ export function buildFur(scene) {
         const l2 = Math.hypot(dx, dy, dz) || 1;
         outs[c * 3] = dx / l2; outs[c * 3 + 1] = dy / l2; outs[c * 3 + 2] = dz / l2;
     }
-    emitFurBand(B, cols, bases, outs, 0.016, 0.022, HOOD_SHELLS, B_HOOD, 0.62);
+    emitFurBand(B, cols, bases, outs, 0.024, 0.048, HOOD_SHELLS, B_HOOD, 0.62);
 
     // ---- cuffs ------------------------------------------------------------
     for (let a = 0; a < 2; a++) {
@@ -644,7 +558,7 @@ export function buildFur(scene) {
             cb[c * 3 + 2] = 0.012 + rz * 0.064;
             co[c * 3] = rx; co[c * 3 + 1] = 0; co[c * 3 + 2] = rz;
         }
-        emitFurBand(B, n, cb, co, 0.010, 0.014, CUFF_SHELLS, bone, 0.52);
+        emitFurBand(B, n, cb, co, 0.015, 0.032, CUFF_SHELLS, bone, 0.52);
     }
 
     return finishSkinned(scene, "charFur", B, true);

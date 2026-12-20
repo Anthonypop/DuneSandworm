@@ -1,31 +1,27 @@
 /**
- * The sand trench wake behind the worm.
+ * The snow-surf wake — the centrepiece.
  *
  * Three things come out of this module and they are deliberately one system:
  *
- *   the walls   a swept mesh built from the path the worm has taken, shaped as
- *               two broad trench walls of thrown sand. They rise just behind
- *               the head, lean inward at the crest, and slump back into the
- *               trench over a few seconds.
- *   the plume   sand thrown off the crest of those walls, emitted from the
- *               crest position the mesh is actually drawing.
- *   the bow     the head. The two walls converge ahead of the rider, so the
- *               pair reads as sand splitting around a giant body moving
- *               through it.
+ *   the wave    a swept mesh built from the path the board has taken, shaped as
+ *               a breaking wave that rises just behind the bow, curls over, and
+ *               collapses into powder about nine tenths of a second later.
+ *   the plume   spray thrown off the lip of that wave, emitted from the crest
+ *               position the mesh is actually drawing rather than from the
+ *               player's feet.
+ *   the crest   the bow. The two walls converge just ahead of the boots, so the
+ *               pair reads as snow splitting around something moving through it.
  *
  * They are one system because they share one spine. A plume emitted from an
- * independent guess at where the wall is will drift out of register with it the
- * moment the worm turns, and the failure is plain: sand comes off the wrong
- * side of a carve.
+ * independent guess at where the wave is will drift out of register with it the
+ * moment the player turns, and the failure is not subtle — the spray comes off
+ * the wrong side of a carve.
  *
- * Riding is the default state and surf stays on, so the wake gates on speed
- * alone. Any riding pace lays spine samples and raises walls.
- *
- * The spine is a ring of samples laid every 55 cm of travel. Nothing is
- * rebuilt: the mesh is a static lattice of (column, row, side) and the vertex
- * shader places every vertex from a 160 x 3 data texture, exactly as the spray
- * billboards are placed. A long trench and a short one cost the same buffer
- * and the same upload.
+ * The spine is a ring of samples laid every 30 cm of travel. Nothing is rebuilt:
+ * the mesh is a static lattice of (column, row, side) and the vertex shader
+ * places every vertex from a 96 x 3 data texture, exactly as the spray billboards
+ * are placed. So a 19-metre wake and a 2-metre one cost the same buffer and the
+ * same upload.
  *
  * Allocation per frame: none.
  */
@@ -43,35 +39,36 @@ import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
 
-/** Spine capacity. At 55 cm a sample this covers about 88 m of trench. */
-const SPINE_MAX = 160;
+/** Spine capacity. At 30 cm a sample this is 28.5 m, comfortably past `LIFE`. */
+const SPINE_MAX = 96;
 /** Metres of travel between committed samples. */
-const SPINE_STEP = 0.55;
+const SPINE_STEP = 0.30;
 
 /**
- * Seconds a thrown wall of sand stays up before it finishes slumping.
+ * Seconds a thrown wall of snow stays up.
  *
- * This number sets how long the trench is, because length is `LIFE * speed`:
- * about 50 m at a fast cruise, less at a crawl. Sand holds its shape far
- * longer than thrown snow, so the collapse runs slow and the trench stays
- * readable well behind the worm.
+ * This is the number that sets how long the wake is, because length is just
+ * `LIFE * speed` — 16 m at the controller's top speed, four metres at a jog.
+ * Tying it to time rather than to distance is what makes a slow carve leave a
+ * short wave and a fast one leave a long one, without a second constant.
  */
-const LIFE = 3.0;
+const LIFE = 0.88;
 
-/** How far ahead of the rider the bow sits, metres. The head leads. */
-const BOW_LEAD = 2.2;
+/** How far ahead of the player the bow sits, metres. */
+const BOW_LEAD = 0.55;
 
 /**
  * Peak wall height at a full-speed hard carve, metres.
  *
- * The worm is giant, so its trench walls tower over the rider. Straight
- * running still raises a solid wall on each side. A hard carve piles most of
- * the sand on the outside of the turn.
+ * Taller than the character, deliberately. A physically plausible 1.45 m — what
+ * a real snowboard carve throws — reads as a ripple at this framing, nine metres
+ * back and slightly above, beside the 0.9 m of relief the trench and its berms
+ * already have.
  */
-const MAX_HEIGHT = 4.8;
+const MAX_HEIGHT = 2.4;
 
-// Mesh lattice. Columns are along the spine, rows across the wall section.
-const COLS = 192;
+// Mesh lattice. Columns are along the spine, rows across the wave section.
+const COLS = 128;
 const ROWS = 18;
 
 /** How many cascades the wake casts into. Same reasoning as the character. */
@@ -113,7 +110,7 @@ export class SurfWake {
         /** Signed carve captured at lay time. */
         this._carve = new Float32Array(SPINE_MAX);
 
-        /** Newest sample. While the worm is moving it is rewritten each frame. */
+        /** Newest sample. While the player is surfing it is rewritten each frame. */
         this._head = 0;
         this._count = 0;
         this._odo = 0;
@@ -122,8 +119,8 @@ export class SurfWake {
         this._plumeOwed = 0;
         this._driftOwed = 0;
 
-        // Per-column resolved amplitude, so the plume leaves from the crest
-        // the mesh is actually drawing, with no second estimate to drift.
+        // Per-column resolved amplitude, so the plume can be emitted from the
+        // crest the mesh is actually drawing rather than from a second estimate.
         this._ampL = new Float32Array(SPINE_MAX);
         this._ampR = new Float32Array(SPINE_MAX);
         this._dist = new Float32Array(SPINE_MAX);
@@ -182,8 +179,8 @@ export class SurfWake {
                 shaderLanguage: ShaderLanguage.WGSL,
             }
         );
-        // An open sheet: both faces are seen, often in the same frame through
-        // gaps torn in the crest.
+        // An open curled sheet: both faces are seen, often in the same frame
+        // through the holes torn in the lip.
         mat.backFaceCulling = false;
         mat.setTexture("wakeTex", this.dataTex);
         mat.setTexture("skyLUT", this.sky.lut);
@@ -223,14 +220,15 @@ export class SurfWake {
     /**
      * The camera-space depth prepass material.
      *
-     * The wake belongs in the prepass for two separate reasons: it is one of
-     * the largest moving objects in the frame, so the temporal resolve needs
-     * its depth to reproject anything in front of it, and a tall wall of sand
-     * ought to occlude the trench beside it.
+     * The wake belongs in the prepass for two separate reasons: it is the largest
+     * moving object in the frame, so the temporal resolve needs its depth to
+     * reproject anything in front of it, and a two-metre wall of snow standing on
+     * the field ought to occlude the trench beside it.
      *
-     * It does not *receive* occlusion. The wall's own analytic barrel term is
-     * the only occlusion it is allowed, and it stays confined to the inside
-     * face under the crest.
+     * It does not *receive* occlusion: a broad, gentle darkening of a wall of
+     * white powder does not read as shading, it reads as brown snow beside white
+     * snow. The wall's own analytic barrel term is the only occlusion it is
+     * allowed, and it is confined to the inside of the curl.
      *
      * @param {import("../render/depthPass.js").DepthPass} depth
      */
@@ -261,10 +259,10 @@ export class SurfWake {
     }
 
     /**
-     * Advance the spine, resolve the walls, upload.
+     * Advance the spine, resolve the wave, upload.
      *
      * Called after the controller has integrated and before the scene renders,
-     * so the bow sits where the worm head is actually drawn.
+     * so the bow is at the position the character is actually drawn at.
      *
      * @param {number} dt
      * @param {Vector3} cameraPos
@@ -277,11 +275,10 @@ export class SurfWake {
         const moved = Math.hypot(ch.velocity.x, ch.velocity.z) * dt;
         this._odo += moved;
 
-        // Riding is always on, so speed alone gates the wake. The threshold
-        // sits below any riding pace, braking included. Only a near stop
-        // lays no samples, which keeps a knot of overlapping wall from
-        // piling up where the worm halted.
-        const active = ch.speed > 0.9;
+        // Below a walking pace there is nothing being displaced, and laying
+        // samples anyway leaves a knot of overlapping wall wherever the player
+        // coasted to a stop.
+        const active = ch.surf > 0.06 && ch.speed > 1.6;
 
         if (active) {
             if (!this._active) this._maybeRestart();
@@ -306,14 +303,14 @@ export class SurfWake {
     /**
      * A new run starts a new spine rather than continuing the last one.
      *
-     * Reconnecting would sweep a wall of sand across whatever ground lies
-     * between where the worm stopped and where it started again. After a
-     * turn, that wall would run backwards through the dunes.
+     * Reconnecting would sweep a wall of snow across whatever ground lies between
+     * where the player stopped and where they started again — which, if they
+     * turned around, is a wave running backwards through the field.
      */
     _maybeRestart() {
         if (this._count === 0) return;
         const age = this._clock - this._laid[this._head];
-        if (age > 0.4) this._count = 0;
+        if (age > 0.25) this._count = 0;
     }
 
     /** Write (or rewrite) the live bow sample, and commit it once it has moved. */
@@ -333,11 +330,9 @@ export class SurfWake {
         this._rz[i] = -Math.sin(ch.facing);
         this._travel[i] = this._odo;
         this._laid[i] = this._clock;
-        // Speed sets how much sand there is to throw. The curve starts early
-        // and carries a floor, so the walls stand at every riding pace and
-        // reach full height at a cruise. Surf stays on while riding, so it
-        // plays no part here.
-        this._strength[i] = 0.30 + 0.70 * clamp01((ch.speed - 1.0) / 11.0);
+        // Speed sets how much snow there is to throw; the surf blend eases the
+        // whole thing in and out so entering and leaving are never a switch.
+        this._strength[i] = ch.surf * clamp01((ch.speed - 2.2) / 9.0);
         this._carve[i] = ch.carve;
 
         if (this._count === 0) {
@@ -377,12 +372,13 @@ export class SurfWake {
     /**
      * Resolve every column's amplitude and curl and write the data texture.
      *
-     * Which side of the worm is the *outside* of the turn is the one thing
-     * both sides need to agree on, and it is a fact about the carve. It is
-     * decided once, here, and shipped to the shader as a pair of resolved
-     * amplitudes, so the vertex shader never re-interprets the carve.
+     * Which side of the board is the *outside* of the turn is the one thing both
+     * sides need to agree on, and it is a fact about the carve rather than about
+     * geometry — so it is decided once, here, and shipped to the shader as a
+     * pair of resolved amplitudes rather than as a carve the vertex shader would
+     * have to re-interpret.
      *
-     * @returns {number} the largest amplitude anywhere on the walls, metres
+     * @returns {number} the largest amplitude anywhere on the wave, metres
      */
     _resolve() {
         const d = this._texData;
@@ -397,38 +393,31 @@ export class SurfWake {
             const dist = this._odo - this._travel[i] + BOW_LEAD;
             const a01 = clamp01((this._clock - this._laid[i]) / LIFE);
 
-            // Rise: the wall is small at the bow and full a few metres behind
-            // the head. Fall: hold, then slump. Fresh thrown sand stands
-            // near full height while it is still settling, then gives way
-            // faster and faster, settling to exactly zero so the tail
-            // column degenerates onto its own spine with no cut edge. The
-            // age-squared inside the power is what buys the hold: at half
-            // life the wall keeps about two thirds of its height, and the
-            // last third of life does most of the falling. The shader adds
-            // the matching width spread and crest sag off the same age.
-            const shape = 0.30 + 0.70 * smoothstep01((dist - 0.8) / 3.2);
-            const env = Math.pow(1 - Math.pow(a01, 1.7), 1.15);
+            // Rise: the wall is small at the bow and full by a metre and a half
+            // behind it. Fall: quadratic to exactly zero at the end of life, so
+            // the tail column always degenerates onto its own spine instead of
+            // ending in a cut edge.
+            const shape = 0.34 + 0.66 * smoothstep01((dist - 0.3) / 1.3);
+            const env = (1 - a01) * (1 - a01);
             const base = heightScale * this._strength[i] * shape * env;
 
-            // Outside of the turn takes the sand. `carve` is positive turning
+            // Outside of the turn takes the snow. `carve` is positive turning
             // right, and the outside of a right turn is the left-hand side.
             const c = this._carve[i];
             const biasL = c < -1 ? -1 : c > 1 ? 1 : c;
             const biasR = -biasL;
 
-            // A giant body displaces sand on both sides even running straight,
-            // so each wall keeps a solid share. A hard carve piles the outside
-            // wall high and leaves the inside wall low.
-            const ampL = base * clampRange(0.62 + 0.38 * biasL, 0.24, 1.0);
-            const ampR = base * clampRange(0.62 + 0.38 * biasR, 0.24, 1.0);
-            // Sand slumps at its angle of repose, so the crest leans inward
-            // only a little. The outside wall of a hard carve leans most.
-            // The lean itself relaxes with age: an overhanging lip is the
-            // first thing gravity takes back, so curl eases toward a plain
-            // berm profile as the wall collapses.
-            const curlRelax = 1 - 0.45 * a01 * a01;
-            const curlL = clampRange((0.18 + 0.42 * biasL) * curlRelax, 0.08, 0.60);
-            const curlR = clampRange((0.18 + 0.42 * biasR) * curlRelax, 0.08, 0.60);
+            // Straight running throws a modest wall each side; a hard carve puts
+            // nearly all of it outboard and almost nothing inboard. The spread
+            // between those two is the whole reason to steer.
+            const ampL = base * clampRange(0.45 + 0.55 * biasL, 0.05, 1.0);
+            const ampR = base * clampRange(0.45 + 0.55 * biasR, 0.05, 1.0);
+            // A wall that is barely there does not curl; a hard carve throws snow
+            // far enough over that the lip hangs back across its own face.
+            // A wall that is barely there does not curl; a hard carve throws snow
+            // far enough over that the lip hangs back across its own face.
+            const curlL = clampRange(0.42 + 0.58 * biasL, 0.26, 1.0);
+            const curlR = clampRange(0.42 + 0.58 * biasR, 0.26, 1.0);
 
             if (ampL > maxAmp) maxAmp = ampL;
             if (ampR > maxAmp) maxAmp = ampR;
@@ -448,17 +437,18 @@ export class SurfWake {
     }
 
     /**
-     * Sand off the crest.
+     * Spray off the lip.
      *
-     * Emitted from the crest position the mesh is drawing: same spine, same
-     * amplitude, same side weighting. The plume leaves the wall itself. Rate
-     * is per metre travelled, so it holds steady at any frame rate.
+     * Emitted from the crest position the mesh is drawing — same spine, same
+     * amplitude, same side weighting — so the plume leaves the wave rather than
+     * appearing near it. Rate is per metre travelled, not per second, so it does
+     * not thin out at a higher frame rate.
      */
     _plume(dt) {
         const ch = this.controller;
         const sp = this.spray;
         const n = this._count;
-        if (n < 3 || ch.speed < 2.2) {
+        if (n < 3 || ch.surf < 0.15 || ch.speed < 3.0) {
             this._plumeOwed = 0;
             return;
         }
@@ -467,33 +457,35 @@ export class SurfWake {
         this._plumeOwed += travelled;
         this._driftOwed += travelled;
 
-        // Two populations, because sand off a crest is two things and one
-        // emitter gets neither right.
+        // Two populations, because spray off a carve is two things and trying to
+        // get both out of one emitter gets neither.
         //
-        //   curtain   a dense, slow sheet of dust hugging the crest. This is
-        //             the mass of it, and it makes the wall look like it is
-        //             crumbling as it travels.
-        //   throw     ballistic clods flung clear, which give the plume its
+        //   curtain   a dense, slow, short-lived sheet hugging the crest. This
+        //             is the mass of it, and it is what makes the wave look like
+        //             it is disintegrating rather than sliding.
+        //   throw     ballistic grains flung clear, which give the plume its
         //             reach and its silhouette against the sky.
         //
-        // Grains run large. The camera sits far back for a giant worm, so a
-        // small puff vanishes and the plume thins into haze.
-        const perMetre = 72 * S.wakeSpray;
+        // Sizing is set by the curtain: at ten metres a six-centimetre puff is
+        // six pixels, and a thousand six-pixel dots at low opacity spread over
+        // twenty metres of trail is a faint haze rather than a plume.
+        const perMetre = 88 * S.wakeSpray;
         let count = (this._plumeOwed * perMetre) | 0;
         if (count > 0) {
             this._plumeOwed -= count / perMetre;
             if (count > 150) count = 150;
 
-            // Sample the live part of the wall, roughly the first nine metres,
-            // where the crest is actually shedding. From column zero, so the
-            // plume stays attached to the head. Starting metres back leaves a
-            // bare gap exactly where the eye is looking.
+            // Sample the live part of the wave — roughly the first four metres,
+            // which is where a breaking crest is actually shedding. From column
+            // zero, so the plume is attached to the board: starting a metre back
+            // leaves a bare gap exactly where the eye is looking.
             //
-            // Fractionally, which matters more than the sizing above. Picking
-            // a whole column puts every grain on one of a few points and the
-            // plume comes out as clumps of dots in a row. Interpolating along
-            // the spine spreads the same count over a continuous line.
-            const span = Math.min(n - 1, 16);
+            // Fractionally, which matters more than any of the sizing above.
+            // Picking a whole column puts every grain on one of fifteen points
+            // 30 cm apart and the plume comes out as fifteen clumps of dots in a
+            // row. Interpolating along the spine spreads the same count over a
+            // continuous line.
+            const span = Math.min(n - 1, 15);
 
             for (let k = 0; k < count; k++) {
                 const jf = Math.random() * span;
@@ -504,11 +496,11 @@ export class SurfWake {
                 const aL = this._ampL[j] + (this._ampL[j2] - this._ampL[j]) * t;
                 const aR = this._ampR[j] + (this._ampR[j2] - this._ampR[j]) * t;
                 const total = aL + aR;
-                if (total < 0.25) continue;
+                if (total < 0.12) continue;
 
                 const side = Math.random() * total < aL ? -1 : 1;
                 const amp = side < 0 ? aL : aR;
-                if (amp < 0.20) continue;
+                if (amp < 0.10) continue;
 
                 const i = this._col[j];
                 const i2 = this._col[j2];
@@ -523,35 +515,37 @@ export class SurfWake {
                 const sz = this._z[i] + (this._z[i2] - this._z[i]) * t;
                 const dist = this._dist[j] + (this._dist[j2] - this._dist[j]) * t;
 
-                // On the upper face, near the crest's lateral maximum. Mirrors
-                // the base offset in `wakePoint`, so the plume leaves the wall
-                // the mesh is drawing, with no second guess at where it is.
-                const l0 = 1.25 + 0.95 * smoothstep01((dist - 1.0) / 6.0);
-                // The section's lateral maximum sits at about 1.8 times the
-                // amplitude, and the crest leans a little inside that. Shed
-                // grains leave from a band across the upper face.
-                const lat = l0 + (1.05 + Math.random() * 0.80) * amp;
+                // Just outboard of the crest's lateral maximum, at its height.
+                // Mirrors `wakePoint`'s base offset, so the plume leaves the lip
+                // the mesh is drawing rather than a second guess at where it is.
+                const l0 = 0.24 + 0.44 * smoothstep01((dist - 0.3) / 2.3);
+                // The section's lateral maximum sits at about 0.65 of the
+                // amplitude once the squash is applied, and the lip hooks back
+                // inside that — so the shed grains leave from a band straddling
+                // it rather than from a single line.
+                const lat = l0 + (0.35 + Math.random() * 0.55) * amp;
                 const px = sx + rx * side * lat;
                 const pz = sz + rz * side * lat;
-                // Spread down the face, weighted toward the crest: a sqrt on a
-                // uniform biases the draw upward, so most grains leave where
-                // the wall is coming apart, with enough sheeting down the face
-                // to avoid a horizontal rope of dots.
-                const py = sy + (0.45 + 0.60 * Math.sqrt(Math.random())) * amp;
+                // Spread down the face, but weighted toward the lip: a sqrt on a
+                // uniform biases the draw upward, so most grains leave from the
+                // crest — which is where the wall is actually coming apart — while
+                // enough sheet down the face to avoid a horizontal rope of dots.
+                const py = sy + (0.30 + 0.82 * Math.sqrt(Math.random())) * amp;
 
                 // ---- curtain ------------------------------------------------
-                // Big, slow, high drag. Blown sand dust is a cloud, and at this
-                // framing it needs to be tens of centimetres across to read as
-                // a shape at all. It dies before it drifts far enough for the
+                // Big, slow, short-lived, high drag. A puff of blown snow is a
+                // cloud rather than a crystal, and at the distance this is framed
+                // from it has to be twenty to forty centimetres across to be a
+                // shape at all. It dies before it can drift far enough for the
                 // size to look wrong.
                 if (Math.random() < 0.72) {
                     sp.emit(
                         px, py, pz,
-                        rx * side * (0.7 + Math.random() * 1.8) + ch.velocity.x * 0.16,
-                        1.4 + Math.random() * 2.6,
-                        rz * side * (0.7 + Math.random() * 1.8) + ch.velocity.z * 0.16,
-                        0.10 + Math.random() * 0.16,
-                        0.50 + Math.random() * 0.60,
+                        rx * side * (0.4 + Math.random() * 1.1) + ch.velocity.x * 0.16,
+                        0.9 + Math.random() * 1.8,
+                        rz * side * (0.4 + Math.random() * 1.1) + ch.velocity.z * 0.16,
+                        0.055 + Math.random() * 0.085,
+                        0.34 + Math.random() * 0.40,
                         0,
                         4.5
                     );
@@ -559,86 +553,53 @@ export class SurfWake {
                 }
 
                 // ---- throw --------------------------------------------------
-                const out = 2.0 + Math.random() * 4.2;
-                const back = 0.6 + Math.random() * 3.4;
-                const clod = Math.random() < 0.22 ? 1 : 0;
+                const out = 1.2 + Math.random() * 2.6;
+                const back = 0.4 + Math.random() * 2.2;
+                const clod = Math.random() < 0.18 ? 1 : 0;
 
                 sp.emit(
                     px, py, pz,
                     rx * side * out - fx * back + ch.velocity.x * 0.30,
-                    2.4 + Math.random() * 4.6 + amp * 1.4,
+                    1.6 + Math.random() * 3.4 + amp * 1.5,
                     rz * side * out - fz * back + ch.velocity.z * 0.30,
-                    clod ? 0.035 + Math.random() * 0.040 : 0.075 + Math.random() * 0.090,
-                    clod ? 0.9 + Math.random() * 0.7 : 1.1 + Math.random() * 1.5,
+                    clod ? 0.020 + Math.random() * 0.022 : 0.045 + Math.random() * 0.055,
+                    clod ? 0.7 + Math.random() * 0.5 : 0.9 + Math.random() * 1.3,
                     clod,
-                    // Ballistic. A mass of sand leaving a tall wall has to
-                    // actually clear the wall. See `drag` in particles.js.
+                    // Ballistic. This is a mass of snow leaving a wave, and it
+                    // has to actually clear the wave — see `drag` in particles.js.
                     clod ? 0.7 : 1.0 + Math.random() * 0.8
                 );
             }
         }
 
-        // A separate, slower stream of fine dust hanging low over the trench.
-        // The crest throw is ballistic and gone quickly. This stream leaves
-        // the trench looking like it is still smoking. Half of it now comes
-        // off the ageing wall itself: slump dust kicked up at the foot of a
-        // collapsing face, sampled from older columns where the shader
-        // lanes are running, drifting outward as the base spreads. The
-        // other half keeps the old trench-centre hang.
-        const driftPerMetre = 11 * S.wakeSpray;
+        // A separate, slower stream of fine powder hanging low over the trench.
+        // The lip spray is all ballistic and gone in a second; this is the part
+        // that leaves the trail looking like it is still smoking.
+        const driftPerMetre = 7 * S.wakeSpray;
         let drift = (this._driftOwed * driftPerMetre) | 0;
         if (drift > 0) {
             this._driftOwed -= drift / driftPerMetre;
-            if (drift > 18) drift = 18;
-            const dspan = Math.min(n - 3, 40);
+            if (drift > 14) drift = 14;
+            const dspan = Math.min(n - 3, 22);
             for (let k = 0; k < drift; k++) {
-                // Slump dust draws from the older half of the live spine.
-                const slump = Math.random() < 0.5 && n > 12;
-                const jf = slump
-                    ? n * 0.35 + Math.random() * Math.min(n * 0.6, 70)
-                    : 2 + Math.random() * dspan;
-                const j = Math.min(jf | 0, n - 2);
-                const j2 = j + 1;
-                const t = jf - (jf | 0);
+                const jf = 2 + Math.random() * dspan;
+                const j = jf | 0;
+                const j2 = j + 1 < n ? j + 1 : j;
+                const t = jf - j;
                 const i = this._col[j];
                 const i2 = this._col[j2];
                 const rx = this._rx[i] + (this._rx[i2] - this._rx[i]) * t;
                 const rz = this._rz[i] + (this._rz[i2] - this._rz[i]) * t;
-                const sx = this._x[i] + (this._x[i2] - this._x[i]) * t;
-                const sy = this._y[i] + (this._y[i2] - this._y[i]) * t;
-                const sz = this._z[i] + (this._z[i2] - this._z[i]) * t;
-                if (slump) {
-                    const aL = this._ampL[j];
-                    const aR = this._ampR[j];
-                    const side = Math.random() * (aL + aR + 0.001) < aL ? -1 : 1;
-                    const amp = side < 0 ? aL : aR;
-                    // At the spreading foot of the face, low and slow,
-                    // easing outward with the slump.
-                    const lat = side * (1.6 + amp * (0.7 + Math.random() * 0.9));
-                    sp.emit(
-                        sx + rx * lat,
-                        sy + 0.10 + Math.random() * 0.45,
-                        sz + rz * lat,
-                        rx * side * (0.3 + Math.random() * 0.7),
-                        0.25 + Math.random() * 0.8,
-                        rz * side * (0.3 + Math.random() * 0.7),
-                        0.06 + Math.random() * 0.09,
-                        1.8 + Math.random() * 1.8,
-                        0,
-                        4.5
-                    );
-                    continue;
-                }
-                const lat = (Math.random() - 0.5) * 4.4;
+                const lat = (Math.random() - 0.5) * 1.6;
                 sp.emit(
-                    sx + rx * lat,
-                    sy + 0.15 + Math.random() * 0.70,
-                    sz + rz * lat,
-                    (Math.random() - 0.5) * 1.4,
-                    0.35 + Math.random() * 1.1,
-                    (Math.random() - 0.5) * 1.4,
-                    0.045 + Math.random() * 0.060,
-                    2.2 + Math.random() * 2.2,
+                    this._x[i] + (this._x[i2] - this._x[i]) * t + rx * lat,
+                    this._y[i] + (this._y[i2] - this._y[i]) * t + 0.08 + Math.random() * 0.35,
+                    this._z[i] + (this._z[i2] - this._z[i]) * t + rz * lat,
+                    (Math.random() - 0.5) * 1.1,
+                    0.25 + Math.random() * 0.9,
+                    (Math.random() - 0.5) * 1.1,
+                    0.026 + Math.random() * 0.036,
+                    1.5 + Math.random() * 1.6,
                     0,
                     // High drag: this stream is meant to hang over the trench
                     // and drift, not to fly.
@@ -693,8 +654,8 @@ export class SurfWake {
      * Compile both pipelines behind the loading screen.
      *
      * A synthetic straight spine is laid first so the warm-up frames in `main`
-     * actually rasterise the wake. Compiling a pipeline that has never had a
-     * triangle through it proves little. The first real `update` overwrites it.
+     * actually rasterise the wake rather than compiling a pipeline that has
+     * never had a triangle through it. The first real `update` overwrites it.
      */
     async warmUp() {
         this._syntheticSpine();
@@ -711,7 +672,7 @@ export class SurfWake {
         }
     }
 
-    /** A short straight run under the rider, for warm-up only. */
+    /** A short straight run under the player, for warm-up only. */
     _syntheticSpine() {
         const ch = this.controller;
         const d = this._texData;
@@ -722,13 +683,13 @@ export class SurfWake {
             const x = ch.position.x;
             const z = ch.position.z - dist;
             const a01 = j / n;
-            const amp = 2.6 * Math.pow(1 - Math.pow(a01, 1.7), 1.15);
+            const amp = 0.8 * (1 - a01) * (1 - a01);
             const o0 = j * 4;
             const o1 = (SPINE_MAX + j) * 4;
             const o2 = (SPINE_MAX * 2 + j) * 4;
             d[o0] = x; d[o0 + 1] = this.terrain.heightAt(x, z); d[o0 + 2] = z; d[o0 + 3] = dist;
             d[o1] = 1; d[o1 + 1] = 0; d[o1 + 2] = amp; d[o1 + 3] = amp;
-            d[o2] = 0.35; d[o2 + 1] = 0.35; d[o2 + 2] = a01; d[o2 + 3] = 0;
+            d[o2] = 0.7; d[o2 + 1] = 0.7; d[o2 + 2] = a01; d[o2 + 3] = 0;
         }
     }
 
@@ -743,8 +704,8 @@ export class SurfWake {
 // -----------------------------------------------------------------------------
 
 /**
- * The static lattice. `position` is (column, row, side) and carries no
- * geometry at all. See `wake.vertex.wgsl`.
+ * The static lattice. `position` is (column, row, side) and carries no geometry
+ * at all — see `wake.vertex.wgsl`.
  */
 function buildLattice(scene) {
     const perSide = COLS * ROWS;

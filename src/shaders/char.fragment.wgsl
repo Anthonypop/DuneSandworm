@@ -1,6 +1,5 @@
 // -----------------------------------------------------------------------------
-// The stillsuit fabric material, shared by the skinned rider body and the
-// simulated scarf and cloak garments.
+// The fabric material — shared by the skinned body and the simulated garments.
 //
 // A plain PBR dielectric is the wrong model for cloth and looks it. Three terms
 // carry the difference:
@@ -60,8 +59,7 @@ uniform shadowTexel: f32;
 uniform shadowSoftness: f32;
 uniform shadowBias: f32;
 
-/// Per material slot: rgb = albedo, a = base roughness. The rgb half is
-/// superseded by stillsuitAlbedo below; roughness still comes from here.
+/// Per material slot: rgb = albedo, a = base roughness.
 uniform matAlbedo: array<vec4f, 8>;
 /// Per material slot: (sheen, anisotropy, transmission, weave depth).
 uniform matParams: array<vec4f, 8>;
@@ -152,58 +150,6 @@ fn cotangentFrame(N: vec3f, dp1: vec3f, dp2: vec3f, duv1: vec2f, duv2: vec2f) ->
     return mat3x3f(T * invmax, Bv * invmax, N);
 }
 
-/// Stillsuit palette, keyed by the material slots in character/build.js.
-///
-/// The palette lives here because character.js still uploads the old snow
-/// colours through matAlbedo, and the rider look has to land regardless.
-/// Values are linear and deliberately dark: AgX compresses hard, and the
-/// rider reads as a near-black silhouette against bright sand with spice
-/// orange accents at the face wrap, bands, and cuffs. Slot 7 is the pale
-/// bone of the maker hooks. If the CEO later updates the PALETTE table in
-/// character.js, keep the two in sync or drop this override.
-fn stillsuitAlbedo(slot: i32) -> vec3f {
-    switch (slot) {
-        case 0: { return vec3f(0.020, 0.016, 0.014); }  // stillsuit body
-        case 1: { return vec3f(0.052, 0.037, 0.025); }  // cloak, dark umber
-        case 2: { return vec3f(0.130, 0.092, 0.055); }  // sand cloth layer
-        case 3: { return vec3f(0.048, 0.031, 0.020); }  // leather
-        case 4: { return vec3f(0.110, 0.065, 0.045); }  // skin in shade
-        case 5: { return vec3f(0.560, 0.145, 0.018); }  // spice orange trim
-        case 6: { return vec3f(0.220, 0.155, 0.092); }  // sandy hood trim
-        default: { return vec3f(0.380, 0.315, 0.225); } // maker hook bone
-    }
-}
-
-/// Panel strength per slot: how much quilted panel contrast the material
-/// carries. Cloth slots get the full treatment. Skin and hook bone stay
-/// smooth, leather sits between.
-fn panelAmt(slot: i32) -> f32 {
-    switch (slot) {
-        case 0: { return 1.0; }
-        case 1: { return 0.85; }
-        case 2: { return 0.9; }
-        case 3: { return 0.45; }
-        case 5: { return 0.7; }
-        case 6: { return 0.35; }
-        default: { return 0.0; }
-    }
-}
-
-/// Warm rim strength per slot. Dark cloth gets the strongest edge so the
-/// silhouette separates from bright sand. Skin stays quiet.
-fn rimAmt(slot: i32) -> f32 {
-    switch (slot) {
-        case 0: { return 1.0; }
-        case 1: { return 0.9; }
-        case 2: { return 0.7; }
-        case 3: { return 0.8; }
-        case 4: { return 0.35; }
-        case 5: { return 1.2; }
-        case 6: { return 0.6; }
-        default: { return 0.7; }
-    }
-}
-
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
     let world = input.vWorld;
@@ -223,7 +169,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let slot = clamp(i32(input.vAux.x + 0.5), 0, 7);
     let alb4 = uniforms.matAlbedo[slot];
     let par = uniforms.matParams[slot];
-    var albedo = stillsuitAlbedo(slot);
+    var albedo = alb4.rgb;
     var roughness = alb4.a;
     let sheenAmt = par.x;
     let aniso = par.y;
@@ -251,46 +197,6 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         cavity = mix(1.0, w.z, weaveFade * 0.8);
     }
 
-    // Quilted panels at roughly five centimetres. The fine weave above fades
-    // out well before gameplay distance, so this coarser layer carries the
-    // textile read at range: alternating panel tone, a dark seam, a lighter
-    // crown where each panel bulges, and stitch dashes inside the seam.
-    // UVs arrive in metres, so the cell size is physical on every part.
-    // One fwidth drives the fade, keeping seams clean as panels shrink
-    // toward a pixel.
-    let pAmt = panelAmt(slot);
-    var panelCavity = 1.0;
-    var stitch = 0.0;
-    if (pAmt > 0.001) {
-        let cell = input.vUV * vec2f(16.0, 20.0);
-        let fw = max(fwidth(cell.x), fwidth(cell.y));
-        let panelFade = 1.0 - smoothstep(0.35, 0.9, fw);
-        if (panelFade > 0.001) {
-            let g = abs(fract(cell) - 0.5);
-            let seamDist = 0.5 - max(g.x, g.y);
-            let seamW = max(fw * 0.9, 0.035);
-            let seam = 1.0 - smoothstep(0.0, seamW, seamDist);
-            let parity = step(0.5, fract((floor(cell.x) + floor(cell.y)) * 0.5));
-            let tone = mix(0.87, 1.15, parity);
-            let crown = smoothstep(0.0, 0.5, seamDist);
-            albedo *= mix(1.0, tone * (0.82 + 0.28 * crown), panelFade * pAmt);
-            albedo *= 1.0 - seam * 0.45 * panelFade * pAmt;
-            panelCavity = 1.0 - seam * 0.35 * panelFade * pAmt;
-            roughness = clamp(roughness + seam * 0.08 * panelFade, 0.05, 1.0);
-            let stitchLine = 1.0 - smoothstep(0.0, max(fw, 0.02), abs(seamDist - 0.075));
-            let dash = step(0.45, fract((cell.x + cell.y) * 3.0));
-            stitch = stitchLine * dash * panelFade * pAmt;
-        }
-
-        // Coarse twill ribs, four threads per period on the diagonal. This
-        // layer survives at distances where single threads fall under a
-        // pixel, then fades on the same footprint logic.
-        let twillFade = 1.0 - smoothstep(0.25, 0.7, uvFoot * 0.354);
-        let twill = sin((wuv.x + wuv.y) * 1.5707963);
-        albedo *= 1.0 + twill * 0.05 * twillFade * pAmt;
-        roughness = clamp(roughness + twill * 0.03 * twillFade * pAmt, 0.05, 1.0);
-    }
-
     // Slub: real yarn is not uniform, and a little variation in the base tone
     // does more for "this is a woven thing" than another specular term. Runs at
     // centimetre scale, an order of magnitude coarser than the weave, so unlike
@@ -299,31 +205,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     albedo *= 0.90 + 0.20 * slub;
     roughness = clamp(roughness * (0.94 + 0.12 * slub), 0.05, 1.0);
 
-    // Wind-blown sand dusting. Up-facing cloth collects a pale film, broken
-    // up by the same slub noise, so shoulders and hood crown read dusty
-    // while vertical surfaces stay dark. Spice trim keeps most of its fire.
-    let dustFace = smoothstep(0.15, 0.9, geoN.y);
-    // The suit body and the spice trim keep their dark and saturated reads
-    // against sand. The cloak collects the most dust, which separates it
-    // from the suit at the shoulders.
-    var dustAmt = 0.30;
-    if (slot == 0) { dustAmt = 0.20; }
-    if (slot == 1) { dustAmt = 0.38; }
-    if (slot == 5) { dustAmt = 0.10; }
-    if (slot == 7) { dustAmt = 0.05; }
-    albedo = mix(albedo, vec3f(0.320, 0.225, 0.125),
-                 dustFace * (0.30 + 0.45 * slub) * dustAmt);
-
-    // Spice thread stitches on dark cloth, dark thread on the spice trim.
-    // Applied after dust so the stitch line stays readable.
-    let stitchCol = select(vec3f(0.050, 0.020, 0.010),
-                           vec3f(0.500, 0.160, 0.030), slot != 5);
-    albedo = mix(albedo, stitchCol, stitch * 0.6);
-
     // Baked at the vertex, times the weave cavity. No screen-space occlusion:
     // it is a two-metre silhouette against forty metres of snow, and the pass
     // does not pay for itself on this content.
-    var ao = input.vAux.y * cavity * panelCavity;
+    var ao = input.vAux.y * cavity;
 
     // ------------------------------------------------------------- lighting
     let NdotL = dot(N, L);
@@ -367,7 +252,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
         // --- sheen ---------------------------------------------------------
         // Tinted toward the albedo but desaturated: fibre scatter is closer to
-        // white than the bulk colour, which is why the dark suit rims warm.
+        // white than the bulk colour, which is why a navy robe rims pale blue.
         //
         // Two corrections, both learned by looking at the render rather than at
         // the paper. First, the Ashikhmin visibility term runs away when both
@@ -390,13 +275,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // --- ambient ------------------------------------------------------------
     var irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
-    // Bounce off the sand. A rider over a bright dune field is lit from
-    // below almost as much as from above, warm tinted, and leaving it out is
-    // what makes characters composited into desert scenes look cut out.
+    // Bounce off the snow. A figure standing on an 85%-albedo field is lit from
+    // below almost as much as from above, and leaving it out is what makes
+    // characters composited into snow scenes look cut out.
     let up = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR)
-                * uniforms.ambientIntensity * 0.45 * up
-                * vec3f(1.18, 0.96, 0.68);
+                * uniforms.ambientIntensity * 0.40 * up;
 
     color += albedo * INV_PI * irradiance * ao;
 
@@ -418,9 +302,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // --- spell light --------------------------------------------------------
     // The caster is standing inside the thing they are casting, so this is the
     // one material where the spell lights are almost always the *dominant*
-    // source: a low desert sun is behind the rider for much of the framing,
-    // and a dark stillsuit lit only by sky ambient is a silhouette. A spice
-    // ribbon at arm's length is what puts light back on the front of it.
+    // source: a 13-degree sun is behind the figure for most of the framing this
+    // demo uses, and a robe lit only by sky ambient is a silhouette. A ribbon of
+    // water held at arm's length is what puts light back on the front of it.
     //
     // Wrapped harder than the sun's diffuse, because at half a metre the light
     // is a broad source rather than a point, and thin cloth over a bright
@@ -430,24 +314,6 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             world, N, V, albedo, vec3f(0.035), roughness, 0.35,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         ) * ao;
-    }
-
-    // Warm silhouette rim. The rider is a dark figure against bright sand,
-    // and the edge is where that read is won or lost. A spice tinted rim,
-    // strongest when the sun sits behind the figure, draws the outline
-    // without lifting the whole garment. The cubic falloff keeps it on the
-    // edge pixels alone.
-    let rimEdge = pow(1.0 - NdotV, 3.0);
-    let backlit = clamp(0.5 - 0.5 * dot(V, L), 0.0, 1.0);
-    color += sun * vec3f(1.0, 0.52, 0.24) * rimEdge
-           * (0.015 + 0.075 * backlit) * rimAmt(slot) * mix(0.35, 1.0, shadow);
-
-    // Spice trim glow. A small emissive floor keeps the face wrap, bands,
-    // and cuffs saturated in shade, and the rim term pushes edge pixels
-    // toward the bloom threshold so the trim traces the silhouette.
-    if (slot == 5) {
-        color += vec3f(0.560, 0.145, 0.018)
-               * (0.10 + 0.55 * rimEdge + 0.10 * max(NdotL, 0.0) * shadow);
     }
 
     // ------------------------------------------------------- aerial perspective

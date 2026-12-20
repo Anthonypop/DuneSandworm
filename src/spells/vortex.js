@@ -1,32 +1,28 @@
 /**
- * Spell 5: Sand Vortex.
+ * Spell 5 — Vortex.
  *
- * A swirling column of airborne sand around the player that visibly *strips*
- * surface sand from the ground, holds it aloft, and lets it settle back.
- * Spice orange light rides the column, and the shared stream shader gives
- * the helices a warm sand body with bright grain crests.
+ * A swirling column of airborne snow around the player that visibly *strips*
+ * surface snow from the ground, holds it aloft, and lets it settle back.
  *
- * The stripping is the point, and it is the one thing here that no other
- * spell does: this is the only effect in the demo that takes the terrain
- * state buffer *back*. A brush with a negative depression is a perfectly
- * ordinary brush as far as the simulation is concerned, since the
- * accumulation is additive and the clamp floors it at zero, so "remove sand
- * from a ring" and "put it back" are the same code path as everything else,
- * with a sign on it.
+ * The stripping is the point, and it is the one thing here that no other spell
+ * does: this is the only effect in the demo that takes the terrain state buffer
+ * *back*. A brush with a negative depression is a perfectly ordinary brush as
+ * far as the simulation is concerned — the accumulation is additive and the
+ * clamp floors it at zero — so "remove snow from a ring" and "put it back" are
+ * the same code path as everything else, with a sign on it.
  *
  * The airborne mass is two systems working from one description:
  *
- *   three helices   swept tubes of dense airborne sand, wound around the
- *                   player and rotating. These give the column a readable
- *                   *shape*. A vortex made only of particles is a cloud, and
- *                   a cloud does not spiral.
- *   the grains      emitted continuously *along those same helices*, with
- *                   the helix's own tangential velocity, and short-lived
- *                   enough that they never get far from the path that
- *                   launched them. That is how the spray swirls without
- *                   the particle simulation needing to know what a vortex
- *                   is, the same trick the surf plume uses to leave the
- *                   crest the mesh is actually drawing.
+ *   three helices   swept tubes of dense slush, wound around the player and
+ *                   rotating. These give the column a readable *shape*; a vortex
+ *                   made only of particles is a cloud, and a cloud does not
+ *                   spiral.
+ *   the grains      emitted continuously *along those same helices*, with the
+ *                   helix's own tangential velocity, and short-lived enough that
+ *                   they never get far from the path that launched them. That is
+ *                   how the spray swirls without the particle simulation needing
+ *                   to know what a vortex is — the same trick the surf plume uses
+ *                   to leave the crest the mesh is actually drawing.
  */
 
 import { PROFILE_TUBE } from "./waterBody.js";
@@ -34,7 +30,7 @@ import { clamp01, smooth01, bell, transport } from "./bending.js";
 
 /** How many helices. Three reads as a spiral; two reads as a double helix. */
 const HELICES = 3;
-/** Spine samples per helix. See the note on `STRAND_COLS`, this curve is tight. */
+/** Spine samples per helix. See the note on `STRAND_COLS` — this curve is tight. */
 const COLS = 64;
 /** Seconds of full-strength spin, before the ease-out. */
 const HOLD = 3.0;
@@ -89,7 +85,7 @@ export class Vortex {
             return;
         }
 
-        // The column follows the player. It is *their* vortex, walking out of
+        // The column follows the player. It is *their* vortex — walking out of
         // it would be the single most effect-like thing it could do.
         this.x = ctx.controller.position.x;
         this.z = ctx.controller.position.z;
@@ -104,12 +100,9 @@ export class Vortex {
         this._strip(dt, env);
         this._grains(dt, env);
 
-        // Light pulses at three times the spin rate, once per helix passing
-        // the eye line, so the glow itself rotates with the column.
-        const pulse = 0.84 + 0.16 * Math.sin(this.spin * 3.0);
         ctx.lights.add(
             this.x, ctx.terrain.heightAt(this.x, this.z) + 1.3, this.z,
-            9.0, 1.0, 0.55 - 0.10 * env, 0.16, 11.0 * env * pulse
+            9.0, 0.46, 0.74, 1.0, 9.0 * env
         );
     }
 
@@ -131,19 +124,14 @@ export class Vortex {
 
             for (let c = 0; c < COLS; c++) {
                 const u = c / (COLS - 1);
-                // Column 0 is the top of the helix, the leading edge of the
-                // lift, so `u` runs downward, matching every other strand.
+                // Column 0 is the top of the helix — the leading edge of the
+                // lift — so `u` runs downward, matching every other strand.
                 const h = 1 - u;
                 const ang = phase + this.spin + h * TURNS * Math.PI * 2;
-                // Wide at the bottom where it is picking sand up, narrower and
+                // Wide at the bottom where it is picking snow up, narrower and
                 // faster at the top. Not a cone: the waist is what makes it read
                 // as a vortex rather than as a party hat.
-                // Slow radius breathing per helix, phase split, so the three
-                // strands swell and pinch out of step and the column reads as
-                // turbulent air carrying sand. One slow term only, inside the
-                // sample rate the spine can carry.
-                const breathe = 1 + 0.07 * Math.sin(h * 4.2 - ctx.time * 2.6 + hIdx * 2.1);
-                const r = (2.55 - 1.15 * h) * (0.78 + 0.34 * bell(clamp01(h * 1.2))) * breathe;
+                const r = (2.55 - 1.15 * h) * (0.78 + 0.34 * bell(clamp01(h * 1.2)));
 
                 const x = this.x + Math.cos(ang) * r;
                 const z = this.z + Math.sin(ang) * r;
@@ -161,13 +149,13 @@ export class Vortex {
                     rx = 0; ry = 1; rz = 0;
                 }
 
-                // Both ends taper to nothing: the top because the sand is
+                // Both ends taper to nothing: the top because the snow is
                 // dispersing, the bottom because it is still on the ground.
                 //
                 // Thin. The helices are here to give the column a readable
                 // *shape*, not to be the column: the mass of it is the grains,
                 // and a fat ribbon takes the reading away from them and turns
-                // the spell into three solid loops with some sand near it.
+                // the spell into three solid loops with some snow near it.
                 // Monotonic in `u`, with one slow modulation and nothing else.
                 // Several terms keyed to world distance reach the sample Nyquist
                 // and pinch the tube shut wherever their zeros line up, which
@@ -181,7 +169,7 @@ export class Vortex {
                 // The section roll carries *no* distance term.
                 //
                 // A roll that advances along the spine spirals everything keyed
-                // to the section angle, including the relief field, so the
+                // to the section angle — including the relief field — so the
                 // surface comes out cut with a screw thread, which on a thin
                 // tube reads as vertebrae. The ribbon wants that
                 // spiral, because it has an elliptical section and the twist is
@@ -190,22 +178,17 @@ export class Vortex {
                 water.column(
                     s, c, x, y, z, rad,
                     rx, ry, rz, ctx.time * 0.7 + hIdx * 2.1,
-                    // Spice froth where the sand grinds at the base and where
-                    // it tears apart at the top, calmer through the waist.
-                    dist, u, 0.16 + 0.42 * (1 - h) * (1 - h) + 0.34 * h * h * h, 1
+                    dist, u, 0.22 + 0.3 * (1 - h), 1
                 );
 
                 px = x; py = y; pz = z;
             }
 
-            // Almost entirely opaque: this is lifted sand. The small
+            // Almost entirely opaque: this is lifted snow, not water. The small
             // amount of transparency left is what lets the far side of the
             // column show through the near side, which is most of what makes it
             // read as a rotating volume.
-            // Dust load waves along each strand on its own phase, so density
-            // surges travel around the column instead of sitting still.
-            const milk = 0.84 + 0.10 * Math.sin(ctx.time * 1.9 + hIdx * 2.1);
-            water.setParams(s, PROFILE_TUBE, milk, clamp01(env * 1.3), COLS);
+            water.setParams(s, PROFILE_TUBE, 0.88, clamp01(env * 1.3), COLS);
         }
     }
 
@@ -213,7 +196,7 @@ export class Vortex {
      * Strip the ground, then give it back.
      *
      * The ring grows outward while the spell holds and retreats while it fades,
-     * so the sand comes back from the outside in, which is what settling sand
+     * so the snow comes back from the outside in — which is what settling snow
      * does, since the outermost material was lifted the least far.
      */
     _strip(dt, env) {
@@ -231,10 +214,10 @@ export class Vortex {
         this._stripOwed = 0;
 
         const N = 9;
-        // Holding: take sand away, depression up, no berm, because the mass is
+        // Holding: take snow away — depression up, no berm, because the mass is
         // in the air rather than piled at the rim. Fading: put it back, as
         // negative depression plus a little loose berm, because what lands is
-        // loose sand sitting proud of what it fell on.
+        // broken snow sitting proud of what it fell on.
         const give = holding ? -1 : 1;
 
         for (let i = 0; i < N; i++) {
@@ -279,7 +262,7 @@ export class Vortex {
         const groundY = ctx.terrain.heightAt(this.x, this.z);
 
         for (let k = 0; k < count; k++) {
-            // Weighted toward the bottom, where the sand is being picked up.
+            // Weighted toward the bottom, where the snow is being picked up.
             const h = Math.random() * Math.random();
             const hIdx = (Math.random() * HELICES) | 0;
             const phase = (hIdx / HELICES) * Math.PI * 2;
@@ -295,13 +278,6 @@ export class Vortex {
             const vx = -sn * speed;
             const vz = cs * speed;
 
-            // Identity split: most grains are matte dust, a slice near the
-            // base are bigger thrown clods, and a thin slice everywhere are
-            // glinting spice crystals riding the same spiral. Three sizes of
-            // thing in one column is what separates a dust devil from fog.
-            const roll = Math.random();
-            const clod = roll < 0.14 * (1 - h);
-            const glint = !clod && roll > 0.86;
             sp.emit(
                 this.x + cs * r,
                 groundY + TOP * h * env + 0.06 + Math.random() * 0.2,
@@ -309,40 +285,12 @@ export class Vortex {
                 vx + cs * (Math.random() - 0.6) * 1.2,
                 1.4 + Math.random() * 3.4 + (1 - h) * 2.5,
                 vz + sn * (Math.random() - 0.6) * 1.2,
-                clod ? 0.075 + Math.random() * 0.07
-                    : glint ? 0.014 + Math.random() * 0.02
-                    : 0.028 + Math.random() * 0.062,
+                0.028 + Math.random() * 0.062,
                 0.30 + Math.random() * 0.26,
-                clod || glint ? 1 : 0,
+                0,
                 // Low drag, short life: it holds the launch velocity for the
                 // whole of its life, which is what keeps it on the spiral.
                 0.9
-            );
-        }
-
-        // Ground skirt: a low wide sheet of dust racing outward along the
-        // stripping ring, tangential first, outward second. The helices show
-        // sand going up. The skirt shows where it came from, and it hides
-        // the seam between column and dune.
-        const skirt = Math.min(70, (count * 0.28) | 0);
-        for (let k = 0; k < skirt; k++) {
-            const a = Math.random() * Math.PI * 2 + this.spin;
-            const r = this.ring * (0.75 + Math.random() * 0.55);
-            const cs = Math.cos(a);
-            const sn = Math.sin(a);
-            const tang = 5.5 + Math.random() * 3.5;
-            const out = 1.2 + Math.random() * 2.4;
-            sp.emit(
-                this.x + cs * r,
-                groundY + 0.05 + Math.random() * 0.35,
-                this.z + sn * r,
-                -sn * tang + cs * out,
-                0.25 + Math.random() * 0.9,
-                cs * tang + sn * out,
-                0.05 + Math.random() * 0.09,
-                0.45 + Math.random() * 0.4,
-                0,
-                1.6
             );
         }
     }

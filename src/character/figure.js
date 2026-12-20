@@ -18,12 +18,6 @@
  *
  * Allocation: none per frame. Everything lives in flat arrays sized at
  * construction.
- *
- * Riding stance: when the controller reports full surf, the pose is a worm
- * rider standing on the animal. Feet plant wide and staggered across the
- * ridge with toes angled out, knees stay bent, the torso stands proud, and
- * both hands hang low and forward so the maker hooks in the fists point down
- * at the worm flanks.
  */
 
 import { setFrameFromDir, invertRigid, mul, xformPoint } from "../core/mat4.js";
@@ -223,22 +217,8 @@ export class Figure {
         this.hoodYaw = 0;
         this.hoodPitch = 0;
         this.armPhase = 0;
-        /** How far the figure has settled into the sand, metres. */
+        /** How far the figure has settled into the snow, metres. */
         this.sink = 0.04;
-
-        /**
-         * Root lift hook, metres above the controller ground point.
-         *
-         * The CEO sets this to lift the whole figure onto the worm back:
-         * figure.rootOffsetY = wormBackY - terrain.heightAt(x, z), updated
-         * per frame as the worm undulates, or a constant when the controller
-         * already rides at a fixed height over the sand. The lift applies to
-         * the pelvis, both planted feet, and the riding stance together, so
-         * the stance never stretches. Default 0 keeps ground behaviour.
-         */
-        this.rootOffsetY = 0;
-        /** Surf blend copied each update for the leg solver. */
-        this._surf = 0;
 
         this._t = 0;
         this._prevGait = 0;
@@ -254,7 +234,6 @@ export class Figure {
         this._t += h;
 
         const surf = ch.surf;
-        this._surf = surf;
         const speed = ch.speed;
         const run = Math.min(1, speed / 5.4);
 
@@ -276,33 +255,32 @@ export class Figure {
         const pitchWant =
             0.10 * run
             + 0.012 * clamp(fwdAcc, -9, 22)
-            + surf * (0.17 + 0.08 * ch.speed01);
+            + surf * (0.30 + 0.16 * ch.speed01);
         this.pitch = damp(this.pitch, pitchWant, 7, h);
 
-        const rollWant = ch.lean * (0.16 + 0.34 * surf)
-            + surf * 0.020 * Math.sin(this._t * 1.35);
+        const rollWant = ch.lean * (0.16 + 0.34 * surf);
         this.roll = damp(this.roll, rollWant, 8, h);
 
         // Vertical bob: the pelvis drops through each stance and rises over the
         // supporting leg, twice per stride. Suppressed while surfing, where the
         // stance is a static crouch.
         const bobWant =
-            (1 - surf) * (-0.028 * run * (0.5 - 0.5 * Math.cos(4 * Math.PI * ch.gaitPhase)))
-            + surf * 0.012 * Math.sin(this._t * 2.3);
+            (1 - surf) * (-0.028 * run * (0.5 - 0.5 * Math.cos(4 * Math.PI * ch.gaitPhase)));
         this.bob = damp(this.bob, bobWant, 18, h);
 
-        // Crouch: a little at running speed, deep knees on the worm.
-        const crouch = 0.035 * run + surf * (0.14 + 0.05 * ch.speed01);
+        // Crouch: a little at running speed, a lot on the board.
+        const crouch = 0.035 * run + surf * (0.13 + 0.05 * ch.speed01);
         this.hipY = damp(this.hipY, HIP_HEIGHT - crouch, 9, h);
 
-        // The figure settles into the sand it stands on. Boots on worm hide
-        // barely sink at all, so the riding stance keeps a firm footing.
-        this.sink = damp(this.sink, 0.04 * (1 - surf) + 0.008 * surf, 4, h);
+        // The figure settles into the snow it is standing on. Reading the real
+        // depth would mean a GPU readback; this is the same number the contact
+        // brushes are writing, held on the CPU.
+        this.sink = damp(this.sink, 0.045 + surf * 0.055, 4, h);
 
         // ------------------------------------------------------------- spine
         const gx = ch.position.x;
         const gz = ch.position.z;
-        const groundY = this.terrain.heightAt(gx, gz) + this.rootOffsetY;
+        const groundY = this.terrain.heightAt(gx, gz);
 
         const rootY = groundY - this.sink + this.hipY + this.bob;
 
@@ -418,8 +396,7 @@ export class Figure {
                     // Touchdown. This is the only line in the file that writes a
                     // plant position.
                     this.plant[f * 3] = nx;
-                    this.plant[f * 3 + 1] =
-                        this.terrain.heightAt(nx, nz) + this.rootOffsetY - this.sink * 0.7;
+                    this.plant[f * 3 + 1] = this.terrain.heightAt(nx, nz) - this.sink * 0.7;
                     this.plant[f * 3 + 2] = nz;
                     this.touchdown[f] = true;
                 } else {
@@ -434,8 +411,7 @@ export class Figure {
                     this.plant[f * 3 + 2] = damp(this.plant[f * 3 + 2], sz, 7, h);
                     this.plant[f * 3 + 1] = damp(
                         this.plant[f * 3 + 1],
-                        this.terrain.heightAt(this.plant[f * 3], this.plant[f * 3 + 2])
-                            + this.rootOffsetY - this.sink * 0.7,
+                        this.terrain.heightAt(this.plant[f * 3], this.plant[f * 3 + 2]) - this.sink * 0.7,
                         7, h
                     );
                 }
@@ -450,7 +426,7 @@ export class Figure {
                 // the foot is always aimed at where the body will actually be.
                 const s = (ph - duty) / (1 - duty);
                 const e = s * s * (3 - 2 * s);
-                const ny = this.terrain.heightAt(nx, nz) + this.rootOffsetY - this.sink * 0.7;
+                const ny = this.terrain.heightAt(nx, nz) - this.sink * 0.7;
                 const px = this.plant[f * 3], py = this.plant[f * 3 + 1], pz = this.plant[f * 3 + 2];
                 this.footPos[f * 3] = px + (nx - px) * e;
                 this.footPos[f * 3 + 2] = pz + (nz - pz) * e;
@@ -462,21 +438,17 @@ export class Figure {
             this._wasStance[f] = stance;
         }
 
-        // Riding: both feet stand on the worm back, wide across the ridge
-        // and staggered along it. Blended in, never snapped. The root lift
-        // hook carries the feet up with the pelvis, so the CEO only has to
-        // tell the figure how high the worm back sits.
+        // Surfing: both feet ride the board, offset along the body's long axis
+        // and rotated across the direction of travel. Blended in, never snapped.
         if (surf > 0.001) {
             for (let f = 0; f < 2; f++) {
-                // Wide straddle for balance on a moving ridge, leading foot
-                // ahead, trailing foot back, like standing on a living deck.
-                // The extra width also opens the leg silhouette against the
-                // sand, so the stance reads at gameplay distance.
-                const lateral = f === 0 ? -0.24 : 0.24;
-                const along = f === 0 ? 0.18 : -0.18;
+                // Wide and staggered: feet apart across the direction of travel
+                // for lateral stability, with the leading foot a little ahead.
+                const lateral = f === 0 ? -0.17 : 0.17;
+                const along = f === 0 ? 0.11 : -0.11;
                 const sx = ch.position.x + fwdX * along + rgtX * lateral;
                 const sz = ch.position.z + fwdZ * along + rgtZ * lateral;
-                const sy = this.terrain.heightAt(sx, sz) + this.rootOffsetY - this.sink;
+                const sy = this.terrain.heightAt(sx, sz) - this.sink;
                 const o = f * 3;
                 this.footPos[o] += (sx - this.footPos[o]) * surf;
                 this.footPos[o + 1] += (sy - this.footPos[o + 1]) * surf;
@@ -531,20 +503,16 @@ export class Figure {
         const w = this.footWeight[f];
         const toeDown = (1 - w) * 0.55;
         const c = Math.cos(toeDown), s = Math.sin(toeDown);
-        // Riding toes angle outward, gripping either side of the ridge.
-        const toeOut = (f === 0 ? -1 : 1) * 0.38 * this._surf;
-        const co = Math.cos(toeOut), so = Math.sin(toeOut);
-        // Rotate the foot's forward axis down about the body's right axis,
-        // with the toe-out yaw folded into the horizontal component.
-        const dx = (fX * co + rX * so) * c - uX * s;
-        const dy = (fY * co + rY * so) * c - uY * s;
-        const dz = (fZ * co + rZ * so) * c - uZ * s;
+        // Rotate the foot's forward axis down about the body's right axis.
+        const dx = fX * c - uX * s, dy = fY * c - uY * s, dz = fZ * c - uZ * s;
         this._setBone(footB, ax, ay, az, dx, dy, dz, uX, uY, uZ);
     }
 
     /**
-     * Arms. Counter-swing against the legs while walking, and low forward
-     * hook hands while riding the worm.
+     * Arms. Counter-swing against the legs while walking, and a wide, low
+     * bending stance while surfing — hands out and forward, which is the
+     * Water Tribe pose in the reference and also just what a person does at
+     * twenty metres a second.
      */
     _poseArms(h, ch, cx, cy, cz, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ) {
         const surf = ch.surf;
@@ -602,16 +570,15 @@ export class Figure {
                 tz += (cz - tz) * cast;
             }
 
-            // ---- riding target: low, forward, hooks down -------------------
+            // ---- surf target: out, forward and a little down ----------------
             if (surf > 0.001) {
                 const carve = ch.carve;
-                // Hands hang low beside the worm flanks, maker hooks pointing
-                // down at the segments. Through a carve the trailing hand
-                // lifts and the leading hand presses in, steering the animal.
-                const rise = -0.18 + carve * sgn * 0.24;
-                const sx = _sh[0] + rX * (sgn * 0.34) + fX * 0.30 + uX * rise;
-                const sy = _sh[1] + rY * (sgn * 0.34) + fY * 0.30 + uY * rise;
-                const sz = _sh[2] + rZ * (sgn * 0.34) + fZ * 0.30 + uZ * rise;
+                // Trailing arm rises, leading arm drops into the turn — the
+                // same asymmetry a snowboarder holds through a carve.
+                const rise = 0.02 + carve * sgn * 0.22;
+                const sx = _sh[0] + rX * (sgn * 0.33) + fX * 0.24 + uX * rise;
+                const sy = _sh[1] + rY * (sgn * 0.33) + fY * 0.24 + uY * rise;
+                const sz = _sh[2] + rZ * (sgn * 0.33) + fZ * 0.24 + uZ * rise;
                 tx += (sx - tx) * surf;
                 ty += (sy - ty) * surf;
                 tz += (sz - tz) * surf;

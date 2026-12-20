@@ -1,11 +1,10 @@
 // -----------------------------------------------------------------------------
-// snowCrystal: the shape of a grown amber crystal formation.
+// snowCrystal — the shape of a grown ice formation.
 //
-// One crystal is a six-sided tapered prism with a point on it: a flared base
-// ring rooted in the sand, a twisted shoulder ring where the taper starts,
-// and an apex. That is the whole model, and it is deliberately the whole
-// model. The read comes from the *cluster*, from the light through it, and
-// from the fact that it grows.
+// One crystal is a six-sided tapered prism with a point on it: a base ring
+// sitting in the snow, a shoulder ring where the taper starts, and an apex. That
+// is the whole model, and it is deliberately the whole model — the read comes
+// from the *cluster*, from the light through it, and from the fact that it grows.
 // A more elaborate single crystal costs vertices and buys nothing at the range
 // this is seen from.
 //
@@ -33,7 +32,7 @@ const CRYSTAL_VERTS: i32 = 13;
 ///
 /// The per-crystal `seed` breaks the hexagon: each of the six radial directions
 /// gets its own length, so no two crystals in a cluster share a silhouette and
-/// none of them is a regular hexagon, which reads as manufactured immediately.
+/// none of them is a regular hexagon — which reads as manufactured immediately.
 fn crystalLocal(v: i32, height: f32, radius: f32, seed: f32) -> vec3f {
     if (v >= CRYSTAL_VERTS - 1) {
         // Apex, nudged off the axis so the point is not perfectly centred.
@@ -43,18 +42,10 @@ fn crystalLocal(v: i32, height: f32, radius: f32, seed: f32) -> vec3f {
 
     let ring = v / CRYSTAL_RING;          // 0 = base, 1 = shoulder
     let k = v - ring * CRYSTAL_RING;
-    // The shoulder ring twists a few degrees against the base, seed picked.
-    // Straight prism walls catch light in two flat bands. Twisted walls break
-    // each band into a diagonal sweep, and the facet edges stop lining up
-    // with the growth axis, which is where grown crystal separates itself
-    // from cut glass.
-    let twist = select(0.0, 0.14 + 0.22 * hash21(vec2f(seed * 43.0, 3.7)), ring == 1);
-    let ang = f32(k) * 1.04719755 + seed * 6.2831853 + twist;   // 60 degrees apart
+    let ang = f32(k) * 1.04719755 + seed * 6.2831853;   // 60 degrees apart
     let wob = 0.72 + 0.56 * hash21(vec2f(f32(k) + seed * 31.0, seed * 17.0));
 
-    // Rooted flare at the base, slimmer shoulder. A shard that meets the sand
-    // at full width looks inserted. A flare reads as grown out of it.
-    let r = select(radius * wob * 1.22, radius * wob * 0.62, ring == 1);
+    let r = select(radius * wob, radius * wob * 0.68, ring == 1);
     let y = select(0.0, height * 0.58, ring == 1);
     return vec3f(cos(ang) * r, y, sin(ang) * r);
 }
@@ -67,12 +58,9 @@ fn crystalPoint(tex: texture_2d<f32>, i: i32, v: i32) -> vec3f {
 
     let g = clamp(c.x, 0.0, 1.0);
     // Height leads, girth follows. A crystal that scales uniformly reads as a
-    // model being lerped in; one that spears up and then thickens reads as
-    // crystal growing, because that is what growing crystal does. A small
-    // overshoot near full height gives the spear a snap as it lands, then it
-    // settles. Sinking runs the same curve backward, so a dying shard pulls
-    // in slightly before it drops, which reads as crumbling.
-    let gh = g * g * (3.0 - 2.0 * g) + 0.045 * sin(g * 3.14159265) * g * g;
+    // model being lerped in; one that spears up and then thickens reads as ice
+    // forming, because that is what ice does.
+    let gh = g * g * (3.0 - 2.0 * g);
     let gr = smoothstep(0.25, 1.0, g);
     let height = a.w * gh;
     let radius = b.w * (0.22 + 0.78 * gr);

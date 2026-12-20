@@ -1,5 +1,5 @@
 /**
- * The terrain state buffer, persistent, additive sand deformation.
+ * The terrain state buffer — persistent, additive snow deformation.
  *
  * Two RGBA16F targets ping-ponged by one full-screen pass per frame
  * (`deformSim.fragment.wgsl`). The pass scrolls, relaxes and splats in a single
@@ -10,9 +10,9 @@
  *   snapped to texel boundaries so the field does not swim under the surface.
  *   Addressing is toroidal, so following the player costs nothing.
  *
- * Everything that touches the sand writes here through `brush()`: the worm
- * trench, the rider contact, every ability. That shared write path is what
- * makes the effects part of the sand rather than decals floating above it.
+ * Everything that touches the snow writes here through `brush()` — feet, the
+ * surf wake, every spell. That shared write path is what makes the effects part
+ * of the snow rather than decals floating above it.
  *
  * Allocation: none per frame. The brush staging array is sized once at
  * construction and written in place.
@@ -28,17 +28,14 @@ import { S } from "../core/settings.js";
 import { whenReady } from "../core/gpuUtil.js";
 
 /**
- * Window coverage in metres: 112 m, so 5.5 cm texels at 2048 and 10.9 cm at
- * the 1024 medium preset.
+ * Window coverage in metres: 80 m at 2048², so 3.9 cm texels.
  *
- * The trade favours area, harder than the snow original did. A worm at surf
- * speed covers the old 80 m window in about four seconds, and the trench
- * behind it is the centrepiece mark: the fade at the window edge starts near
- * 45 m behind the rider at this size. The trench itself is metres wide, so
- * 10.9 cm texels still put roughly 25 texels across its floor and the berm
- * ridge keeps its shape. Fine grain comes from the fragment shader layer.
+ * The trade favours area. A surf run crosses 80 m in four seconds and the whole
+ * groove should stay in frame; halving the texel instead would mean a 4096²
+ * target — 4x the VRAM and 4x the cost of a pass that runs every frame — to
+ * resolve detail the fragment shader's grain layer already synthesises.
  */
-export const COVERAGE = 112;
+export const COVERAGE = 80;
 
 /** Rows in the brush data texture. Must match `deformSim.fragment.wgsl`. */
 const BRUSH_ROWS = 3;
@@ -133,7 +130,7 @@ export class DeformationField {
      * Queue a brush for this frame. Called from character contact and from
      * spells; accumulates additively into whatever is already there.
      *
-     * Positions are absolute world metres, the shader wraps them into the
+     * Positions are absolute world metres — the shader wraps them into the
      * window itself, so callers never think about the toroid.
      *
      * @param {number} x world X
@@ -142,9 +139,7 @@ export class DeformationField {
      * @param {number} depth metres of depression at the centre
      * @param {number} berm metres of displaced mass thrown to the rim
      * @param {number} compression 0..1 added to the compression channel
-     * @param {number} ice 0..1 crust channel, taken as a max rather than added.
-     *   The parameter name stays from the snow original so callers keep working;
-     *   the channel now reads as packed, spice-darkened crust
+     * @param {number} ice 0..1, taken as a max rather than added
      * @param {number} [yaw] radians, orients the long axis
      * @param {number} [elongation] long-axis multiple of `radius`, 1 = round
      * @param {number} [edge] 0..1 rim roughness; 0 is a clean bevel
@@ -153,7 +148,7 @@ export class DeformationField {
         if (this._brushCount >= MAX_BRUSHES) return;
         if (radius <= 0) return;
 
-        // Outside the window entirely, nothing it could write to.
+        // Outside the window entirely — nothing it could write to.
         const halfPlus = this.size * 0.5 + radius * 2;
         if (Math.abs(x - this.center.x) > halfPlus) return;
         if (Math.abs(z - this.center.y) > halfPlus) return;
@@ -227,12 +222,8 @@ export class DeformationField {
         pt.setFloat("dt", relaxDt);
         pt.setFloat("brushCount", this._brushCount);
         pt.setFloat("refillRate", S.refillRate);
-        // Worm scale clamps. The trench floor bottoms out at 1.65 m and the
-        // spoil berms cap at 0.95 m, roughly triple the snow groove values.
-        // Stored metres are drawn metres, so these read directly against the
-        // rider figure standing on the worm back.
-        pt.setFloat("maxDepth", 1.65 * S.deformDepth);
-        pt.setFloat("maxBerm", 0.95 * S.deformBerm);
+        pt.setFloat("maxDepth", 0.55 * S.deformDepth);
+        pt.setFloat("maxBerm", 0.34 * S.deformBerm);
         pt.setFloat("windAngle", (S.windDirection * Math.PI) / 180);
 
         pt.render();
@@ -261,7 +252,7 @@ export class DeformationField {
      *
      * The targets start as uninitialised VRAM. Two passes with the previous
      * centre placed far outside the window make every texel read as "just
-     * scrolled in", which the shader answers by writing zero, so the buffer is
+     * scrolled in", which the shader answers by writing zero — so the buffer is
      * cleared by the same code path that runs every frame, rather than by a
      * special case that could rot.
      */
@@ -284,8 +275,8 @@ export class DeformationField {
             pt.setFloat("dt", 0);
             pt.setFloat("brushCount", 0);
             pt.setFloat("refillRate", 1);
-            pt.setFloat("maxDepth", 1.65);
-            pt.setFloat("maxBerm", 0.95);
+            pt.setFloat("maxDepth", 1);
+            pt.setFloat("maxBerm", 1);
             pt.setFloat("windAngle", 0);
             pt.render();
             this.texture = pt;

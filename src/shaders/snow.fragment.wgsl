@@ -1,12 +1,12 @@
 // -----------------------------------------------------------------------------
-// The sand material. File name and interfaces stay from the Snow Flow engine.
+// The snow material.
 //
 // Normals arrive from four independent sources and have to be combined in the
 // right order or the surface stops holding together:
 //
-//   macro     baked landform gradient        tens of metres to ~1 m
-//   fine      analytic wind ripples  ~2 m to ~10 cm
-//   detail    tiled generated grain map      ~10 cm to ~5 mm
+//   macro     baked landform gradient        tens of metres → ~1 m
+//   fine      analytic sastrugi and ripples  ~2 m → ~10 cm
+//   detail    tiled generated grain map      ~10 cm → ~5 mm
 //   deform    the terrain state buffer       whatever the player carved
 //
 // Macro and fine and deform are all *heightfield gradients* in world space, so
@@ -92,7 +92,7 @@ uniform spellLightCol: array<vec4f, 4>;
 uniform spellLightCount: f32;
 
 // The cascade projection and PCSS selection live in a shared include, because
-// the character material has to run the byte-identical lookup, the Y-flip
+// the character material has to run the byte-identical lookup — the Y-flip
 // convention and the receiver-plane gradient are exactly the sort of thing that
 // two copies would quietly disagree about.
 #include<snowShadowLookup>
@@ -101,8 +101,8 @@ uniform spellLightCount: f32;
 
 /// Diagnostic: how far the depth map and the receiver disagree, in metres.
 ///
-/// Projects exactly as `sampleCascadeTex` does, same normal offset, same
-/// cascade selection, and takes the single centre tap and returns
+/// Projects exactly as `sampleCascadeTex` does — same normal offset, same
+/// cascade selection — but takes the single centre tap and returns
 /// (stored - receiver) scaled to world metres. Near zero means the two passes
 /// are describing the same surface and any remaining artefact is a bias or
 /// filter question. Hundreds of metres means they are not, and no amount of
@@ -141,13 +141,13 @@ fn unpackN(rg: vec2f) -> vec3f {
     return vec3f(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
 
-/// Triplanar detail-normal fetch. Sand on a steep rock face has no sensible
+/// Triplanar detail-normal fetch. Snow on a steep rock face has no sensible
 /// planar projection, and stretching the grain up a 60-degree slope is instantly
 /// legible as a smear.
 ///
 /// Gradients are passed in rather than taken here: every call site sits behind a
 /// footprint test, and WGSL forbids implicit-derivative sampling under
-/// non-uniform control flow. Explicit gradients keep full mip filtering, which
+/// non-uniform control flow. Explicit gradients keep full mip filtering — which
 /// this absolutely needs, since the whole point of the fade-in is anti-aliasing.
 fn detailNormal(
     world: vec3f, N: vec3f, scale: f32, blendSteep: f32,
@@ -174,140 +174,6 @@ fn detailNormal(
     return n;
 }
 
-// ---------------------------------------------------------------------------
-// Round 2 sand detail, local to this material. Every helper here is analytic
-// or hash based, adds zero texture fetches, and fades out by pixel footprint
-// before its feature size drops under a few pixels.
-// ---------------------------------------------------------------------------
-
-struct RippleField {
-    grad: vec2f,
-    crest: f32,
-    trough: f32,
-}
-
-/// Asymmetric wind ripples as a heightfield gradient, two octaves.
-///
-/// Real sand ripples have a gentle stoss face and a steep lee face, with a
-/// sharp crest between them. A plain sine reads as corduroy. The second
-/// harmonic skews the profile so the crest sharpens and the lee slope
-/// steepens, which is the shape raking desert light picks out. Phase warp
-/// from one low-frequency noise call makes crest lines wander and break up
-/// instead of running ruler straight across the whole dune field. The same
-/// noise value modulates amplitude in patches, since ripple fields form in
-/// patches and die out in patches.
-///
-/// Wavelengths are 0.36 m and 0.135 m. Each octave fades by footprint well
-/// before aliasing starts, so the mid-distance keeps the macro dune form
-/// clean and the near field gets the grain-scale relief.
-fn sandRipples(
-    p: vec2f, windAngle: f32, exposure: f32, amp: f32, footprint: f32
-) -> RippleField {
-    var result: RippleField;
-    result.grad = vec2f(0.0);
-    result.crest = 0.0;
-    result.trough = 0.0;
-
-    let fadeP = 1.0 - smoothstep(0.045, 0.20, footprint);
-    let fadeS = 1.0 - smoothstep(0.014, 0.055, footprint);
-    if (fadeP <= 0.001 && fadeS <= 0.001) { return result; }
-
-    // Sheltered sand holds the crispest ripples. Scoured crests keep a
-    // weaker set, since the wind there moves too fast to sort grains.
-    let strength = amp * mix(1.0, 0.5, exposure);
-    let warpN = noise2(p * 0.09 + vec2f(13.7, 4.2));
-    let patchAmp = 0.62 + 0.38 * (warpN * 0.5 + 0.5);
-    let warp = warpN * 2.4;
-
-    // Primary ripple train, wavevector across the wind.
-    let dir = vec2f(cos(windAngle), sin(windAngle));
-    let kP = 17.45; // 2 pi / 0.36 m
-    let tP = dot(p, dir) * kP + warp;
-    let slopeP = cos(tP) - 0.42 * cos(2.0 * tP + 0.9);
-    result.grad += dir * slopeP * (0.0062 * kP) * strength * patchAmp * fadeP;
-
-    // Crest and trough factors ride the same phase, so albedo and sparkle
-    // can key off the exact spots the normal says are crests.
-    let prof = sin(tP) - 0.21 * sin(2.0 * tP + 0.9);
-    result.crest = pow(clamp(prof * 0.72 + 0.28, 0.0, 1.0), 3.0) * fadeP * patchAmp;
-    result.trough = pow(clamp(-prof * 0.72 + 0.28, 0.0, 1.0), 2.0) * fadeP * patchAmp;
-
-    // Secondary train, finer and veered off the primary direction, the way
-    // a shifting boundary layer lays a second ripple set across the first.
-    if (fadeS > 0.001) {
-        let aS = windAngle + 0.38;
-        let dirS = vec2f(cos(aS), sin(aS));
-        let kS = 46.5; // 2 pi / 0.135 m
-        let tS = dot(p, dirS) * kS - warp * 1.7 + 2.1;
-        let slopeS = cos(tS) - 0.35 * cos(2.0 * tS + 0.6);
-        result.grad += dirS * slopeS * (0.0017 * kS) * strength * patchAmp * fadeS;
-    }
-
-    return result;
-}
-
-/// One octave of loose grain facets, tinted per grain.
-///
-/// Returns sparkle already multiplied by a warm grain tint: pale quartz
-/// grains run cream, iron-stained grains run amber, and a rare deep amber
-/// grain catches the eye. Blue stays the weakest channel in every tint, so
-/// the sparkle field stays warm at any sun angle. The caller gates this on
-/// grazing view angle and footprint, so the hash work only runs where the
-/// sparkle can actually be seen.
-fn sandGrainGlint(
-    p: vec2f, cell: f32, seed: vec2f,
-    N: vec3f, H: vec3f, T: vec3f, B: vec3f, sharpness: f32
-) -> vec3f {
-    let id = floor(p / cell) + seed;
-    let r = hash22(id);
-    let r2 = hash22(id + vec2f(27.17, 11.43));
-    if (r2.x > 0.52) { return vec3f(0.0); }
-
-    let centre = (floor(p / cell) + 0.5 + (r - 0.5) * 0.74) * cell;
-    let d = length(p - centre) / (cell * 0.20);
-    let disc = clamp(1.0 - d * d, 0.0, 1.0);
-    if (disc <= 0.0) { return vec3f(0.0); }
-
-    let ang = r.y * 6.28318530718;
-    let tilt = 0.10 + r2.y * 0.44;
-    let facet = normalize(N + (T * cos(ang) + B * sin(ang)) * tilt);
-    let nh = clamp(dot(facet, H), 0.0, 1.0);
-    let sparkle = disc * pow(nh, sharpness);
-
-    var tint = mix(vec3f(1.0, 0.76, 0.44), vec3f(1.0, 0.92, 0.74), r.x);
-    if (r.y > 0.86) { tint = vec3f(1.0, 0.54, 0.21); }
-    return tint * sparkle;
-}
-
-/// Spice flecks embedded in packed trench sand.
-///
-/// Returns (fleck mask, sun sparkle). Roughly one cell in five holds a
-/// fleck. The mask drives a faint orange emission, so flecks read even in
-/// shadowed trench walls, and the sparkle term fires when a fleck facet
-/// lines up with the half vector, giving the trench floor a glitter that
-/// moves as the rider moves. Two cell sizes at the call site cover near
-/// and mid distance, each footprint faded before it can alias.
-fn spiceFleck(
-    p: vec2f, cell: f32, seed: vec2f,
-    N: vec3f, H: vec3f, T: vec3f, B: vec3f
-) -> vec2f {
-    let id = floor(p / cell) + seed;
-    let r = hash22(id);
-    if (r.x > 0.20) { return vec2f(0.0); }
-
-    let centre = (floor(p / cell) + 0.5 + (r - 0.5) * 0.7) * cell;
-    let d = length(p - centre) / (cell * 0.17);
-    let mask = clamp(1.0 - d * d, 0.0, 1.0);
-    if (mask <= 0.0) { return vec2f(0.0); }
-
-    let r2 = hash22(id + vec2f(9.31, 23.77));
-    let ang = r2.x * 6.28318530718;
-    let tilt = 0.06 + r2.y * 0.26;
-    let facet = normalize(N + (T * cos(ang) + B * sin(ang)) * tilt);
-    let nh = clamp(dot(facet, H), 0.0, 1.0);
-    return vec2f(mask * mask, mask * pow(nh, 260.0));
-}
-
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
     let world = input.vWorld;
@@ -315,7 +181,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let V = normalize(uniforms.cameraPos - world);
     let L = uniforms.sunDir;
 
-    // World-space size of this pixel, drives every filtering decision below.
+    // World-space size of this pixel — drives every filtering decision below.
     // Taken once here, in uniform control flow, and threaded down to the texture
     // fetches that sit behind footprint tests.
     let ddxW = dpdx(world);
@@ -327,10 +193,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // At grazing incidence a pixel's world footprint is a long thin sliver: one
     // axis blows up while the other stays small. `footprint` above averages the
     // two, so simply tilting the camera down towards the horizon inflates it by
-    // an order of magnitude, and anything keyed off it fades out, even though
+    // an order of magnitude — and anything keyed off it fades out, even though
     // the surface is no further away and is still perfectly resolvable across the
     // sliver's short axis. For the natural detail layers that trade is fine and
-    // deliberate. For carved sand it is not: it means the trail changes shape
+    // deliberate. For carved snow it is not: it means the trail changes shape
     // when you move the camera and not the player, which reads as a bug because
     // it is one. This is the same reasoning anisotropic texture filtering runs on.
     let footprintMin = max(min(length(ddxW.xz), length(ddyW.xz)), 1e-4);
@@ -348,7 +214,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // ------------------------------------------------------------ deformation
     // Depression, displaced berm mass and compression, written by feet, the
-    // surf wake and every spell. Read here so lighting responds to carved sand
+    // surf wake and every spell. Read here so lighting responds to carved snow
     // exactly as it does to natural relief.
     var compression = 0.0;
     var iceAmount = 0.0;
@@ -375,7 +241,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // after it has stopped being a shape.
         //
         // Keyed to the narrow footprint axis, so the width tracks how far away the
-        // sand is and not how obliquely it is being looked at.
+        // snow is and not how obliquely it is being looked at.
         let step = max(uniforms.deformTexel * 2.0, footprintMin * 1.4);
         let eUV = step / uniforms.deformSize;
 
@@ -400,33 +266,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         grad += vec2f(sx, sz) / (2.0 * step) * uniforms.deformDepthScale * dWeight;
     }
 
-    // ------------------------------------------------------------ ripples
-    // Asymmetric wind ripples join the slope sum here, after deformation,
-    // because packed trench sand and fused sand hold no ripple train: the
-    // worm irons its own trail smooth. Crest and trough factors are kept
-    // for albedo, translucency and sparkle further down.
-    var rippleCrest = 0.0;
-    var rippleTrough = 0.0;
-    let rippleDamp = (1.0 - compression * 0.85)
-                   * (1.0 - iceAmount * 0.9)
-                   * (1.0 - rockMask * 0.7);
-    if (rippleDamp > 0.02 && footprint < 0.22) {
-        let rip = sandRipples(
-            world.xz, uniforms.windAngle, exposure,
-            uniforms.sastrugiAmp, footprint
-        );
-        grad += rip.grad * rippleDamp;
-        rippleCrest = rip.crest * rippleDamp;
-        rippleTrough = rip.trough * rippleDamp;
-    }
-
     var N = normalFromGradient(grad);
 
     // The surface the *depth pass* rendered: macro landform, the analytic fine
-    // layer and carved sand, but nothing finer. The shading normal below picks up
+    // layer and carved snow, but nothing finer. The shading normal below picks up
     // three tiled grain scales on top of this, and biasing the shadow lookup
     // against that would describe a surface orders of magnitude higher in
-    // frequency than the one in the depth map, the offset would point off in a
+    // frequency than the one in the depth map — the offset would point off in a
     // different direction on every pixel and reintroduce the noise it exists to
     // remove.
     let geoN = N;
@@ -451,7 +297,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let f2 = 1.0 - smoothstep(0.1, 0.7, footprint);
         if (f2 > 0.001) {
             let d = detailNormal(world, N, 0.31, steep, ddxW, ddyW);
-            acc = blendNormalRNM(acc, mix(vec3f(0.0, 0.0, 1.0), d, f2 * 0.75));
+            acc = blendNormalRNM(acc, mix(vec3f(0.0, 0.0, 1.0), d, f2 * 0.6));
         }
 
         // Lift the tangent-space result onto the geometric normal.
@@ -468,106 +314,79 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     ).z;
 
     // ------------------------------------------------------------- material
-    // Dry desert sand: warm gold albedo, well under snow brightness, red well
-    // ahead of blue in every state below. Values are linear reflectance.
-    var albedo = vec3f(0.62, 0.44, 0.24);
-    var roughness = 0.86;
-    var f0 = vec3f(0.032, 0.028, 0.022);
-    var thickness = 1.0; // 1 = deep loose sand, 0 = thin packed crust
+    // Snow albedo sits in a narrow, high, slightly blue band. It is never 1.0:
+    // pushing albedo to white is what produces the blown-out clipped highlights
+    // that read as "untextured white blob" rather than as snow.
+    var albedo = vec3f(0.855, 0.885, 0.945);
+    var roughness = 0.62;
+    var f0 = vec3f(0.028);
+    var thickness = 1.0; // 1 = deep drift, 0 = thin crust
 
-    // Broad tonal patchiness, so a whole dune field never reads as one flat
-    // colour. Two scales: dune-to-dune drift and a finer grain mottling.
-    let patchMask = noise2(world.xz * 0.045) * 0.5 + 0.5;
-    let mottle = noise2(world.xz * 0.6) * 0.5 + 0.5;
-    albedo = mix(albedo, vec3f(0.56, 0.36, 0.18), patchMask * 0.45);
-    albedo *= 0.94 + mottle * 0.12;
-
-    // Warm depth from the fine relief itself. Raised sand catches pale,
-    // sun-bleached grains on top. Hollows collect heavier iron-stained
-    // grains and read deeper amber. Keying albedo off the same height the
-    // normal came from keeps colour and shape in agreement at every scale,
-    // and the eye reads that agreement as depth.
-    let fineLift = clamp(fine.x * 2.4, -1.0, 1.0);
-    albedo *= 1.0 + fineLift * 0.045;
-    albedo = mix(albedo, albedo * vec3f(1.03, 0.87, 0.72),
-                 clamp(-fineLift, 0.0, 1.0) * 0.45);
-
-    // Ripple crests carry the palest, most polished grains, so they lighten
-    // and smooth a touch. Troughs hold the coarse dark grains the wind
-    // dropped, so they deepen toward amber. This pair is what makes the
-    // ripple train read even when the sun sits high and normals go quiet.
-    albedo = mix(albedo, vec3f(0.70, 0.52, 0.31), rippleCrest * 0.26);
-    albedo = mix(albedo, vec3f(0.50, 0.32, 0.16), rippleTrough * 0.20);
-    roughness = mix(roughness, 0.78, rippleCrest * 0.45);
-
-    // Grain speckle at arm's length. One hash per pixel, gated to the
-    // footprint range where a 1 cm cell still resolves, so close sand shows
-    // individual pale and dark grains instead of a smooth wash.
-    let speckleFade = 1.0 - smoothstep(0.004, 0.016, footprint);
-    if (speckleFade > 0.001) {
-        let grain = hash21(floor(world.xz * 95.0));
-        albedo *= 1.0 + (grain - 0.5) * 0.13 * speckleFade;
-        albedo = mix(albedo, albedo * vec3f(1.04, 0.90, 0.74),
-                     step(0.82, grain) * 0.35 * speckleFade);
-    }
-
-    // Compressed trench sand, packed hard by the worm passing: darker, redder,
-    // and tinted spice orange. The deeper and harder packed the trench, the
-    // stronger the orange reads.
-    let spiceTint = vec3f(0.66, 0.32, 0.10);
-    albedo = mix(albedo, spiceTint, compression * 0.8);
-    roughness = mix(roughness, 0.68, compression);
+    // Compressed snow: denser, darker, tighter specular, scatters less.
+    albedo = mix(albedo, vec3f(0.62, 0.665, 0.755), compression * 0.85);
+    roughness = mix(roughness, 0.34, compression);
     thickness = mix(thickness, 0.35, compression);
 
-    // The trench floor itself goes deeper amber with depth, the way wet
-    // packed earth darkens below the dry crust. Depth times compression
-    // keeps this on the floor and off the loose berm shoulders.
-    let trenchDeep = clamp(deformDepth * 1.6, 0.0, 1.0) * compression;
-    albedo = mix(albedo, vec3f(0.47, 0.23, 0.085), trenchDeep * 0.45);
-
-    // Fused glassy sand where an ability has scorched the surface (the old
-    // ice channel): smooth amber, genuinely reflective.
-    albedo = mix(albedo, vec3f(0.45, 0.26, 0.10), iceAmount * 0.8);
-    roughness = mix(roughness, 0.18, iceAmount);
-    f0 = mix(f0, vec3f(0.05, 0.035, 0.02), iceAmount);
+    // Refrozen ice: smooth and genuinely reflective.
+    albedo = mix(albedo, vec3f(0.42, 0.56, 0.70), iceAmount * 0.8);
+    roughness = mix(roughness, 0.07, iceAmount);
+    f0 = mix(f0, vec3f(0.045), iceAmount);
     thickness = mix(thickness, 0.15, iceAmount);
 
-    // Exposed rock: warm sandstone and dark basalt. Sand keeps its grip on
-    // the flatter faces, so the mask is gated by slope rather than flat.
+    // Exposed rock. Snow keeps its grip on the flatter faces, so the mask is
+    // gated by slope rather than applied flat.
     let rockExposed = rockMask * smoothstep(0.32, 0.66, 1.0 - N.y);
     if (rockExposed > 0.001) {
         let rn = noise2(world.xz * 2.3) * 0.5 + 0.5;
-        let rockCol = mix(vec3f(0.10, 0.07, 0.05), vec3f(0.22, 0.15, 0.10), rn);
+        let rockCol = mix(vec3f(0.055, 0.058, 0.068), vec3f(0.115, 0.112, 0.118), rn);
         albedo = mix(albedo, rockCol, rockExposed);
-        roughness = mix(roughness, 0.92, rockExposed);
+        roughness = mix(roughness, 0.85, rockExposed);
         thickness = mix(thickness, 0.0, rockExposed);
     }
 
-    // --- carved-sand surface state -----------------------------------------
-    // Freshly displaced berm sand is the opposite of packed trench sand: it
-    // has just been thrown up by the worm, so it is loose, pale and rough.
-    // The pale gold against the spice-orange trench floor is what makes the
-    // worm trail read from a distance.
+    // --- carved-snow surface state -----------------------------------------
+    // Freshly displaced mass is the opposite of trodden snow: it has just been
+    // broken up and thrown, so it is loose, bright and rough. Without this the
+    // berms shade identically to the trench and the whole trail flattens into
+    // one grey smear.
+    //
+    // Both numbers here must not make carved snow *less blue*, which is the one
+    // axis this material cannot afford to lose. Drain the cool cast out of a
+    // heavily worked patch and it reads as bare ground even while its luminance
+    // goes up — a warm-grey patch surrounded by blue-white snow is not snow.
+    //
+    //  1. The loose colour was a *whiter* white — B/R 1.078 against snow's 1.105
+    //     — so brightening toward it desaturated. It is now brighter than snow in
+    //     every channel and very slightly bluer, which is also the truer answer:
+    //     freshly broken snow has more surface per unit volume and scatters more,
+    //     and snow's scattering is what its blue comes from.
+    //  2. Roughness at 0.78 cut the ambient sky specular, through both the
+    //     roughness-dependent Fresnel and a blurrier mip. That term is one of the
+    //     bluest things in the frame, and a berm loses it exactly where the eye
+    //     is comparing it against snow that still has it. Loose snow is still
+    //     rougher than packed — it should be — just not by enough to strip the
+    //     sky out of it.
     if (deformBerm > 0.002) {
         let loose = clamp(deformBerm * 5.0, 0.0, 1.0);
-        albedo = mix(albedo, vec3f(0.72, 0.54, 0.32), loose * 0.55);
-        roughness = mix(roughness, 0.95, loose * 0.7);
+        albedo = mix(albedo, vec3f(0.895, 0.920, 0.965), loose * 0.55);
+        roughness = mix(roughness, 0.78, loose * 0.7);
         thickness = mix(thickness, 1.0, loose * 0.6);
-        // Broken clumps and grain clusters at the trail edge.
+        // Broken snow has crystal faces pointing everywhere, which is where the
+        // chunky granular read at a trail edge actually comes from.
         let chunk = noise2(world.xz * 34.0) * 0.5 + 0.5;
         albedo *= 1.0 - loose * 0.10 * chunk;
     }
 
     // Micro-occlusion in the grain crevices, and stronger in carved edges. See
     // the note where this is applied, at the bottom: it scales the whole
-    // radiance and carries a warm shift with it.
+    // radiance, not the ambient, and it carries a blue shift with it.
     //
-    // Analytic only, deliberately. A dune field is poor content for a
-    // screen-space occlusion pass: an open, smooth surface viewed at grazing
-    // angles, so the estimator has almost no real occluders to find and what
-    // it returns is dominated by its own view-dependent bias, a broad soft
-    // darkening keyed to distance from the camera, which slides across the
-    // ground when the camera moves and nothing else does.
+    // Analytic only, deliberately. A snow field is the worst possible content
+    // for a screen-space occlusion pass: an open, smooth, high-albedo surface
+    // viewed at grazing angles, so the estimator has almost no real occluders to
+    // find and what it returns is dominated by its own view-dependent bias — a
+    // broad, soft darkening keyed to distance from the camera, which slides
+    // across the ground when the camera moves and nothing else does.
     var ao = mix(1.0, cavity, 0.35 * (1.0 - smoothstep(0.02, 0.25, footprint)))
            * (1.0 - clamp(deformDepth * 1.9, 0.0, 1.0) * 0.38);
 
@@ -589,10 +408,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     const INV_PI: f32 = 0.31830988618;
 
     // --- direct diffuse, wrapped -------------------------------------------
-    // Grain-to-grain bounce wraps light a little past the geometric
-    // terminator. Sand wraps far less than snow did, so slip faces keep a
-    // clear shaded side and the dune form stays readable.
-    let wrapAmount = mix(0.28, 0.08, max(compression, rockExposed));
+    // Snow's mean free path is millimetres, so light wraps well past the
+    // geometric terminator. This is why snow shadow edges are soft even where
+    // the shadow map is pin sharp.
+    let wrapAmount = mix(0.62, 0.15, max(compression, rockExposed));
     let diff = wrapDiffuse(NdotL, wrapAmount);
     var direct = albedo * INV_PI * sunRadiance * diff * shadow;
 
@@ -601,22 +420,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         N, L, V, sunRadiance, thickness,
         uniforms.sssStrength * (1.0 - rockExposed), uniforms.sssRadius
     );
-    // Only partly shadowed: bounced light arrives through the sand, so a
-    // shadowed crest lip still glows gold. Killing this with the shadow term
-    // is what makes shadowed sand go flat and grey.
+    // Only partly shadowed: scattered light arrives through the snow, so a
+    // shadowed drift lip still glows. Killing this with the shadow term is what
+    // makes shadowed snow go flat and grey.
     direct += sss * albedo * mix(0.42, 1.0, shadow);
-
-    // Crest translucency. Looking toward the sun across a ripple field, the
-    // thin crest lines glow as light pushes through the top layer of
-    // grains. Keyed to ripple crest and fine-relief lift, gated hard by
-    // view direction, so it costs a few multiplies and only shows in the
-    // one viewing setup where real sand does this.
-    let towardSun = pow(clamp(dot(V, -L), 0.0, 1.0), 5.0);
-    let crestGlow = towardSun
-                  * (rippleCrest * 0.65 + clamp(fine.x * 2.0, 0.0, 1.0) * 0.35)
-                  * thickness * (1.0 - rockExposed);
-    direct += sunRadiance * vec3f(0.85, 0.48, 0.20) * crestGlow
-            * uniforms.sssStrength * 0.09 * mix(0.35, 1.0, shadow);
 
     // --- direct specular ---------------------------------------------------
     if (NdotL > 0.0) {
@@ -630,23 +437,15 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     }
 
     // --- ambient -----------------------------------------------------------
-    // Sky irradiance from SH, warmed on the way in: desert air carries dust,
-    // and the terrain should never pick up a cool cast from the sky term.
-    var irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity
-                   * vec3f(1.06, 0.94, 0.80);
+    // Sky irradiance from SH. Strongly blue by construction, which is the other
+    // half of the warm-light / cool-shadow split that sells snow.
+    var irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
 
-    // Sand bounces onto itself: a huge warm surround. This is the main light
-    // source inside the worm trench and on slip faces, so it runs strong.
+    // Snow bounces onto itself: a huge, bright, near-white surround. Without a
+    // bounce term the troughs go far too dark for a material with 0.85 albedo.
     let bounceUp = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR)
-                * uniforms.ambientIntensity * 0.55 * bounceUp * albedo;
-
-    // Trench walls bounce warm light onto the trench floor. Packed spice
-    // sand is the most saturated surface in the scene, so its bounce runs
-    // deep orange and lifts the floor out of flat shadow while keeping the
-    // warm cast the hollow tint applies later.
-    irradiance += vec3f(0.55, 0.30, 0.13) * trenchDeep
-                * uniforms.ambientIntensity * 0.22;
+                * uniforms.ambientIntensity * 0.28 * bounceUp * albedo;
 
     var ambient = albedo * INV_PI * irradiance;
 
@@ -655,21 +454,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let mip = sqrt(roughness) * 6.0;
     let skyRefl = textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(R), mip).rgb;
     let Fr = fresnelSchlickRough(NdotV, f0, roughness);
-    ambient += skyRefl * vec3f(1.0, 0.88, 0.70) * Fr
-             * uniforms.ambientIntensity * mix(1.0, 1.8, iceAmount);
+    ambient += skyRefl * Fr * uniforms.ambientIntensity * mix(1.0, 2.6, iceAmount);
 
     var color = direct + ambient;
 
     // --- spell light -------------------------------------------------------
-    // Same wrapped diffuse and the same bounce lobe the sun drives, so a
-    // ribbon of spice light lying across a berm glows *through* the crest
-    // instead of merely putting a bright patch on the near face. That
-    // through-scatter is the whole reason the term is here rather than being
-    // a stock point light.
+    // Same wrapped diffuse and the same transmission lobe the sun drives, so a
+    // ribbon of lit water lying across a berm glows *through* the crest instead
+    // of merely putting a bright patch on the near face. That through-scatter is
+    // the whole reason the term is here rather than being a stock point light.
     //
-    // The occlusion below scales this along with everything else: an ability
-    // casting into an open field and one casting into the bottom of its own
-    // crater are lighting very different amounts of visible sand.
+    // The occlusion below scales this along with everything else: a spell casting
+    // into an open field and a spell casting into the bottom of its own crater
+    // are lighting very different amounts of visible snow.
     if (uniforms.spellLightCount > 0.5) {
         color += spellLighting(
             world, N, V, albedo, thickness,
@@ -678,103 +475,41 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         );
     }
 
-    // --- grain glints --------------------------------------------------------
+    // --- glints ------------------------------------------------------------
     // Last, and added as radiance rather than modulated into the BRDF, because
-    // a glint is a specular highlight from a single grain facet that the
-    // shading normal does not represent. Packed trench sand and fused sand
-    // hold fewer loose grains, so both damp the sparkle.
-    // Shared half vector and tangent frame for the glint and spice fleck
-    // work below. Built once, used by both.
-    let glintH = normalize(V + L);
-    let glintUp = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0),
-                         abs(N.y) > 0.95);
-    let glintT = normalize(cross(glintUp, N));
-    let glintB = cross(N, glintT);
-    // Cubic grazing factor: near zero looking down, near one looking
-    // across the sand. This single curve gates every extra sparkle cost.
-    let graze3 = pow(1.0 - NdotV, 3.0);
-
+    // a glint is a specular highlight from a crystal facet that the shading
+    // normal does not represent.
     if (uniforms.glintIntensity > 0.001 && rockExposed < 0.5) {
         let g = snowGlints(
             world.xz, N, V, L, footprint,
             uniforms.glintIntensity, uniforms.glintGrazing
         );
-        // The shared glint field earns a grazing boost here: looking across
-        // a dune face into the sun is where real sand turns to glitter, and
-        // the boost keeps that moment ahead of the flat noon look.
-        color += sunRadiance * vec3f(1.0, 0.82, 0.55) * g * shadow
-               * (1.0 - iceAmount * 0.6) * (1.0 - compression * 0.5)
-               * 0.7 * (0.8 + 1.15 * graze3);
-
-        // Finer tinted grain facets on top, gated to grazing views and
-        // near footprints, so the hash work vanishes in top-down and
-        // distant views. Ripple crests sparkle hardest, since polished
-        // crest grains present the cleanest facets.
-        if (graze3 > 0.015 && footprint < 0.09 && shadow > 0.01) {
-            var grains = vec3f(0.0);
-            let fadeNear = 1.0 - smoothstep(0.008, 0.035, footprint);
-            if (fadeNear > 0.001) {
-                grains += sandGrainGlint(world.xz, 0.022, vec2f(41.3, 7.9),
-                                         N, glintH, glintT, glintB, 520.0)
-                        * fadeNear;
-            }
-            let fadeMid = 1.0 - smoothstep(0.03, 0.09, footprint);
-            if (fadeMid > 0.001) {
-                grains += sandGrainGlint(world.xz, 0.06, vec2f(3.7, 29.1),
-                                         N, glintH, glintT, glintB, 700.0)
-                        * fadeMid * 1.25;
-            }
-            color += sunRadiance * grains * shadow * uniforms.glintIntensity
-                   * graze3 * (1.0 - iceAmount * 0.6)
-                   * (1.0 - compression * 0.45)
-                   * (0.75 + rippleCrest * 0.9) * 1.6;
-        }
-    }
-
-    // --- spice glow in the trench --------------------------------------------
-    // A faint orange emission where the worm has packed the sand hardest, so
-    // the fresh trench reads as spice-rich ground. Kept small: the albedo
-    // tint does the main work, this just lifts the deepest packed areas.
-    let spiceGlow = compression * compression * clamp(deformDepth * 2.0 + 0.35, 0.0, 1.0);
-    color += vec3f(0.66, 0.32, 0.10) * spiceGlow * 0.045 * (1.0 - rockExposed);
-
-    // Spice flecks in the packed trench: discrete orange grains with their
-    // own faint emission and a sun sparkle, laid over the broad glow above.
-    // Gated by compression, so flecks live only where the worm packed the
-    // sand, and footprint faded in two octaves, so the trench glitters up
-    // close and settles into the broad glow at distance. The whole block
-    // skips on open dune, which is most pixels on most frames.
-    if (compression > 0.18 && rockExposed < 0.6 && footprint < 0.30) {
-        var fleck = vec2f(0.0);
-        let fleckNearFade = 1.0 - smoothstep(0.03, 0.10, footprint);
-        if (fleckNearFade > 0.001) {
-            fleck += spiceFleck(world.xz, 0.05, vec2f(17.3, 5.1),
-                                N, glintH, glintT, glintB) * fleckNearFade;
-        }
-        let fleckFarFade = 1.0 - smoothstep(0.10, 0.30, footprint);
-        if (fleckFarFade > 0.001) {
-            fleck += spiceFleck(world.xz, 0.14, vec2f(8.9, 31.7),
-                                N, glintH, glintT, glintB) * fleckFarFade * 0.7;
-        }
-        let fleckStrength = compression * compression * (1.0 - rockExposed);
-        // Fleck body: faint emission, visible in shadowed trench walls.
-        color += vec3f(1.0, 0.42, 0.10) * fleck.x * fleckStrength * 0.07;
-        // Fleck sparkle: sun-driven, shadow gated, the moving glitter.
-        color += vec3f(1.0, 0.50, 0.16) * fleck.y * fleckStrength
-               * shadow * 0.9;
+        color += sunRadiance * g * shadow * (1.0 - iceAmount * 0.6) * 0.55;
     }
 
     // ---- occlusion, applied last and to everything -------------------------
     //
-    // It scales the *finished radiance*, keeping the balance between sun and
-    // sky terms intact while the trench floor and grain crevices darken.
+    // Two rules, the same two the surf wake's fragment shader carries. Both are
+    // about hue rather than brightness.
     //
-    // Wherever it darkens, it warms in proportion. Light reaching into the
-    // worm trench has bounced off sand walls to get there, and every bounce
-    // strips short wavelengths, so hollows go amber. The tint keys off the
-    // darkening itself, so the two can never drift apart.
-    let hollowTint = mix(vec3f(1.0), vec3f(1.0, 0.72, 0.48), (1.0 - ao) * 0.8);
-    color *= ao * hollowTint;
+    //  1. It scales the *finished radiance*, not the ambient. The textbook says
+    //     occlusion darkens ambient and leaves direct light alone, and in this
+    //     scene that is actively wrong: the ambient is where all the blue lives —
+    //     the sky is strongly blue-shifted by construction — and the sun is a
+    //     13-degree beam at roughly 17:13:6. Attenuating one and not the other
+    //     does not darken a surface, it re-weights a cool source against a warm
+    //     one. A trench floor at 40% ambient and 100% sun is not a dark trench,
+    //     it is a *brown* trench, and it lands there because AgX stops rolling
+    //     saturation off half a stop below its shoulder.
+    //
+    //  2. Wherever it does darken, it goes blue in proportion. Light reaching
+    //     into a hollow in snow has scattered through snow to get there, and snow
+    //     absorbs red over any appreciable path — which is why a real snow cave
+    //     is blue and not grey. The tint is the same `deepTint` the subsurface
+    //     term uses, and tying it to the darkening rather than to `deformDepth`
+    //     means the two can never drift apart.
+    let caveTint = mix(vec3f(1.0), vec3f(0.55, 0.72, 1.0), (1.0 - ao) * 0.95);
+    color *= ao * caveTint;
 
     // ------------------------------------------------------- aerial perspective
     color = applyAerial(
@@ -788,7 +523,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     if (uniforms.debugMode > 0.5) {
         if (uniforms.debugMode < 1.5) {
             // Depression and berm are metres and berms are the shallower of the
-            // two, so both are scaled to fill the range rather than shown raw,
+            // two, so both are scaled to fill the range rather than shown raw —
             // otherwise the channel that matters most reads as black.
             color = vec3f(deformDepth * 2.5, deformBerm * 5.0, compression * 0.6);
         } else if (uniforms.debugMode < 2.5) {
@@ -812,7 +547,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             let fineN = normalFromGradient(fine.yz);
             color = fineN * 0.5 + 0.5;
         } else if (uniforms.debugMode > 6.5 && uniforms.debugMode < 7.5) {
-            // The sun visibility term on its own: cast shadow only, with no
+            // The sun visibility term on its own — cast shadow only, with no
             // N.L, no albedo, no ambient and no fog. This is the one view that
             // separates "this surface faces away from the sun" from "something
             // is occluding it", which are the two completely different causes of
@@ -829,9 +564,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         } else if (uniforms.debugMode > 9.5) {
             // Albedo alone, before a single lighting term touches it. The one
             // view that separates "this surface is lit badly" from "this surface
-            // is the wrong colour", which are otherwise indistinguishable, and
-            // on carved sand specifically, where four independent channels
-            // (compression, fused sand, displaced mass, rock) all write here, it is the
+            // is the wrong colour", which are otherwise indistinguishable — and
+            // on carved snow specifically, where four independent channels
+            // (compression, ice, displaced mass, rock) all write here, it is the
             // only way to see which of them is talking.
             color = albedo;
         } else if (uniforms.debugMode > 8.5) {

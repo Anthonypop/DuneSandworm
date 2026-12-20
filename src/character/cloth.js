@@ -1,50 +1,31 @@
 /**
- * Garment simulation: verlet cloth on coarse grids.
- *
- * The rider wears four simulated pieces: a long robe with a trailing train, a
- * cloak over the shoulders, two sleeves with loose cuffs, and a long scarf
- * anchored at the neck. Riding a sandworm means the cloth lives in a hard
- * apparent wind for most of the game, so the scarf and cloak are tuned to
- * stream out behind the rider and stay readable at worm speed.
+ * Garment simulation — verlet cloth on coarse grids.
  *
  * Each garment is a closed tube of particles, `cols` around by `rows` down.
- * The scarf uses the same tube with a flattened ring, wide across and thin
- * through, which renders as a ribbon. The grids stay coarse because the
+ * The grids are deliberately coarse (twenty by twelve for the robe) because the
  * render mesh does not use them directly: the vertex shader reconstructs a
- * smooth surface from them with Catmull-Rom, so tessellation and simulation
- * cost stay decoupled. Doubling the visible smoothness costs nothing here.
+ * smooth surface from them with Catmull-Rom, so tessellation and simulation cost
+ * are completely decoupled. Doubling the visible smoothness costs nothing here.
  *
- * Every particle carries a bind-pose position and one bone. Its kinematic
- * target each frame is that bind position pushed through the bone's skinning
- * matrix, exactly what a rigidly skinned vertex would do. A per-particle
- * `pinRate` decides how hard it is pulled toward that target, in 1/second:
+ * Every particle carries a bind-pose position and one bone. Its kinematic target
+ * each frame is that bind position pushed through the bone's skinning matrix —
+ * exactly what a rigidly-skinned vertex would do. A per-particle `pinRate`
+ * decides how hard it is pulled toward that target, in units of 1/second:
  *
- *   Infinity   the waistband, the collar, the scarf wrap at the neck. Welded.
+ *   Infinity   the waistband, the collar, the shoulder of a sleeve. Welded.
  *   10-60      follows the body closely, with a frame or two of give.
- *   1-5        follows loosely. This range reads as cloth.
- *   0.15-0.5   shape memory only. Stops a free hem or scarf tip collapsing
- *              into a rope, and holds the authored drape at rest.
+ *   1-5        follows loosely — this is where a garment starts to read as cloth.
+ *   0.2-0.5    shape memory only. Stops a free hem from slowly collapsing into
+ *              a rope without meaningfully resisting motion.
  *
- * The pull is a rate for a concrete reason: a "0.05 blend" applied 165 times
- * a second is a 12 ms time constant, which is a weld. Anything time based in
- * a system that also has to survive a frame rate change gets written as a
- * rate.
+ * Expressing the pull as a rate rather than a per-frame blend is not a detail:
+ * a "0.05 blend" applied 165 times a second is a 12 ms time constant, which is
+ * a weld. Anything time-based in a system that also has to survive a frame-rate
+ * change has to be written as a rate.
  *
- * Wind is apparent wind: the field wind minus the rider's own velocity,
- * vertical velocity included, so a breach arc presses the cloth down on the
- * way up and lifts it on the way down. Drag is quadratic with a soft cap, so
- * streaming keeps growing with speed while the acceleration stays inside
- * what the constraint solver can hold. Each panel carries its own drag,
- * flutter, bending and damping values: the scarf answers the wind hardest,
- * the sleeves least.
- *
- * Stability at speed comes from five places: substeps that shrink as the
- * apparent wind rises, the soft drag cap, a per-particle velocity clamp,
- * diagonal shear constraints that stop a panel diamonding under load, and
- * constraint iterations that step up with wind speed so a streaming scarf
- * holds its length through a breach landing. Flutter amplitude saturates
- * softly for the same reason: past full stream, extra speed should read
- * as a tauter ribbon with faster ripples, and tip whip stays bounded.
+ * Wind is *apparent* wind — the field wind minus the character's own velocity —
+ * with quadratic drag, so the robe whips back hard during a snow-surf run
+ * without needing a special case for it.
  *
  * Allocation: none per frame. All state is typed arrays sized at construction.
  */
@@ -55,7 +36,7 @@ import {
     B_UPPER_R, B_FORE_R, B_HAND_R, B_NECK, B_SHIN_L, B_SHIN_R,
     B_THIGH_L, B_THIGH_R, B_FOOT_L, B_FOOT_R,
 } from "./figure.js";
-import { M_ROBE, M_MANTLE, M_TRIM } from "./build.js";
+import { M_ROBE, M_MANTLE } from "./build.js";
 
 /** Which body capsules a panel is allowed to collide against. */
 const C_TORSO = 1;
@@ -76,14 +57,8 @@ export class ClothPanel {
         this.aoTop = spec.aoTop;
         this.aoBottom = spec.aoBottom;
         this.collide = spec.collide;
-        /** Rows at the bottom that check the sand surface. */
+        /** Rows at the bottom that check the snow surface. */
         this.groundRows = spec.groundRows || 0;
-        /** Wind response tuning. The scarf runs high, the sleeves low. */
-        this.drag = spec.drag !== undefined ? spec.drag : 1;
-        this.flutter = spec.flutter !== undefined ? spec.flutter : 0.6;
-        this.bend = spec.bend !== undefined ? spec.bend : 0.22;
-        this.damp = spec.damp !== undefined ? spec.damp : 0.90;
-        this.lift = spec.lift || 0;
         /** Row in the shared transform texture where this panel's grid starts. */
         this.nodeRow = 0;
 
@@ -96,30 +71,12 @@ export class ClothPanel {
         this.bone = new Int32Array(n);
         this.pinRate = new Float32Array(n);
 
-        // Rest lengths: around the ring, down the panel, the bending pair two
-        // rows apart, and both diagonals. The diagonals carry shear, which is
-        // what stops a streaming panel twisting into a diamond lattice.
-        // Measured from the bind pose, so the garment's rest shape is its
-        // authored shape.
+        // Rest lengths: around the ring, down the panel, and the bending pair
+        // two rows apart. Measured from the bind pose, so the garment's rest
+        // shape *is* its authored shape.
         this.restU = new Float32Array(n);
         this.restV = new Float32Array(n);
         this.restB = new Float32Array(n);
-        this.restD = new Float32Array(n);
-        this.restE = new Float32Array(n);
-
-        // Per-particle flutter phase and freedom. Phase advances down the
-        // panel so gusts travel along the cloth as a wave. Freedom is 0 at
-        // the anchored edge and 1 at the free edge, and scales flutter and
-        // lift so tips move most.
-        this.phase = new Float32Array(n);
-        this.free01 = new Float32Array(n);
-        for (let j = 0; j < this.rows; j++) {
-            for (let i = 0; i < this.cols; i++) {
-                const k = j * this.cols + i;
-                this.phase[k] = j * 0.85 + i * 0.55;
-                this.free01[k] = this.rows > 1 ? j / (this.rows - 1) : 0;
-            }
-        }
     }
 
     /** Called once the bind positions are filled in. */
@@ -133,10 +90,6 @@ export class ClothPanel {
                 if (j + 1 < rows) {
                     const bv = ((j + 1) * cols + i) * 3;
                     this.restV[j * cols + i] = dist3(bindPos, a, bindPos, bv);
-                    const bd = ((j + 1) * cols + ((i + 1) % cols)) * 3;
-                    this.restD[j * cols + i] = dist3(bindPos, a, bindPos, bd);
-                    const be = ((j + 1) * cols + ((i + cols - 1) % cols)) * 3;
-                    this.restE[j * cols + i] = dist3(bindPos, a, bindPos, be);
                 }
                 if (j + 2 < rows) {
                     const bb = ((j + 2) * cols + i) * 3;
@@ -168,36 +121,34 @@ function curve(table, t) {
 }
 
 /**
- * The robe: a long tube from the waist, flaring to a hem cut high at the
- * front so the boots read, with a long train behind. At worm speed the train
- * lifts and streams, and it carries the rider silhouette from behind. The
- * front to back asymmetry is what makes the silhouette move in a carve.
+ * The robe: a long tube from the waist, flaring to a hem that is cut high at
+ * the front so the boots read, and trails behind. The asymmetry is what makes
+ * the silhouette move when the figure turns.
  */
 function makeRobe() {
     const p = new ClothPanel({
-        // Thirty-six columns is set by the fold count. Nine pleats need four
-        // samples each to survive the grid at all, and the Catmull-Rom
-        // reconstruction turns four samples per fold into a clean wave.
-        // Twenty columns aliased them into a wobble.
-        name: "robe", cols: 36, rows: 13, matId: M_ROBE,
-        renderCols: 72, renderRows: 36,
+        // Thirty-six columns is set by the fold count, not by smoothness: nine
+        // pleats need four samples each to survive the grid at all, and the
+        // Catmull-Rom reconstruction turns four samples per fold into a clean
+        // wave. Twenty columns aliased them into a wobble.
+        name: "robe", cols: 36, rows: 12, matId: M_ROBE,
+        renderCols: 72, renderRows: 32,
         // Metres of surface, so the shader's weave and slub scales are physical.
-        weaveU: 1.85, weaveV: 1.18,
-        aoTop: 0.55, aoBottom: 0.40,
+        weaveU: 1.75, weaveV: 1.05,
+        aoTop: 0.55, aoBottom: 0.42,
         collide: C_TORSO | C_LEGS, groundRows: 2,
-        drag: 1.05, flutter: 0.45, bend: 0.22, damp: 0.905,
     });
 
-    const RATE = [Infinity, 30, 10, 4, 1.6, 0.9, 0.55, 0.4, 0.32, 0.27, 0.23, 0.2, 0.2];
+    const RATE = [Infinity, 30, 10, 4, 1.6, 0.9, 0.55, 0.4, 0.35, 0.3, 0.3, 0.3];
 
     for (let j = 0; j < p.rows; j++) {
         const v = j / (p.rows - 1);
         for (let i = 0; i < p.cols; i++) {
             const a = (i / p.cols) * Math.PI * 2;
             const sa = Math.sin(a), ca = Math.cos(a);
-            // The flare accelerates downward, and the back flares furthest.
-            // That extra fabric becomes the train.
-            const f = Math.pow(v, 1.2);
+            // The flare accelerates downward, and the back flares furthest —
+            // that extra fabric is what becomes the train.
+            const f = Math.pow(v, 1.25);
 
             // Pleats. A garment cut as a smooth cone stays a smooth cone: the
             // solver has nothing to break the symmetry with, and a robe with no
@@ -215,20 +166,18 @@ function makeRobe() {
                 0.026 * Math.sin(a * 19 + 4.4);
             const pleat = 1 + f * fold;
 
-            // ca = +1 at the front, -1 at the back. The hem hangs lowest at
-            // the crest of a fold, where there is most fabric to hang. In
+            // ca = +1 at the front, -1 at the back. The hem hangs *lowest* at
+            // the crest of a fold, where there is most fabric to hang — in
             // phase with the pleat it produced a row of hard spikes instead.
             //
-            // Cut high at the front and long at the back. Ankle length all
-            // the way round hides the boots, and with the boots hidden the
-            // foot planting solve is invisible. The back hem now reaches
-            // near the feet, so the train reads long even before speed
-            // lifts it.
-            const hemY = 0.260 + 0.240 * ca - 0.048 * Math.sin(a * 7 + 0.6);
+            // Cut high at the front and long at the back. Ankle length all the
+            // way round hides the boots, and with the boots hidden the entire
+            // foot-planting solve is invisible.
+            const hemY = 0.300 + 0.200 * ca - 0.048 * Math.sin(a * 7 + 0.6);
             const y = 0.990 + (hemY - 0.990) * v;
 
-            const rx = (0.158 + (0.360 - 0.158) * f) * pleat;
-            const rz = (0.128 + (0.340 - 0.128) * f * (1 - 0.16 * ca)) * pleat;
+            const rx = (0.158 + (0.345 - 0.158) * f) * pleat;
+            const rz = (0.128 + (0.318 - 0.128) * f * (1 - 0.12 * ca)) * pleat;
 
             const o = (j * p.cols + i) * 3;
             p.bindPos[o] = rx * sa;
@@ -243,38 +192,37 @@ function makeRobe() {
 }
 
 /**
- * The cloak: clears the shoulders, falls past the waist at the back, and
- * stops higher at the front. At speed it lifts off the back and streams as
- * one wide sheet above the robe train. It also catches the light on the
- * shoulders, which is the read that says "layered" from fifteen metres.
+ * The over-mantle: a short cape that clears the shoulders and falls to the
+ * small of the back. Its job is to break up the vertical line of the robe and
+ * to catch the light on the shoulders, which is the read that says "layered"
+ * from fifteen metres.
  */
 function makeMantle() {
     const p = new ClothPanel({
-        name: "mantle", cols: 28, rows: 10, matId: M_MANTLE,
-        renderCols: 64, renderRows: 30,
-        weaveU: 1.45, weaveV: 0.88,
-        aoTop: 0.85, aoBottom: 0.50,
+        name: "mantle", cols: 28, rows: 7, matId: M_MANTLE,
+        renderCols: 64, renderRows: 22,
+        weaveU: 1.35, weaveV: 0.72,
+        aoTop: 0.85, aoBottom: 0.6,
         collide: C_TORSO | C_ARM_L | C_ARM_R,
-        drag: 1.3, flutter: 0.8, bend: 0.18, damp: 0.915, lift: 0.55,
     });
 
-    const RATE = [Infinity, 40, 14, 5, 2.2, 1.1, 0.65, 0.45, 0.34, 0.28];
+    const RATE = [Infinity, 40, 12, 4, 1.5, 0.8, 0.45];
     // The collar has to clear the torso it sits on: start it inside the
-    // shoulders (0.176 across) and the top of the cloak only emerges at the
+    // shoulders (0.176 across) and the top of the mantle only emerges at the
     // shoulder line, which reads as a flat plate bolted to the chest.
     const RAD = [
         [0.00, 0.176, 0.148],
-        [0.18, 0.224, 0.178],
-        [0.50, 0.252, 0.212],
-        [1.00, 0.302, 0.272],
+        [0.20, 0.222, 0.176],
+        [0.55, 0.235, 0.196],
+        [1.00, 0.246, 0.214],
     ];
-    // The front hem stays near the elbow so the forearms and cuffs read
-    // below it. The back hem drops well past the waist, giving the cloak
-    // enough length to stream clear of the robe train.
+    // Stops around the elbow, so the sleeves and their fur cuffs stay visible
+    // below it. A mantle long enough to cover the forearms swallows the whole
+    // silhouette into one dark mass.
     const YT = [
         [0.00, 1.442, 0],
-        [0.18, 1.358, 0],
-        [0.50, 1.218, 0],
+        [0.20, 1.352, 0],
+        [0.55, 1.220, 0],
         [1.00, 0.000, 0], // filled per column below
     ];
 
@@ -284,12 +232,11 @@ function makeMantle() {
         for (let i = 0; i < p.cols; i++) {
             const a = (i / p.cols) * Math.PI * 2;
             const sa = Math.sin(a), ca = Math.cos(a);
-            // Front hangs shorter than the back, and the edge scallops with
-            // the folds rather than cutting a clean arc. Back hem near
-            // y 0.68, front hem near y 1.16.
-            YT[3][1] = 0.920 + 0.240 * ca + 0.040 * Math.sin(a * 7 + 1.4);
+            // Front hangs shorter than the back, and the edge scallops with the
+            // folds rather than cutting a clean arc.
+            YT[3][1] = 1.045 + 0.115 * ca + 0.035 * Math.sin(a * 7 + 1.4);
             const y = curve(YT, v)[0];
-            const pleat = 1 + v * (0.075 * Math.sin(a * 7 + 1.4) + 0.032 * Math.sin(a * 11 + 3.0));
+            const pleat = 1 + v * (0.062 * Math.sin(a * 7 + 1.4) + 0.026 * Math.sin(a * 11 + 3.0));
 
             const o = (j * p.cols + i) * 3;
             p.bindPos[o] = rx * sa * pleat;
@@ -305,18 +252,17 @@ function makeMantle() {
 
 /**
  * A sleeve. Pinned tightly along the arm and genuinely loose only past the
- * wrist, where a long flared cuff trails in the wind. A fully free sleeve
- * looks wonderful for about four seconds and then slides off the elbow.
+ * wrist, where the cuff drapes. A fully free sleeve looks wonderful for about
+ * four seconds and then slides off the elbow.
  */
 function makeSleeve(side) {
     const s = side === 0 ? -1 : 1;
     const p = new ClothPanel({
         name: "sleeve" + side, cols: 10, rows: 8, matId: M_ROBE,
-        renderCols: 26, renderRows: 22,
-        weaveU: 0.46, weaveV: 0.74,
-        aoTop: 0.6, aoBottom: 0.48,
+        renderCols: 26, renderRows: 20,
+        weaveU: 0.46, weaveV: 0.66,
+        aoTop: 0.6, aoBottom: 0.5,
         collide: side === 0 ? C_ARM_L : C_ARM_R,
-        drag: 0.95, flutter: 0.5, bend: 0.22, damp: 0.90,
     });
 
     const UP = [s * 0.185, 1.400, 0.000];
@@ -333,7 +279,7 @@ function makeSleeve(side) {
     const ROWS = [
         [0, 0.00, 0.084], [0, 0.45, 0.076], [0, 1.00, 0.072],
         [1, 0.40, 0.068], [1, 0.75, 0.064], [1, 1.00, 0.061],
-        [2, 0.070, 0.074], [2, 0.200, 0.105],
+        [2, 0.045, 0.072], [2, 0.125, 0.098],
     ];
     const BONE = [
         B_UPPER_L, B_UPPER_L, B_UPPER_L,
@@ -343,7 +289,7 @@ function makeSleeve(side) {
         B_UPPER_R, B_UPPER_R, B_UPPER_R,
         B_FORE_R, B_FORE_R, B_FORE_R, B_FORE_R, B_HAND_R,
     ];
-    const RATE = [Infinity, 50, 26, 40, 18, 9, 4, 0.9];
+    const RATE = [Infinity, 50, 26, 40, 18, 9, 5, 1.2];
 
     for (let j = 0; j < p.rows; j++) {
         const [seg, t, r] = ROWS[j];
@@ -374,100 +320,16 @@ function makeSleeve(side) {
     return p;
 }
 
-/**
- * The scarf: the signature piece. A long ribbon anchored at the back of the
- * neck, built as a flattened tube so it shares the garment solver and the
- * Catmull-Rom surface reconstruction. The ring runs 0.21 m across and about
- * 0.03 m through, tapering to a soft point at the tip.
- *
- * The bind pose drapes back and down in a shallow S, roughly 1.8 m of cloth
- * ending behind the knees. Shape memory holds that drape at rest. At riding
- * speed the drag term is several times gravity, so the whole length lifts
- * and streams behind the head, with flutter waves travelling to the tip.
- *
- * Material slot M_TRIM is the trim and scarf slot. Its colour lives in the
- * character palette, outside this file.
- */
-function makeScarf() {
-    const p = new ClothPanel({
-        name: "scarf", cols: 12, rows: 16, matId: M_TRIM,
-        // Render rows 72: the vertex weave ribs need about four vertices
-        // per rib along the length or they shimmer at speed.
-        renderCols: 28, renderRows: 72,
-        // Weave U matches the flattened ring perimeter, so thread scale
-        // stays physical across the ribbon face.
-        weaveU: 0.44, weaveV: 1.90,
-        aoTop: 0.90, aoBottom: 0.60,
-        collide: C_TORSO, groundRows: 0,
-        drag: 1.55, flutter: 1.15, bend: 0.12, damp: 0.945, lift: 1.15,
-    });
-
-    const RATE = [
-        Infinity, 26, 8, 3.5, 1.8, 1.1, 0.8, 0.62,
-        0.5, 0.44, 0.4, 0.37, 0.35, 0.34, 0.33, 0.32,
-    ];
-
-    // Centreline as a quadratic Bezier in (y, z): neck, out behind the
-    // shoulders, then down to the tip behind the knees.
-    const P0 = [1.505, -0.115], P1 = [1.420, -0.850], P2 = [0.520, -1.420];
-
-    for (let j = 0; j < p.rows; j++) {
-        const v = j / (p.rows - 1);
-        const w0 = (1 - v) * (1 - v), w1 = 2 * (1 - v) * v, w2 = v * v;
-        const cy = w0 * P0[0] + w1 * P1[0] + w2 * P2[0];
-        const cz = w0 * P0[1] + w1 * P1[1] + w2 * P2[1];
-        // Gentle sideways S so the rest shape already breaks symmetry and
-        // the streaming scarf waves instead of locking into a straight line.
-        const cx = 0.055 * Math.sin(v * 2.2) * v;
-
-        // Tangent of the Bezier, then the in-plane normal. The ring width
-        // runs across X and the thin axis runs along the normal, so the
-        // ribbon lies flat when it streams.
-        let ty = 2 * (1 - v) * (P1[0] - P0[0]) + 2 * v * (P2[0] - P1[0]);
-        let tz = 2 * (1 - v) * (P1[1] - P0[1]) + 2 * v * (P2[1] - P1[1]);
-        const tl = Math.hypot(ty, tz) || 1;
-        ty /= tl; tz /= tl;
-        const ny = -tz, nz = ty;
-
-        // Width tapers toward the tip, with a gentle sail flare through
-        // the middle third. The extra area there is what the wind grabs,
-        // so the ribbon streams as a sheet and the tip stays a point.
-        // Thickness stays small everywhere.
-        const rx = (0.105 - 0.020 * v - 0.040 * v * v)
-                 * (1 + 0.10 * Math.sin(Math.PI * v));
-        const rz = 0.016 - 0.006 * v;
-
-        for (let i = 0; i < p.cols; i++) {
-            const a = (i / p.cols) * Math.PI * 2;
-            const sa = Math.sin(a), ca = Math.cos(a);
-            const o = (j * p.cols + i) * 3;
-            p.bindPos[o] = cx + rx * sa;
-            p.bindPos[o + 1] = cy + rz * ca * ny;
-            p.bindPos[o + 2] = cz + rz * ca * nz;
-            // The wrap follows the neck. The tail targets the chest frame,
-            // which turns far less than the head, so looking around leaves
-            // the streaming tail alone.
-            p.bone[j * p.cols + i] = j < 2 ? B_NECK : B_CHEST;
-            p.pinRate[j * p.cols + i] = RATE[j];
-        }
-    }
-    p.finalise();
-    return p;
-}
-
 export function makePanels() {
-    return [makeRobe(), makeMantle(), makeSleeve(0), makeSleeve(1), makeScarf()];
+    return [makeRobe(), makeMantle(), makeSleeve(0), makeSleeve(1)];
 }
 
 // -----------------------------------------------------------------------------
 //  Solver
 // -----------------------------------------------------------------------------
 
-/**
- * Constraint relaxation iterations. Six stopped the robe looking rubbery at
- * surf speed. Seven holds the longer scarf and cloak at worm speed.
- */
-const ITERATIONS = 7;
+/** Constraint relaxation iterations. Six is where the robe stops looking rubbery. */
+const ITERATIONS = 6;
 
 /** Capsule table: [boneA, boneB, radius, mask]. Rebuilt from joints each frame. */
 const CAPSULES = [
@@ -492,8 +354,6 @@ export class ClothSolver {
         this.terrain = terrain;
         this._wind = new Float32Array(3);
         this._acc = new Float32Array(3);
-        this._wmag = 0;
-        this._iterations = ITERATIONS;
         this._t = 0;
     }
 
@@ -503,41 +363,22 @@ export class ClothSolver {
      * @param {import("./controller.js").CharacterController} ch
      */
     update(dt, fig, ch) {
+        // Two sub-steps at 30 Hz and below. Verlet with hard pins is stable but
+        // a long step lets the hem overshoot through the legs before the
+        // collision pass sees it.
+        let h = Math.min(dt, 1 / 30);
+        let steps = 1;
+        if (h > 1 / 55) { steps = 2; h *= 0.5; }
         this._t += dt;
 
         // ---- apparent wind ----------------------------------------------
         const a = (S.windDirection * Math.PI) / 180;
         const ws = 3.2 * S.windStrength;
-        // Gusts, so a standing rider's cloth is never dead still.
+        // Gusts, so a standing figure's robe is never dead still.
         const gust = 1 + 0.35 * Math.sin(this._t * 0.7) + 0.18 * Math.sin(this._t * 2.3 + 1.1);
         this._wind[0] = Math.sin(a) * ws * gust - ch.velocity.x;
-        // Vertical velocity counts too. A breach arc throws air down past
-        // the rider on the way up, then lifts the cloth on the way down.
-        this._wind[1] = 0.35 * Math.sin(this._t * 1.9) - (ch.velocity.y || 0) * 0.85;
+        this._wind[1] = 0.35 * Math.sin(this._t * 1.9);
         this._wind[2] = Math.cos(a) * ws * gust - ch.velocity.z;
-        const wmag = Math.hypot(this._wind[0], this._wind[1], this._wind[2]);
-        this._wmag = wmag;
-
-        // Substeps shrink as the apparent wind rises. Verlet with hard pins
-        // is stable at one step, and a long step at worm speed lets a hem
-        // overshoot through the legs before the collision pass sees it.
-        // Capping the total step at 1/30 keeps a frame rate dip reading as
-        // brief slow cloth, which beats an explosion every time.
-        let h = Math.min(dt, 1 / 30);
-        const targetH = wmag > 34 ? 1 / 150
-                      : wmag > 24 ? 1 / 120
-                      : wmag > 14 ? 1 / 90 : 1 / 60;
-        let steps = Math.ceil(h / targetH);
-        const maxSteps = wmag > 34 ? 5 : 4;
-        if (steps < 1) steps = 1;
-        if (steps > maxSteps) steps = maxSteps;
-        h /= steps;
-
-        // Iterations step up with wind. The panels are tiny, so two extra
-        // relaxation passes at full stream cost almost nothing and buy
-        // back the length the drag term tries to stretch out of the scarf.
-        this._iterations = wmag > 26 ? ITERATIONS + 2
-                         : wmag > 16 ? ITERATIONS + 1 : ITERATIONS;
 
         for (let s = 0; s < steps; s++) {
             for (let i = 0; i < this.panels.length; i++) {
@@ -564,71 +405,33 @@ export class ClothSolver {
         }
 
         // ---- integrate ----------------------------------------------------
-        // Quadratic drag against the apparent wind, with a soft cap. At
-        // walking pace drag is a fraction of gravity. At twenty metres a
-        // second the scarf feels about five times gravity and streams flat.
-        // Past that the cap bends the curve over, so doubling speed adds
-        // streaming and flutter while peak acceleration stays inside what
-        // seven constraint iterations can hold.
+        // Quadratic drag against the apparent wind. At walking pace this is a
+        // fraction of gravity; at nineteen metres a second it is four times it,
+        // which is what lays the robe out flat behind a surf run with no special
+        // case anywhere.
         const wx = this._wind[0], wy = this._wind[1], wz = this._wind[2];
-        const wmag = this._wmag;
-        const wdir = wmag > 1e-5 ? 1 / wmag : 0;
-        const dragAcc = 0.115 * wmag * wmag / (1 + Math.pow(wmag / 31, 1.5)) * p.drag;
-        const dax = wx * wdir * dragAcc;
-        const day = wy * wdir * dragAcc;
-        const daz = wz * wdir * dragAcc;
-
-        // Flutter grows with wind and toward the free edge. Phase advances
-        // down the panel, so each gust travels along the cloth as a wave
-        // with a frequency that rises with speed.
-        // Soft saturation through tanh: near-linear at riding speed,
-        // bounded through a breach gust, so the tip never whips.
-        const flutterAmp = p.flutter * 34 * Math.tanh(wmag / 34) * 0.24;
-        const flutterFreq = 5 + Math.min(wmag, 36) * 0.55;
-        const liftAcc = p.lift * Math.min(wmag, 34) * Math.min(wmag, 34) * 0.0022;
-
-        const damp = Math.pow(p.damp, h * 60);
+        const wmag = Math.hypot(wx, wy, wz);
+        const drag = 0.085 * wmag;
+        const damp = Math.pow(0.90, h * 60);
         const h2 = h * h;
-        // Velocity clamp, metres per second. Teleports, breach landings and
-        // settle mismatches all arrive here as one huge implicit velocity.
-        // The allowance rides on top of the apparent wind speed, because
-        // world space cloth legitimately travels at rider speed. Clamping
-        // the excess keeps the cloth attached through all of them.
-        const maxDisp = (wmag + 18) * h;
-        const maxDisp2 = maxDisp * maxDisp;
 
         for (let k = 0; k < n; k++) {
             if (!isFinite(p.pinRate[k])) continue; // welded; skip the integrator
             const o = k * 3;
+            // Turbulence, hashed off the particle index so it does not pulse in
+            // unison across the garment.
+            const ph = k * 1.7 + this._t * 4.5;
+            const tx = Math.sin(ph) * 0.9;
+            const ty = Math.sin(ph * 1.31 + 2.1) * 0.7;
+            const tz = Math.cos(ph * 0.87 + 0.4) * 0.9;
 
-            // NaN guard. A poisoned particle resets onto its target and the
-            // panel heals in a frame, instead of vanishing for the session.
-            if (!isFinite(pos[o] + pos[o + 1] + pos[o + 2])) {
-                pos[o] = prev[o] = target[o];
-                pos[o + 1] = prev[o + 1] = target[o + 1];
-                pos[o + 2] = prev[o + 2] = target[o + 2];
-                continue;
-            }
+            const ax = wx * drag + tx * drag * 0.25;
+            const ay = wy * drag - 9.81 + ty * drag * 0.25;
+            const az = wz * drag + tz * drag * 0.25;
 
-            const free = p.free01[k];
-            const env = 0.2 + 0.8 * free * free;
-            const ph = p.phase[k] - this._t * flutterFreq;
-            const tx = Math.sin(ph) * flutterAmp * env;
-            const ty = Math.sin(ph * 1.31 + 2.1) * flutterAmp * env * 0.8;
-            const tz = Math.cos(ph * 0.87 + 0.4) * flutterAmp * env;
-
-            const ax = dax + tx;
-            const ay = day - 9.81 + ty + liftAcc * free;
-            const az = daz + tz;
-
-            let vx = (pos[o] - prev[o]) * damp;
-            let vy = (pos[o + 1] - prev[o + 1]) * damp;
-            let vz = (pos[o + 2] - prev[o + 2]) * damp;
-            const v2 = vx * vx + vy * vy + vz * vz;
-            if (v2 > maxDisp2) {
-                const s = maxDisp / Math.sqrt(v2);
-                vx *= s; vy *= s; vz *= s;
-            }
+            const vx = (pos[o] - prev[o]) * damp;
+            const vy = (pos[o + 1] - prev[o + 1]) * damp;
+            const vz = (pos[o + 2] - prev[o + 2]) * damp;
 
             prev[o] = pos[o]; prev[o + 1] = pos[o + 1]; prev[o + 2] = pos[o + 2];
             pos[o] += vx + ax * h2;
@@ -637,7 +440,7 @@ export class ClothSolver {
         }
 
         // ---- constraints ---------------------------------------------------
-        for (let it = 0; it < this._iterations; it++) {
+        for (let it = 0; it < ITERATIONS; it++) {
             this._anchors(p, h);
             this._distance(p, it);
         }
@@ -659,9 +462,9 @@ export class ClothSolver {
                 continue;
             }
             if (rate <= 0) continue;
-            // Divided by the iteration count, so the total pull over one
-            // step equals the rate the table asks for.
-            const w = (1 - Math.exp(-rate * h)) / this._iterations;
+            // Divided by the iteration count so the total pull over one frame is
+            // the rate the table asks for, not six times it.
+            const w = (1 - Math.exp(-rate * h)) / ITERATIONS;
             pos[o] += (target[o] - pos[o]) * w;
             pos[o + 1] += (target[o + 1] - pos[o + 1]) * w;
             pos[o + 2] += (target[o + 2] - pos[o + 2]) * w;
@@ -675,11 +478,10 @@ export class ClothSolver {
      * a hem cannot drag the waistband off the hips.
      */
     _distance(p, iteration) {
-        const { cols, rows, pos, restU, restV, restB, restD, restE, pinRate } = p;
-        // Bending is solved softly and only on the later iterations. Solved
-        // hard it fights the distance constraints and the garment goes stiff.
-        // The scarf bends easiest, the robe holds its pleats hardest.
-        const bendK = iteration >= this._iterations - 3 ? p.bend : 0;
+        const { cols, rows, pos, restU, restV, restB, pinRate } = p;
+        // Bending is solved softly and only on the later iterations. Solved hard
+        // it fights the distance constraints and the garment goes stiff.
+        const bendK = iteration >= ITERATIONS - 3 ? 0.22 : 0;
 
         for (let j = 0; j < rows; j++) {
             for (let i = 0; i < cols; i++) {
@@ -687,14 +489,9 @@ export class ClothSolver {
 
                 // around the ring
                 solveLink(pos, k, j * cols + ((i + 1) % cols), restU[k], pinRate, 1);
+                // down the panel
                 if (j + 1 < rows) {
-                    // down the panel
                     solveLink(pos, k, (j + 1) * cols + i, restV[k], pinRate, 1);
-                    // both diagonals, soft. Shear resistance keeps a
-                    // streaming panel rectangular under load and stops the
-                    // scarf ribbon twisting into a rope.
-                    solveLink(pos, k, (j + 1) * cols + ((i + 1) % cols), restD[k], pinRate, 0.25);
-                    solveLink(pos, k, (j + 1) * cols + ((i + cols - 1) % cols), restE[k], pinRate, 0.25);
                 }
                 // bending, two rows apart
                 if (bendK > 0 && j + 2 < rows) {
@@ -704,7 +501,7 @@ export class ClothSolver {
         }
     }
 
-    /** Push particles out of the body capsules and off the sand. */
+    /** Push particles out of the body capsules and off the snow. */
     _collide(p, fig) {
         const n = p.count;
         const pos = p.pos;
@@ -736,10 +533,9 @@ export class ClothSolver {
             }
         }
 
-        // The robe hem rides on the sand rather than through it. Only the
-        // bottom rows check, because that is the only place it can happen
-        // and `heightAt` is a filtered lookup, far from free. The scarf and
-        // cloak skip the ground entirely: they stream above the worm.
+        // The hem rides on the snow rather than through it. Only the bottom rows
+        // check, because that is the only place it can happen and `heightAt` is
+        // a filtered lookup, not free.
         if (p.groundRows > 0) {
             const start = (p.rows - p.groundRows) * p.cols;
             for (let k = start; k < n; k++) {
@@ -752,9 +548,9 @@ export class ClothSolver {
 }
 
 /**
- * One distance constraint. Mass weighting is binary: a welded particle does
- * not move at all. That is both correct and much cheaper than carrying
- * inverse masses through the inner loop.
+ * One distance constraint. Mass weighting is binary — a welded particle does not
+ * move at all — which is both correct and much cheaper than carrying inverse
+ * masses through the inner loop.
  */
 function solveLink(pos, ka, kb, rest, pinRate, stiffness) {
     const a = ka * 3, b = kb * 3;

@@ -3,23 +3,15 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="description" content="SANDWORM. Ride the great worm across endless dunes, gather spice, and breach the sand." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231a0f06'/%3E%3Cpath d='M16 4 L28 16 L16 28 L4 16 Z' fill='%23e8762c'/%3E%3C/svg%3E" />
-<title>SANDWORM</title>
+<title>SANDWORM step 1 snowflow copy</title>
 <style>
     :root {
-        /* Sand, ink, and spice orange. */
-        --ink:         #160e08;
-        --ink-2:       #241609;
-        --sand:        #ecdcba;
-        --sand-dim:    #c2a87e;
-        --sand-faint:  #97835f;
-        --spice:       #e8762c;
-        --spice-bright:#ff9a3d;
-        --line:        rgba(236, 220, 186, 0.22);
-        --serif: Georgia, "Iowan Old Style", "Palatino Linotype",
-                 "Book Antiqua", "Times New Roman", Times, serif;
-        --sans: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+        /* Cool-shadow palette pulled from the Horizon reference. */
+        --ink:      #070b12;
+        --ink-2:    #0d141f;
+        --frost:    #dbe6f2;
+        --frost-dim:#7d8ea3;
+        --accent:   #8fc4e8;
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -29,8 +21,8 @@
         height: 100%;
         overflow: hidden;
         background: var(--ink);
-        color: var(--sand);
-        font-family: var(--sans);
+        color: var(--frost);
+        font-family: ui-sans-serif, "Inter", "Segoe UI", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
     }
 
@@ -50,138 +42,22 @@
         position: fixed;
         inset: 0;
         z-index: 100;
-        display: flex;
-        overflow-y: auto;
-        overflow-x: hidden;
-        padding: 44px 20px;
-        background: linear-gradient(180deg, #2e1c0d 0%, #1d1107 52%, #100a05 100%);
+        display: grid;
+        place-items: center;
+        background:
+            radial-gradient(120% 90% at 50% 42%, #16202e 0%, #0a1019 55%, #05080d 100%);
         transition: opacity 900ms cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     #boot.gone { opacity: 0; pointer-events: none; }
-
-    /* Animated sand backdrop. Every layer moves with transform or opacity
-       only, so the compositor carries the motion and paint stays still. */
-    .backdrop {
-        position: absolute;
-        inset: 0;
-        z-index: 0;
-        overflow: hidden;
-        pointer-events: none;
-    }
-
-    /* Warm sky wash that slowly breathes across the frame. */
-    .sky-glow {
-        position: absolute;
-        inset: -22%;
-        background:
-            radial-gradient(46% 38% at 50% 26%, rgba(255, 154, 61, 0.34) 0%, rgba(232, 118, 44, 0.12) 46%, rgba(232, 118, 44, 0) 72%),
-            radial-gradient(70% 52% at 18% 8%, rgba(236, 220, 186, 0.13) 0%, rgba(236, 220, 186, 0) 60%),
-            radial-gradient(64% 50% at 84% 16%, rgba(232, 118, 44, 0.16) 0%, rgba(232, 118, 44, 0) 62%),
-            linear-gradient(180deg, rgba(74, 44, 18, 0.55) 0%, rgba(46, 28, 13, 0.25) 44%, rgba(16, 10, 5, 0) 78%);
-        animation: sky-shift 20s ease-in-out infinite alternate;
-        will-change: transform, opacity;
-    }
-
-    /* Low sun disc behind the wordmark, soft edged by its own gradient. */
-    .sun {
-        position: absolute;
-        left: 50%;
-        top: 4%;
-        width: min(52vmin, 460px);
-        aspect-ratio: 1;
-        border-radius: 50%;
-        background: radial-gradient(circle,
-            rgba(255, 226, 178, 0.50) 0%,
-            rgba(255, 170, 84, 0.34) 34%,
-            rgba(232, 118, 44, 0.14) 58%,
-            rgba(232, 118, 44, 0) 72%);
-        transform: translateX(-50%);
-        animation: sun-pulse 9s ease-in-out infinite alternate;
-        will-change: transform, opacity;
-    }
-
-    /* Two dune ridges at different depths, drifting against each other. */
-    .ridge {
-        position: absolute;
-        left: -32%;
-        right: -32%;
-        border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-        will-change: transform;
-    }
-
-    .ridge-back {
-        bottom: -36vh;
-        height: 54vh;
-        border-top: 1px solid rgba(255, 176, 96, 0.34);
-        background: linear-gradient(180deg, rgba(96, 58, 26, 0.62) 0%, rgba(43, 26, 12, 0.88) 58%, rgba(20, 12, 6, 0.96) 100%);
-        animation: ridge-drift 30s ease-in-out infinite alternate;
-    }
-
-    .ridge-front {
-        bottom: -47vh;
-        height: 60vh;
-        border-top: 1px solid rgba(255, 154, 61, 0.22);
-        background: linear-gradient(180deg, rgba(58, 35, 16, 0.78) 0%, rgba(24, 14, 7, 0.96) 52%, rgba(12, 8, 4, 1) 100%);
-        animation: ridge-drift 38s ease-in-out infinite alternate-reverse;
-    }
-
-    /* Spice motes riding the wind. Dots live in tiled gradients, the whole
-       sheet slides a short way and eases back. */
-    .motes {
-        position: absolute;
-        inset: -12%;
-        background-image:
-            radial-gradient(circle, rgba(255, 190, 110, 0.85) 0 1.4px, transparent 2.2px),
-            radial-gradient(circle, rgba(255, 154, 61, 0.65) 0 1px, transparent 1.8px),
-            radial-gradient(circle, rgba(236, 220, 186, 0.55) 0 1.1px, transparent 2px);
-        background-size: 340px 260px, 230px 310px, 430px 360px;
-        background-position: 30px 60px, 140px 20px, 80px 170px;
-        opacity: 0.5;
-        animation: mote-drift 26s ease-in-out infinite alternate;
-        will-change: transform, opacity;
-    }
-
-    @keyframes sky-shift {
-        from { transform: translate3d(-2.5%, -1.5%, 0) scale(1); opacity: 0.88; }
-        to   { transform: translate3d(2.5%, 2%, 0) scale(1.06); opacity: 1; }
-    }
-
-    @keyframes sun-pulse {
-        from { transform: translateX(-50%) scale(0.97); opacity: 0.82; }
-        to   { transform: translateX(-50%) scale(1.05); opacity: 1; }
-    }
-
-    @keyframes ridge-drift {
-        from { transform: translate3d(-1.6%, 0, 0) rotate(-1.6deg); }
-        to   { transform: translate3d(1.6%, 0.8vh, 0) rotate(-0.6deg); }
-    }
-
-    @keyframes mote-drift {
-        from { transform: translate3d(-46px, 14px, 0); opacity: 0.34; }
-        to   { transform: translate3d(46px, -22px, 0); opacity: 0.58; }
-    }
-
-    /* Vignette and floor shade over the backdrop, under the words. */
-    #boot::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: 1;
-        background:
-            radial-gradient(120% 90% at 50% 42%, rgba(0, 0, 0, 0) 52%, rgba(8, 5, 2, 0.55) 100%),
-            linear-gradient(180deg, rgba(10, 6, 3, 0.22) 0%, rgba(10, 6, 3, 0) 26%, rgba(10, 6, 3, 0) 62%, rgba(8, 5, 2, 0.5) 100%);
-        pointer-events: none;
-    }
 
     /* Faint drifting grain so the boot screen is never a flat fill. */
     #boot::after {
         content: "";
         position: absolute;
         inset: -50%;
-        z-index: 1;
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-        opacity: 0.04;
+        opacity: 0.035;
         mix-blend-mode: screen;
         animation: drift 24s linear infinite;
         pointer-events: none;
@@ -194,106 +70,31 @@
 
     .boot-inner {
         position: relative;
-        z-index: 2;
-        margin: auto;
-        width: min(720px, 100%);
+        z-index: 1;
+        width: min(560px, 78vw);
         text-align: center;
     }
 
-    .eyebrow {
-        display: flex;
-        align-items: center;
-        gap: 18px;
-        font-family: var(--serif);
-        font-size: 11px;
-        letter-spacing: 0.5em;
-        text-indent: 0.5em;
-        text-transform: uppercase;
-        color: var(--spice-bright);
-        text-shadow: 0 1px 14px rgba(0, 0, 0, 0.65);
-        opacity: 0;
-        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
-    }
-
-    .eyebrow::before,
-    .eyebrow::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(255, 154, 61, 0.45), transparent);
-    }
-
     .wordmark {
-        margin-top: 0.26em;
-        font-family: var(--serif);
-        font-size: clamp(34px, 9.2vw, 86px);
-        font-weight: 500;
-        line-height: 1.04;
-        letter-spacing: 0.32em;
-        text-indent: 0.32em; /* optical re-centre against the trailing track */
-        color: var(--sand);
-        text-shadow:
-            0 1px 0 rgba(255, 236, 200, 0.22),
-            0 3px 18px rgba(0, 0, 0, 0.55),
-            0 6px 44px rgba(232, 118, 44, 0.42);
+        font-size: clamp(28px, 4.4vw, 54px);
+        font-weight: 200;
+        letter-spacing: 0.62em;
+        text-indent: 0.62em; /* optical re-centre against the trailing track */
+        color: var(--frost);
         opacity: 0;
-        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 160ms forwards;
-    }
-
-    /* Sand lit from above, spice warming the foot of each letter. The solid
-       colour above stays as the fallback where clipping is unsupported. */
-    @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-        .wordmark {
-            background: linear-gradient(180deg, #fff3da 0%, #f3e2ba 38%, #e6c98f 66%, #d98d4a 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            color: transparent;
-            text-shadow: none;
-            filter: drop-shadow(0 3px 16px rgba(0, 0, 0, 0.55))
-                    drop-shadow(0 8px 38px rgba(232, 118, 44, 0.38));
-        }
+        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
     }
 
     .tagline {
-        margin: 0.95em auto 0;
-        max-width: 34em;
-        font-family: var(--serif);
-        font-size: clamp(17px, 2.7vw, 21px);
-        font-style: italic;
-        letter-spacing: 0.06em;
-        line-height: 1.5;
-        color: #e8d5ae;
-        text-shadow: 0 1px 16px rgba(0, 0, 0, 0.7);
+        margin-top: 1.4em;
+        font-size: 11px;
+        font-weight: 400;
+        letter-spacing: 0.34em;
+        text-indent: 0.34em;
+        text-transform: uppercase;
+        color: var(--frost-dim);
         opacity: 0;
         animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 420ms forwards;
-    }
-
-    .rule {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        width: min(420px, 82%);
-        margin: 2em auto 0;
-        opacity: 0;
-        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 560ms forwards;
-    }
-
-    .rule::before,
-    .rule::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--line);
-    }
-
-    .rule span {
-        width: 7px;
-        height: 7px;
-        flex: none;
-        transform: rotate(45deg);
-        background: var(--spice-bright);
-        box-shadow: 0 0 12px rgba(255, 154, 61, 0.8);
     }
 
     @keyframes rise {
@@ -303,308 +104,31 @@
 
     .bar {
         position: relative;
-        margin: 2.4em auto 0;
-        width: min(520px, 100%);
-        height: 4px;
-        border-radius: 2px;
-        background: rgba(236, 220, 186, 0.18);
-        box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(236, 220, 186, 0.08);
+        margin: 3.6em auto 0;
+        width: 100%;
+        height: 1px;
+        background: rgba(219, 230, 242, 0.13);
         overflow: hidden;
-    }
-
-    /* Fine stage ticks cut across the track. */
-    .bar::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: repeating-linear-gradient(90deg,
-            transparent 0, transparent calc(10% - 1px),
-            rgba(16, 10, 5, 0.65) calc(10% - 1px), rgba(16, 10, 5, 0.65) 10%);
-        pointer-events: none;
     }
 
     .bar-fill {
         position: absolute;
         inset: 0 auto 0 0;
         width: 0%;
-        overflow: hidden;
-        background: linear-gradient(90deg, #b44f14, var(--spice) 55%, var(--spice-bright));
-        box-shadow: 0 0 16px rgba(232, 118, 44, 0.75);
+        background: linear-gradient(90deg, transparent, var(--accent) 60%, #eaf4ff);
+        box-shadow: 0 0 14px rgba(143, 196, 232, 0.55);
         transition: width 380ms cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    /* Light sweeping along the filled length while stages load. */
-    .bar-fill::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(100deg, transparent 30%, rgba(255, 240, 214, 0.55) 50%, transparent 70%);
-        transform: translateX(-100%);
-        animation: bar-sweep 1.8s ease-in-out infinite;
-    }
-
-    @keyframes bar-sweep {
-        from { transform: translateX(-100%); }
-        to   { transform: translateX(100%); }
-    }
-
     .phase {
-        margin-top: 1.35em;
+        margin-top: 1.5em;
         height: 1em;
-        font-size: 10.5px;
-        letter-spacing: 0.28em;
-        text-indent: 0.28em;
-        text-transform: uppercase;
-        color: var(--sand-dim);
-        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
-        font-variant-numeric: tabular-nums;
-    }
-
-    /* -------------------------------------------------------- quality picker */
-
-    /* The picker sits in normal flow below the bar, so it stays clear of
-       the bar and stays clickable while the world loads. */
-    .quality {
-        margin-top: 2.6em;
-        opacity: 0;
-        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 700ms forwards;
-    }
-
-    .quality-label {
         font-size: 10px;
-        letter-spacing: 0.42em;
-        text-indent: 0.42em;
-        text-transform: uppercase;
-        color: var(--sand-faint);
-    }
-
-    .quality-buttons {
-        display: inline-flex;
-        margin-top: 14px;
-        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
-    }
-
-    .quality-buttons button {
-        appearance: none;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 3px;
-        min-width: 136px;
-        margin-left: -1px;
-        padding: 12px 20px 11px calc(20px + 0.28em);
-        border: 1px solid var(--line);
-        background: linear-gradient(180deg, rgba(46, 30, 16, 0.72), rgba(22, 14, 8, 0.66));
-        backdrop-filter: blur(6px);
-        -webkit-backdrop-filter: blur(6px);
-        color: var(--sand-dim);
-        cursor: pointer;
-        transition: color 180ms ease, border-color 180ms ease,
-                    background 180ms ease, transform 180ms ease, box-shadow 180ms ease;
-    }
-
-    .quality-buttons button:first-child { margin-left: 0; border-radius: 3px 0 0 3px; }
-    .quality-buttons button:last-child { border-radius: 0 3px 3px 0; }
-
-    .q-name {
-        font-family: var(--serif);
-        font-size: 14px;
-        letter-spacing: 0.28em;
-        text-transform: uppercase;
-    }
-
-    .q-sub {
-        font-family: var(--sans);
-        font-size: 9px;
+        font-weight: 400;
         letter-spacing: 0.2em;
-        text-indent: 0.2em;
         text-transform: uppercase;
-        color: var(--sand-faint);
-        transition: color 180ms ease;
-    }
-
-    .quality-buttons button:hover {
-        color: var(--sand);
-        border-color: rgba(255, 154, 61, 0.7);
-        transform: translateY(-1px);
-        position: relative;
-        z-index: 1;
-    }
-
-    .quality-buttons button:hover .q-sub { color: var(--sand-dim); }
-    .quality-buttons button:active { transform: translateY(0); }
-
-    .quality-buttons button.selected {
-        background: linear-gradient(180deg, var(--spice-bright), var(--spice) 72%, #cf621c);
-        border-color: #ffb066;
-        box-shadow: 0 0 22px rgba(232, 118, 44, 0.5), inset 0 1px 0 rgba(255, 240, 214, 0.55);
-        color: #241203;
-        position: relative;
-        z-index: 1;
-    }
-
-    .quality-buttons button.selected .q-name { font-weight: 700; }
-    .quality-buttons button.selected .q-sub { color: rgba(36, 18, 3, 0.78); }
-
-    .quality-buttons button:focus-visible,
-    .low-button:focus-visible {
-        outline: 2px solid var(--spice-bright);
-        outline-offset: 3px;
-    }
-
-    .quality-note {
-        margin-top: 12px;
-        font-size: 11.5px;
-        letter-spacing: 0.06em;
-        color: var(--sand-dim);
-        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7);
-    }
-
-    /* --------------------------------------------------------- controls card */
-
-    .controls {
-        position: relative;
-        margin: 2.2em auto 0;
-        width: min(600px, 100%);
-        padding: 22px 26px 24px;
-        border: 1px solid rgba(236, 220, 186, 0.26);
-        border-radius: 3px;
-        background: linear-gradient(180deg, rgba(40, 25, 13, 0.72), rgba(18, 11, 6, 0.68));
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        box-shadow: 0 22px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 236, 200, 0.1);
-        text-align: left;
-        opacity: 0;
-        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 840ms forwards;
-    }
-
-    /* Spice diamonds pinning the top corners of the card. */
-    .controls::before,
-    .controls::after {
-        content: "";
-        position: absolute;
-        top: -4px;
-        width: 7px;
-        height: 7px;
-        transform: rotate(45deg);
-        background: var(--spice);
-        box-shadow: 0 0 10px rgba(232, 118, 44, 0.65);
-    }
-
-    .controls::before { left: 22px; }
-    .controls::after { right: 22px; }
-
-    .controls h2 {
-        display: flex;
-        align-items: center;
-        gap: 16px;
-        font-family: var(--serif);
-        font-size: 12px;
-        font-weight: 500;
-        letter-spacing: 0.42em;
-        text-indent: 0.42em;
-        text-transform: uppercase;
-        color: var(--sand);
-        text-align: center;
-    }
-
-    .controls h2::before,
-    .controls h2::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--line);
-    }
-
-    .controls dl {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        column-gap: 38px;
-        row-gap: 11px;
-        margin-top: 18px;
-    }
-
-    .controls dl > div {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-
-    /* Dotted leader running from each key to its meaning. */
-    .controls dl > div::after {
-        content: "";
-        order: 2;
-        flex: 1;
-        min-width: 14px;
-        border-bottom: 1px dotted rgba(236, 220, 186, 0.3);
-        transform: translateY(3px);
-    }
-
-    .controls dt { order: 1; flex: none; }
-
-    .controls kbd {
-        display: inline-block;
-        min-width: 24px;
-        padding: 4px 8px;
-        border: 1px solid rgba(236, 220, 186, 0.32);
-        border-bottom-width: 2px;
-        border-radius: 3px;
-        background: linear-gradient(180deg, rgba(236, 220, 186, 0.13), rgba(236, 220, 186, 0.05));
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-        color: #f6e8c8;
-        font-family: var(--sans);
-        font-size: 10.5px;
-        font-weight: 600;
-        letter-spacing: 0.1em;
-        text-align: center;
-        text-transform: uppercase;
-        white-space: nowrap;
-    }
-
-    .controls dd {
-        order: 3;
-        flex: none;
-        font-size: 13px;
-        letter-spacing: 0.04em;
-        color: #e2cfa6;
-        text-align: right;
-    }
-
-    .controls-note {
-        margin-top: 16px;
-        padding-top: 13px;
-        border-top: 1px solid var(--line);
-        font-size: 11.5px;
-        letter-spacing: 0.05em;
-        color: var(--sand-faint);
-        text-align: center;
-    }
-
-    @media (max-width: 600px) {
-        #boot { padding: 32px 16px; }
-        .wordmark { letter-spacing: 0.22em; text-indent: 0.22em; }
-        .eyebrow { letter-spacing: 0.34em; text-indent: 0.34em; }
-        .controls { padding: 18px 18px 20px; }
-        .controls dl { grid-template-columns: 1fr; row-gap: 9px; }
-        .quality-buttons { display: flex; width: 100%; }
-        .quality-buttons button {
-            flex: 1;
-            min-width: 0;
-            padding: 11px 8px 10px calc(8px + 0.28em);
-        }
-        .q-name { font-size: 12.5px; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        #boot::after, .sky-glow, .sun, .ridge, .motes, .bar-fill::after {
-            animation: none;
-        }
-        .eyebrow, .wordmark, .tagline, .rule, .quality, .controls {
-            animation: none;
-            opacity: 1;
-        }
-        .quality-buttons button { transition: none; }
-        .quality-buttons button:hover { transform: none; }
+        color: var(--frost-dim);
+        font-variant-numeric: tabular-nums;
     }
 
     /* --------------------------------------------------------- hard failure */
@@ -615,90 +139,17 @@
         z-index: 200;
         display: none;
         place-items: center;
-        overflow-y: auto;
+        background: var(--ink);
         padding: 2rem;
-        background:
-            radial-gradient(52% 40% at 50% 22%, rgba(255, 154, 61, 0.2) 0%, rgba(232, 118, 44, 0) 68%),
-            radial-gradient(125% 95% at 50% 42%, #33200f 0%, #1a1007 55%, #100a05 100%);
-        color: var(--sand-dim);
-        font-size: 14px;
+        text-align: center;
+        font-size: 13px;
+        letter-spacing: 0.06em;
         line-height: 1.7;
+        color: var(--frost-dim);
     }
 
     #nogpu.show { display: grid; }
-
-    /* The loading driver swaps in its own wrap element on failure, so the
-       card styling covers that wrap and the static inner alike. */
-    .nogpu-inner,
-    #nogpu > div {
-        width: min(580px, 100%);
-        margin: auto;
-        padding: 34px 36px 36px;
-        border: 1px solid rgba(236, 220, 186, 0.24);
-        border-radius: 3px;
-        background: linear-gradient(180deg, rgba(40, 25, 13, 0.66), rgba(18, 11, 6, 0.72));
-        box-shadow: 0 24px 54px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 236, 200, 0.1);
-        text-align: center;
-    }
-
-    @media (max-width: 600px) {
-        #nogpu { padding: 1rem; }
-        .nogpu-inner, #nogpu > div { padding: 26px 20px 28px; }
-    }
-
-    .nogpu-eyebrow {
-        font-family: var(--serif);
-        font-size: 13px;
-        letter-spacing: 0.5em;
-        text-indent: 0.5em;
-        color: var(--sand-faint);
-    }
-
-    /* The loading driver writes the failing stage into this element. */
-    #nogpu b {
-        display: block;
-        margin-top: 1em;
-        font-family: var(--serif);
-        font-size: clamp(21px, 4vw, 27px);
-        font-weight: 500;
-        letter-spacing: 0.04em;
-        line-height: 1.35;
-        color: var(--sand);
-    }
-
-    #nogpu p { margin-top: 1.2em; }
-
-    #nogpu ol {
-        margin: 1.2em auto 0;
-        width: min(470px, 100%);
-        padding-left: 1.4em;
-        text-align: left;
-    }
-
-    #nogpu li { margin-top: 0.7em; padding-left: 0.3em; }
-    #nogpu li::marker { color: var(--spice-bright); font-family: var(--serif); }
-
-    .low-button {
-        appearance: none;
-        margin-top: 1.8em;
-        padding: 11px 26px 11px calc(26px + 0.22em);
-        border: 1px solid var(--spice);
-        border-radius: 2px;
-        background: transparent;
-        color: var(--spice-bright);
-        font-family: var(--serif);
-        font-size: 13px;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        cursor: pointer;
-        transition: background 180ms ease, color 180ms ease;
-    }
-
-    .low-button:hover,
-    .low-button.selected {
-        background: var(--spice);
-        color: #1c1006;
-    }
+    #nogpu b { color: var(--frost); font-weight: 500; }
 
     /* ------------------------------------------------------------- hint */
 
@@ -708,156 +159,40 @@
         bottom: 38px;
         z-index: 50;
         transform: translateX(-50%);
-        padding: 11px 22px 11px calc(22px + 0.26em);
-        border: 1px solid rgba(255, 154, 61, 0.42);
-        border-radius: 3px;
-        background: linear-gradient(180deg, rgba(46, 30, 16, 0.72), rgba(20, 12, 6, 0.66));
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
-        font-family: var(--serif);
-        font-size: 11.5px;
-        letter-spacing: 0.26em;
+        font-size: 10px;
+        letter-spacing: 0.24em;
         text-transform: uppercase;
-        white-space: nowrap;
-        color: #f6e8c8;
+        color: rgba(219, 230, 242, 0.42);
         text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
         pointer-events: none;
         opacity: 0;
         transition: opacity 700ms ease;
     }
 
-    #hint.show {
-        opacity: 1;
-        animation: hint-glow 2.6s ease-in-out infinite alternate;
-    }
-
-    @keyframes hint-glow {
-        from { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 0 rgba(232, 118, 44, 0); }
-        to   { box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 24px rgba(232, 118, 44, 0.45); }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        #hint.show { animation: none; }
-    }
+    #hint.show { opacity: 1; }
 </style>
 </head>
 <body>
     <canvas id="view" tabindex="0"></canvas>
 
-    <div id="hint">Click to ride &nbsp;·&nbsp; W boost &nbsp;·&nbsp; Space breach</div>
+    <div id="hint">click to look &nbsp;·&nbsp; wasd to move &nbsp;·&nbsp; f1 for settings</div>
 
     <div id="boot">
-        <div class="backdrop" aria-hidden="true">
-            <div class="sky-glow"></div>
-            <div class="sun"></div>
-            <div class="ridge ridge-back"></div>
-            <div class="ridge ridge-front"></div>
-            <div class="motes"></div>
-        </div>
         <div class="boot-inner">
-            <div class="eyebrow">The deep desert awaits</div>
-            <div class="wordmark">SANDWORM</div>
-            <div class="tagline">Ride the great worm across endless dunes. Gather spice. Breach the sand.</div>
-            <div class="phase">v2 max shaders</div>
-            <div class="rule" aria-hidden="true"><span></span></div>
-
+            <div class="wordmark">SNOWFLOW</div>
+            <div class="tagline">a study in snow</div>
             <div class="bar"><div class="bar-fill" id="boot-bar"></div></div>
-            <div class="phase" id="boot-phase">Summoning the worm</div>
-
-            <div class="quality">
-                <div class="quality-label">Quality</div>
-                <div class="quality-buttons" role="group" aria-label="Quality">
-                    <button type="button" data-quality="low" aria-pressed="false"><span class="q-name">Low</span><span class="q-sub">Fastest</span></button>
-                    <button type="button" data-quality="medium" aria-pressed="true" class="selected"><span class="q-name">Medium</span><span class="q-sub">Balanced</span></button>
-                    <button type="button" data-quality="high" aria-pressed="false"><span class="q-name">High</span><span class="q-sub">Richest</span></button>
-                </div>
-                <div class="quality-note">Saved on this device. A change made while loading applies on the next load.</div>
-            </div>
-
-            <section class="controls" aria-label="Controls">
-                <h2>Controls</h2>
-                <dl>
-                    <div><dt><kbd>W</kbd></dt><dd>Boost</dd></div>
-                    <div><dt><kbd>S</kbd></dt><dd>Brake</dd></div>
-                    <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>Steer the worm</dd></div>
-                    <div><dt><kbd>Mouse</kbd></dt><dd>Look around</dd></div>
-                    <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div>
-                    <div><dt><kbd>Scroll</kbd></dt><dd>Zoom camera</dd></div>
-                    <div><dt><kbd>Space</kbd></dt><dd>Breach the sand</dd></div>
-                    <div><dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>Sand abilities</dd></div>
-                    <div><dt><kbd>F1</kbd></dt><dd>Settings</dd></div>
-                    <div><dt><kbd>M</kbd></dt><dd>Mute sound</dd></div>
-                    <div><dt><kbd>R</kbd></dt><dd>Restart run</dd></div>
-                    <div><dt><kbd>Esc</kbd></dt><dd>Release mouse</dd></div>
-                </dl>
-                <p class="controls-note">Arrow keys drive and steer too. Click the desert to take the mouse.</p>
-            </section>
+            <div class="phase" id="boot-phase">initialising</div>
         </div>
     </div>
 
     <div id="nogpu">
-        <div class="nogpu-inner">
-            <div class="nogpu-eyebrow">SANDWORM</div>
-            <b>WebGPU could not start in this browser.</b>
-            <p>Three quick checks usually fix this:</p>
-            <ol>
-                <li>Open this page in Chrome or Edge on a desktop computer.</li>
-                <li>Turn on hardware acceleration. Open the browser Settings, choose System, and switch on graphics acceleration. Restart the browser after changing it.</li>
-                <li>Reload this page. Try Low quality on slower graphics hardware. The button below saves that pick and reloads the page for you.</li>
-            </ol>
-            <button type="button" class="low-button" data-quality="low" data-reload="true" aria-pressed="false">Use Low quality and reload</button>
+        <div>
+            <b>WebGPU is not available in this browser.</b><br />
+            SNOWFLOW requires a WebGPU-capable browser. Try Chrome 113+ on a desktop GPU.
         </div>
     </div>
 
-    <script>
-        // Quality picker. This plain script runs before the module below, so
-        // the stored pick is on window when the engine reads it at startup.
-        // Clicking a button saves the pick and updates the window value at
-        // once. A fresh load applies a pick made while the world was loading.
-        (function () {
-            var KEY = "sandworm-quality";
-            var VALID = ["low", "medium", "high"];
-            var stored = null;
-            try {
-                stored = window.localStorage.getItem(KEY);
-            } catch (err) {
-                stored = null;
-            }
-            var normalised = String(stored || "").toLowerCase();
-            var current = VALID.indexOf(normalised) >= 0 ? normalised : "medium";
-            var buttons = document.querySelectorAll("[data-quality]");
-
-            function paint() {
-                buttons.forEach(function (button) {
-                    var on = button.getAttribute("data-quality") === current;
-                    button.classList.toggle("selected", on);
-                    button.setAttribute("aria-pressed", on ? "true" : "false");
-                });
-            }
-
-            function choose(value, reload) {
-                if (VALID.indexOf(value) < 0) return;
-                current = value;
-                window.__SANDWORM_QUALITY = value;
-                try {
-                    window.localStorage.setItem(KEY, value);
-                } catch (err) {
-                    // Storage can be blocked. The window value still applies.
-                }
-                paint();
-                if (reload) window.location.reload();
-            }
-
-            window.__SANDWORM_QUALITY = current;
-            buttons.forEach(function (button) {
-                button.addEventListener("click", function () {
-                    choose(button.getAttribute("data-quality"), button.hasAttribute("data-reload"));
-                });
-            });
-            paint();
-        })();
-    </script>
     <script type="module" src="/src/main.js"></script>
 </body>
 </html>

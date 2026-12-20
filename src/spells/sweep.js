@@ -1,59 +1,36 @@
 /**
- * Ability 1: Sand Sweep.
+ * Spell 1 — Sweep.
  *
- * A crescent of loose sand rises out of the ground ahead of the rider and runs
- * outward, ploughing a channel and throwing berms to either side, with a warm
- * spice-orange glow riding the crest.
+ * A crescent of slush rises out of the ground ahead of the player and runs
+ * outward, ploughing a channel and throwing berms to either side.
  *
- * It is the trench wake's cross-section on a different spine. A carve's wall
- * of sand and this thrown crescent are the same object, mass lifted out of the
- * ground and held up by its own momentum, so they are drawn by the same
- * section integral out of `lib/wake.wgsl`, reached through the shared strand
- * material's sheet profile. What differs is the spine: the wake's is a record
- * of where the worm went, and this one is an arc that grows outward from
- * where the ability was cast.
+ * It is the wake's cross-section on a different spine, and that is not a
+ * shortcut. A carve's wall of snow and a bent wave of slush are the same
+ * object — mass thrown out of the ground and held up by its own momentum — so
+ * they are drawn by the same section integral out of `lib/wake.wgsl`, reached
+ * through the water material's sheet profile. What differs is what the spine is:
+ * the wake's is a record of where the board went, and this one is an arc that
+ * grows outward from where the spell was cast.
  *
- * The channel is drawn live. Each frame the crest writes brushes into the
- * terrain state buffer at the position the mesh is actually drawing, so the
- * mark and the wave cannot disagree, the same rule the plume follows in the
- * trench wake.
- *
- * Colour note: the sheet body is shaded by the shared strand shader
- * (src/shaders/water.fragment.wgsl). Round 2 gave the sweep streaked face
- * grain plus a flickering spice seam on the crest lip there, gated on tall
- * radius plus high sand load. This file owns the crest light and density.
+ * The channel is not a decal chased after the fact. Each frame the live crest
+ * writes brushes into the terrain state buffer at the position the mesh is
+ * actually drawing, so the mark and the wave cannot disagree — the same rule the
+ * plume follows in the surf wake.
  */
 
 import { PROFILE_SHEET } from "./waterBody.js";
 import { clamp01, smooth01, bell } from "./bending.js";
 
-/** Display name for HUD and ability lists. */
-export const SPELL_LABEL = "Sand Sweep";
-
-/**
- * Crest light colour, linear RGB: warm sand lit from inside by spice orange.
- * The shared strand shader owns the sheet body colour; this light is what
- * throws the orange glow onto the channel walls and berms.
- */
-const SAND_LIGHT = [1.0, 0.48, 0.16];
-
-/**
- * Sand density for the shared strand shader (its milkiness slot). High, so
- * the crescent reads as opaque matte thrown sand, and the shader sand-sheet
- * gate (tall radius, high load) opens fully for face grain and crest seam.
- */
-const SAND_DENSITY = 0.86;
-
 /** Spine samples across the crescent. */
 const COLS = 48;
 
 /**
- * Curvature radius of the crescent, metres, *fixed*, and this is the whole
+ * Curvature radius of the crescent, metres — *fixed*, and this is the whole
  * shape of the spell.
  *
  * Not the distance travelled. Using that as the radius makes the wave an arc of
  * a circle centred on the caster, and ten metres out the crescent is twenty
- * metres wide, a ridge in the terrain rather than something thrown. A wave
+ * metres wide — a ridge in the terrain rather than something thrown. A wave
  * front has a curvature of its own that has nothing to do with how far it has
  * run, so the arc keeps its shape and *translates*, and only its span opens up
  * as the ends spread.
@@ -188,31 +165,29 @@ export class Sweep {
             // indistinguishable from the dune field. It has to hook over its own
             // face to read as a wave at all.
             const curl = 0.48 + 0.47 * bell(u) * (0.45 + 0.55 * rise);
-            // Pale dust along the whole leading edge, heaviest at the centre,
-            // with a shimmer travelling along the arc as grains spill over.
-            const dust = clamp01(0.30 + 0.45 * bell(u)
-                + 0.14 * bell(u) * Math.sin(this.t * 9.0 - u * 14.0));
+            // Foam along the whole leading edge, heaviest at the centre.
+            const foam = 0.30 + 0.45 * bell(u);
 
             water.column(
                 s, c, x, y, z, amp,
                 rx, 0, rz, curl,
-                this.reach + u * 2.0, life01, dust, 1
+                this.reach + u * 2.0, life01, foam, 1
             );
 
             if (c === (COLS >> 1)) { px = x; py = y; pz = z; }
         }
 
-        // Dense sand: opaque at the crest, spice tint showing through where
-        // the sheet thins at the horns. SAND_DENSITY feeds the shared shader.
-        water.setParams(s, PROFILE_SHEET, SAND_DENSITY, clamp01(env * 1.4), COLS);
+        // Slush: mostly water, with enough entrained snow to be opaque at the
+        // crest. Below about 0.4 it stops reading as slush and starts reading as
+        // a glass sculpture; above about 0.6 the water disappears entirely and
+        // it is just a snow berm that happens to be moving.
+        water.setParams(s, PROFILE_SHEET, 0.48, clamp01(env * 1.4), COLS);
 
-        // Spice-orange light rides the middle of the crest, low, so it grazes
-        // the channel it is cutting rather than lighting it from above.
-        const crestFlicker = 0.88 + 0.12 * Math.sin(this.t * 7.0);
+        // Light rides the middle of the crest, low, so it grazes the channel it
+        // is cutting rather than lighting it from above.
         ctx.lights.add(
             px, py + height * 0.55, pz,
-            11.0, SAND_LIGHT[0], SAND_LIGHT[1], SAND_LIGHT[2],
-            15.0 * env * crestFlicker
+            9.5, 0.42, 0.74, 1.0, 13.0 * env
         );
 
         this._plough(travelled, env);
@@ -273,8 +248,8 @@ export class Sweep {
                 0.34,
                 0.95 * k * env * w,   // channel
                 0.62 * k * env * w,   // berms at the rim
-                0.55 * k * env * w,   // thrown sand packs what it runs over
-                0.16 * k * env * w,   // and settles into a spice crust
+                0.55 * k * env * w,   // slush packs what it runs over
+                0.16 * k * env * w,   // and refreezes a little of it
                 yaw,
                 2.2,
                 0.9
@@ -282,7 +257,7 @@ export class Sweep {
         }
     }
 
-    /** Spray off the crest, thrown outward and back over the top. */
+    /** Spray off the crest — thrown outward and back over the top. */
     _spray(travelled, env, height) {
         const ctx = this.ctx;
         const sp = ctx.spray;

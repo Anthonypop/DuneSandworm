@@ -1,32 +1,20 @@
 /**
- * The baked desert heightfield.
+ * The baked macro heightfield.
  *
  * Two textures and one CPU mirror:
  *
- *   heightTex  RG32F, 4096² over a 2048 m field (0.5 m/texel). R holds height,
- *              G holds the rock mask. Sampled bicubically by the clipmap
- *              vertex shader.
+ *   heightTex  R32F, 4096² over a 2048 m field (0.5 m/texel). Sampled bicubically
+ *              by the clipmap vertex shader.
  *   auxTex     RGBA16F, 2048². Slope XY, rock mask, exposure. Derived from
  *              heightTex rather than from the analytic function, so the normals
  *              describe exactly the surface the vertices displace to.
  *   heightCPU  Float32Array mirror of heightTex, read back once.
  *
- * The CPU mirror is the point of baking at all. Worm grounding, rider
- * placement and ability impact points all need heights, and re-implementing
- * the noise in JavaScript would mean f32 GPU maths against f64 JS maths. The
- * two would disagree by centimetres and the worm would visibly float or sink.
+ * The CPU mirror is the point of baking at all. Character grounding, footfall
+ * placement and spell impact points all need heights, and re-implementing the
+ * noise in JavaScript would mean f32 GPU maths against f64 JS maths — the two
+ * would disagree by centimetres and the character would visibly float or sink.
  * Reading back the exact bake makes disagreement structurally impossible.
- *
- * Landform scale lives in heightBake.fragment.wgsl: a 205 m transverse dune
- * train with planar lee slip faces at the repose angle, sharp crest breaks,
- * strata benched mesa outcrops, and a stretched long roll underneath. Every
- * layer bakes into heightTex, so heightAt tracks the drawn surface by
- * construction. The 0.5 m texel resolves a 49 m slip face run with about
- * 98 texels, and the planar sheet holds one slope across most of them, so
- * the aux normals shade the face as a single tone. The 1 m CPU mirror
- * rounds the crest break by roughly 10 cm, well inside the worm body
- * radius. Slip face tongues and crest scallop stay under half a metre and
- * ride through the same mirror.
  */
 
 import { ProceduralTexture } from "@babylonjs/core/Materials/Textures/Procedurals/proceduralTexture";
@@ -57,15 +45,6 @@ export class Heightfield {
         /** Measured relief, filled in by `_readback`. */
         this.minHeight = 0;
         this.maxHeight = 0;
-        /** Mean baked height, filled in by `_readback`. */
-        this.meanHeight = 0;
-        /**
-         * Steepest slope in the CPU mirror, rise over run. Planar slip
-         * faces sit near 0.59 in the erg core before the long roll adds
-         * its share. Mesa strata risers run steeper in small patches.
-         * Movement and camera tuning can read this as a measured bound.
-         */
-        this.maxSlope = 0;
 
         this.heightTex = new ProceduralTexture(
             "heightTex",
@@ -136,8 +115,8 @@ export class Heightfield {
 
         // Derived rather than assumed. `readPixels` may hand back the texture's
         // own channel count or a widened RGBA copy depending on the backend, and
-        // getting this wrong throws nothing. It silently shears the grounding
-        // field, which then shows up as the worm sinking into slopes.
+        // getting this wrong does not throw — it silently shears the grounding
+        // field, which then shows up as the character sinking into slopes.
         const stride = Math.max(1, Math.round(src.length / (HEIGHT_RES * HEIGHT_RES)));
 
         // Keep only R, at half resolution: 1 m spacing is ample for grounding
@@ -146,8 +125,8 @@ export class Heightfield {
         // Averaged as a 2x2 box rather than point-sampled. Point-sampling texel
         // 2x puts the sample at world (x + 0.25) while `heightAt` reconstructs
         // as though it sat at (x + 0.5), and a quarter-texel shift on a steep
-        // slip face sinks the worm into the surface. The box filter lands the
-        // sample exactly on the centre `heightAt` assumes.
+        // dune face sinks the character into the surface. The box filter lands
+        // the sample exactly on the centre `heightAt` assumes.
         const res = HEIGHT_RES / 2;
         const dst = new Float32Array(res * res);
         for (let y = 0; y < res; y++) {
@@ -166,44 +145,24 @@ export class Heightfield {
         this.cpuRes = res;
         this.cpuTexel = this.size / res;
 
-        // Actual relief, for anything that needs to bound the world vertically.
-        // The shadow cascades size their light volume from it. Measured rather
-        // than assumed, because the bake amplitude is a tunable and a bound
+        // Actual relief, for anything that needs to bound the world vertically —
+        // the shadow cascades size their light volume from it. Measured rather
+        // than assumed, because the bake's amplitude is a tunable and a bound
         // that is quietly wrong clips geometry out of the depth map.
         let lo = Infinity;
         let hi = -Infinity;
-        let sum = 0;
         for (let i = 0; i < dst.length; i++) {
             const v = dst[i];
             if (v < lo) lo = v;
             if (v > hi) hi = v;
-            sum += v;
         }
         this.minHeight = lo;
         this.maxHeight = hi;
-        this.meanHeight = sum / dst.length;
-
-        // Steepest slope in the mirror, from central differences at the 1 m
-        // CPU spacing. One pass at load, then movement code reads a number
-        // instead of guessing a bound.
-        const inv2e = 1 / (2 * this.cpuTexel);
-        let steepest = 0;
-        for (let y = 1; y < res - 1; y++) {
-            const row = y * res;
-            for (let x = 1; x < res - 1; x++) {
-                const i = row + x;
-                const gx = (dst[i + 1] - dst[i - 1]) * inv2e;
-                const gz = (dst[i + res] - dst[i - res]) * inv2e;
-                const s = gx * gx + gz * gz;
-                if (s > steepest) steepest = s;
-            }
-        }
-        this.maxSlope = Math.sqrt(steepest);
     }
 
     /**
      * Bicubic B-spline height lookup, matching the vertex shader's
-     * reconstruction so the ground the worm rides on is the ground that
+     * reconstruction so the ground the character stands on is the ground that
      * is drawn.
      * @param {number} x @param {number} z
      */

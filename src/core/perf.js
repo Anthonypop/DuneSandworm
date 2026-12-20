@@ -173,7 +173,7 @@ export class FrameGraph {
             const bh = Math.min(h, v * inv);
 
             ctx.fillStyle =
-                v > 16.7 ? "#e8734f" : v > 11.1 ? "#e8b04f" : "#d8a45c";
+                v > 16.7 ? "#e8734f" : v > 11.1 ? "#e8b04f" : "#6fb2e0";
             ctx.fillRect(i * step, h - bh, Math.max(1, step), bh);
         }
 

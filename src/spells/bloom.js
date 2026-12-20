@@ -1,25 +1,23 @@
 /**
- * Spell 3: Spice Bloom.
+ * Spell 3 — Bloom.
  *
- * A targeted eruption. A column of sand and glowing spice bursts up out of
- * the dune, blowing a crater with a raised rim, then falls back as a slow
- * glittering curtain of spice fallout.
+ * A targeted eruption. A column of powder and water bursts up out of the drift,
+ * blowing a crater with a raised rim, then falls back as a slow glittering
+ * curtain of fallout.
  *
  * Three things run on different clocks and that is the whole design:
  *
  *   the column   fast. Up in a third of a second, held for a beat, then it
- *                collapses back down its own axis. The mass goes back where
- *                it came from.
+ *                collapses back down its own axis rather than fading — the mass
+ *                goes back where it came from.
  *   the crater   instant, and permanent. One brush, at the moment of the burst.
- *   the fallout  slow. Four seconds of it, and it is what the player is
- *                actually looking at for most of the spell. A burst with no
- *                fallout is a flash. A burst with fallout is weather.
+ *   the fallout  slow. Four seconds of it, and it is what the player is actually
+ *                looking at for most of the spell. A burst with no fallout is a
+ *                flash; a burst with fallout is weather.
  *
- * The column leans. A perfectly vertical cylinder reads as a rendered
- * primitive, and two degrees of drift with a little sway takes that away.
- * Colour comes from the shared stream shader: spice orange absorption,
- * warm sand load, bright spice froth at the head and foot. The two spell
- * lights are spice orange, one in the crater and one riding the head.
+ * The column leans. A perfectly vertical cylinder of water reads as a rendered
+ * primitive no matter what is on it, and two degrees of drift with a little
+ * sway takes that away completely.
  */
 
 import { PROFILE_TUBE } from "./waterBody.js";
@@ -32,8 +30,8 @@ const HEIGHT = 5.6;
  * Radius of the column at its widest, metres.
  *
  * An eruption is a *mass* of material leaving the ground, and the aspect ratio
- * is most of what says so. The stream material's absorption is keyed to the
- * radius as well, so a thin column is also a pale one.
+ * is most of what says so. The water material's absorption is keyed to the
+ * radius as well, so a thin column is also a colourless one.
  */
 const GIRTH = 0.66;
 /** Seconds from cast to the column being gone. */
@@ -69,7 +67,7 @@ export class Bloom {
         this.t = 0;
         this._burst = false;
         this._curtainOwed = 0;
-        // A different lean each cast, so two Spice Blooms in the same place are not
+        // A different lean each cast, so two Blooms in the same place are not
         // the same object twice.
         const a = Math.random() * Math.PI * 2;
         this._leanX = Math.cos(a) * 0.16;
@@ -90,8 +88,8 @@ export class Bloom {
 
         // ---- the burst ----------------------------------------------------
         // Fires once, on the frame the column reaches the surface. Everything
-        // that happens at that instant, the crater, the ring of thrown sand,
-        // the light spike, happens here rather than at trigger time, so they
+        // that happens at that instant — the crater, the ring of thrown snow,
+        // the light spike — happens here rather than at trigger time, so they
         // are all the same event.
         if (!this._burst && this.t >= 0.10) {
             this._burst = true;
@@ -101,7 +99,6 @@ export class Bloom {
 
         this._column();
         this._curtain(dt);
-        this._ember();
     }
 
     /**
@@ -138,8 +135,8 @@ export class Bloom {
         for (let c = 0; c < COLS; c++) {
             const u = c / (COLS - 1);
             // Column 0 is the *head*, so `u` runs downward. That matches every
-            // other strand in the project, u is always "distance behind the
-            // leading edge", and keeps the relief field drifting the right way.
+            // other strand in the project — u is always "distance behind the
+            // leading edge" — and keeps the relief field drifting the right way.
             const h = 1 - u;
             const y = this.y + top * h;
             const lean = h * h;
@@ -179,50 +176,19 @@ export class Bloom {
             px = x; py = y; pz = z;
         }
 
-        // Sand load climbs as the column collapses. Rising spice runs clear
-        // and glowing, falling spice runs dusty and opaque, so the same tube
-        // reads as eruption on the way up and settling weather on the way down.
-        const milk = 0.38 + 0.38 * smooth01((t - 0.80) / 0.85);
-        water.setParams(s, PROFILE_TUBE, milk, clamp01(env * 1.5), COLS);
+        water.setParams(s, PROFILE_TUBE, 0.42, clamp01(env * 1.5), COLS);
 
         // Two lights: one down in the crater, one riding the head. The crater
         // one is what actually lights the rim and the fallout around the base,
         // and it is the reason the effect reads as a hole full of light rather
         // than a bright column standing on dark ground.
-        // Burst flash: a hard spike on the frame the crater opens, gone in a
-        // third of a second. Eruptions announce themselves with light first
-        // and mass second, and the spike is what the bloom pass catches.
-        const flashK = clamp01(1 - (t - 0.10) / 0.34);
-        const flash = flashK * flashK;
         ctx.lights.add(
             this.x, this.y + 0.35, this.z,
-            11.0 + 7.0 * flash, 1.0, 0.42 + 0.20 * flash, 0.10 + 0.10 * flash,
-            26.0 * env + 58.0 * flash
+            11.0, 0.44, 0.78, 1.0, 22.0 * env
         );
         ctx.lights.add(
             this.x + this._leanX * top * 0.5, this.y + top * 0.92, this.z + this._leanZ * top * 0.5,
-            7.5, 1.0, 0.58, 0.18, 13.0 * env + 16.0 * flash
-        );
-    }
-
-    /**
-     * Ember light for the fallout window.
-     *
-     * The column lights die with the column, which used to leave four seconds
-     * of fallout falling through unlit air. The crater keeps glowing while
-     * spice settles, one light, decaying over the fallout clock with a slow
-     * breathing wobble. Fallout grains lit from below are the whole back
-     * half of this spell, and this is the light that does it.
-     */
-    _ember() {
-        const t = this.t;
-        if (t < 1.40) return;
-        const k = 1 - smooth01((t - 1.40) / (LIFE + FALLOUT - 1.40));
-        if (k <= 0.01) return;
-        const breathe = 0.82 + 0.18 * Math.sin(t * 2.3);
-        this.ctx.lights.add(
-            this.x, this.y + 0.30, this.z,
-            9.5, 1.0, 0.40, 0.09, 13.0 * k * breathe
+            7.5, 0.55, 0.82, 1.0, 9.0 * env
         );
     }
 
@@ -233,9 +199,9 @@ export class Bloom {
             this.x, this.z,
             1.15,
             0.52,   // depression
-            0.40,   // rim, the mass has to go somewhere and this is where
-            0.72,   // packed hard by the blast
-            0.30,   // and stained with spice crust
+            0.40,   // rim — the mass has to go somewhere and this is where
+            0.72,   // packed by the blast
+            0.30,   // and partly glazed
             Math.random() * Math.PI,
             1.15,   // very slightly oval, so it is not a stamped circle
             1.0
@@ -256,7 +222,7 @@ export class Bloom {
         ctx.rig.addTrauma(0.28);
     }
 
-    /** The instant of the burst: a hard ring of thrown sand and spice. */
+    /** The instant of the burst: a hard ring of thrown snow and water. */
     _throw() {
         const ctx = this.ctx;
         const sp = ctx.spray;
@@ -285,27 +251,6 @@ export class Bloom {
                 clod ? 0.65 : 1.1 + Math.random() * 0.8
             );
         }
-
-        // Spice embers: a sparse second population, small glinting grains on
-        // high drag so they hang over the crater and drift down through the
-        // ember light. The thrown ring reads as sand. These read as spice.
-        const m = (120 * ctx.sprayScale) | 0;
-        for (let k = 0; k < m; k++) {
-            const a = Math.random() * Math.PI * 2;
-            const r = Math.sqrt(Math.random()) * 1.1;
-            sp.emit(
-                this.x + Math.cos(a) * r,
-                this.y + 0.4 + Math.random() * 1.6,
-                this.z + Math.sin(a) * r,
-                Math.cos(a) * (0.5 + Math.random() * 1.8),
-                3.2 + Math.random() * 4.5,
-                Math.sin(a) * (0.5 + Math.random() * 1.8),
-                0.016 + Math.random() * 0.030,
-                2.2 + Math.random() * 1.8,
-                1,
-                2.8
-            );
-        }
     }
 
     /**
@@ -314,7 +259,7 @@ export class Bloom {
      * Fine, slow, high drag, and *emitted above the player's eye line* over a
      * wide disc, so it drifts down through the frame rather than sitting in a
      * cone over the crater. This is the part of the spell that lasts, and it is
-     * also where the spice glinting has the best chance of being seen, since every
+     * also where the glinting has the best chance of being seen, since every
      * grain of it is lit by the crater light from below.
      */
     _curtain(dt) {
@@ -346,9 +291,7 @@ export class Bloom {
                 (Math.random() - 0.5) * 0.9,
                 0.028 + Math.random() * 0.055,
                 1.6 + Math.random() * 1.9,
-                // One grain in five is a glinting spice crystal among the
-                // dust, so the curtain sparkles as it settles.
-                Math.random() < 0.2 ? 1 : 0,
+                0,
                 // High drag: this is meant to hang and settle, not to fly.
                 4.6
             );

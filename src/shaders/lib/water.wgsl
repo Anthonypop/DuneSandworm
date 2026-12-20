@@ -1,24 +1,21 @@
 // -----------------------------------------------------------------------------
-// snowWater: the shape of a bent sand and spice stream.
+// snowWater — the shape of a bent water body.
 //
-// Function names keep the original water spelling so every shader that
-// includes this file stays untouched. The bodies they shape are sand and
-// spice streams now, coloured in water.fragment.wgsl.
-//
-// Every spell that moves a coherent mass of sand is one or more *strands*:
-// a swept surface along a spine, the same construction the trench wake
-// uses, for the same reason. Nothing is generated at runtime. The mesh is a
-// static lattice of (column, ring, strand) and the vertex shader places
-// every vertex from a small data texture. A ribbon nine metres long and a
-// ribbon two metres long cost the same buffer and the same upload.
+// Every spell that moves a coherent mass of water is one or more *strands*: a
+// swept surface along a spine, exactly the construction the snow-surf wake uses,
+// for exactly the same reason. Nothing is generated at runtime; the mesh is a
+// static lattice of (column, ring, strand) and the vertex shader places every
+// vertex from a small data texture. A ribbon nine metres long and a ribbon two
+// metres long cost the same buffer and the same upload.
 //
 // Two properties this construction exists to produce:
 //
-//   * an unbroken arc with mass. A bent stream is a body, with a leading
-//     edge, a trailing edge and a thickness you can see through.
-//   * momentum. It lags the hand that threw it and keeps going after the
-//     hand stops, which falls out of the spine being a *record of where the
-//     head has been*.
+//   * an unbroken arc with mass. Bent water is never a sheet of particles — it
+//     is a body, with a leading edge, a trailing edge and a thickness you can
+//     see through.
+//   * momentum. It lags the hand that threw it and keeps going after the hand
+//     stops, which falls out of the spine being a *record of where the head has
+//     been* rather than a shape recomputed each frame.
 //
 // Data texture, three rows per strand (strand s occupies rows 3s..3s+2):
 //
@@ -26,20 +23,19 @@
 //   row 1   (rightX, rightY, rightZ, twist)  reference frame, parallel-transported
 //   row 2   (distance along m, age 0..1, foam 0..1, flatten)
 //
-// Row 2 foam reads as spice froth. `flatten` squashes the section
-// vertically, which lets one strand be a round airborne tube at its head
-// and a wide shallow sheet where it lies over the sand, with no second
-// code path.
+// `flatten` squashes the section vertically, which is what lets one strand be a
+// round airborne tube at its head and a wide shallow sheet where it lies over the
+// snow, with no second code path.
 //
-// Per-strand constants arrive as a uniform, since they do not vary along
-// the spine:
+// Per-strand constants arrive as a uniform rather than in the texture, since
+// they do not vary along the spine:
 //
 //   strandParams[s] = (profile, milkiness, alpha, column count)
 //
-// Milkiness reads as sand load. Profile 0 is a closed tube. Profile 1 is an
-// open breaking sheet borrowed from the wake section integral: a crescent
-// wave of airborne sand and a carve wall of sand are the same object at
-// different scales.
+// profile 0 is a closed tube, profile 1 is an open breaking sheet borrowed whole
+// from the wake's own section integral — a crescent wave of slush and a carve's
+// wall of snow are the same object at different scales, and there is no reason
+// for two descriptions of it.
 // -----------------------------------------------------------------------------
 
 /// Fetch one texel of the strand table.
@@ -52,7 +48,7 @@ fn waterTexel(tex: texture_2d<f32>, row: i32, col: i32) -> vec4f {
 /// Not linear, and not smoothstep either. Smoothstep is C1, which is why the
 /// wake uses it, but its derivative is *zero at every knot*. Difference a normal
 /// out of a surface whose radius is interpolated that way and the shading picks
-/// up a ripple at exactly the sample pitch, one horizontal ring per spine
+/// up a ripple at exactly the sample pitch — one horizontal ring per spine
 /// sample, so a column reads as a stack of discs.
 ///
 /// Catmull-Rom is C1 as well and has no such flat spot: the tangent at a knot is
@@ -108,11 +104,11 @@ fn waterSpine(tex: texture_2d<f32>, base: i32, count: f32, u: f32) -> vec3f {
     );
 }
 
-/// Analytic tangent of the spine, the exact derivative of `waterSpine`.
+/// Analytic tangent of the spine — the exact derivative of `waterSpine`.
 ///
 /// Not a finite difference. Sampling the spline a fraction of a *knot spacing*
 /// away gives a chord rather than a tangent, and the error in a chord depends on
-/// where inside the knot span it starts, so the frame wobbles with a period of
+/// where inside the knot span it starts — so the frame wobbles with a period of
 /// exactly one spine sample, and sweeping that frame along a tube scallops it at
 /// every knot.
 ///
@@ -136,14 +132,14 @@ fn waterSpineTangent(tex: texture_2d<f32>, base: i32, count: f32, u: f32) -> vec
         + 3.0 * (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * fr * fr
     );
     let l = length(d);
-    // Degenerate only where the spine has collapsed: the tail of a strand that
+    // Degenerate only where the spine has collapsed — the tail of a strand that
     // is being retired, and the frames right after a spell ends.
     return select(vec3f(0.0, 1.0, 0.0), d / l, l > 1e-7);
 }
 
-/// Surface relief on the body of the stream.
+/// Surface relief on the body of the water.
 ///
-/// Sand under this much acceleration is not smooth, and a perfectly smooth tube
+/// Water under this much acceleration is not smooth, and a perfectly smooth tube
 /// is the single thing that gives a swept mesh away.
 ///
 /// **The frequencies are in cycles per strand, not per metre.** The lattice
@@ -151,7 +147,7 @@ fn waterSpineTangent(tex: texture_2d<f32>, base: i32, count: f32, u: f32) -> vec
 /// whatever the strand is doing, so what a displacement field is allowed to
 /// contain is fixed in *parameter* space too. Keying it to world distance means
 /// the frequency in samples depends on how long the strand happens to be, and a
-/// six metre column at 13 cells per metre lands at half a sample per cell, far
+/// six metre column at 13 cells per metre lands at half a sample per cell — far
 /// past Nyquist, where the field does not produce fine detail, it produces a
 /// beat. Same rule the terrain's `deformHeight` filter enforces against the
 /// clipmap lattice, for the same reason.
@@ -162,7 +158,7 @@ fn waterSpineTangent(tex: texture_2d<f32>, base: i32, count: f32, u: f32) -> vec
 ///
 /// The balance between the two axes is not free either. Gradient noise sampled
 /// with a fast first coordinate and a slow second one is *nearly one-dimensional
-/// in the first*, so relief that varies quickly along the spine and slowly
+/// in the first* — so relief that varies quickly along the spine and slowly
 /// around the section produces a ring bulge at every cell, and a tube covered in
 /// ring bulges is a string of beads. Water varies far more across a stream than
 /// along one, so the section frequencies here are higher than the spine ones.
@@ -170,14 +166,14 @@ fn waterSpineTangent(tex: texture_2d<f32>, base: i32, count: f32, u: f32) -> vec
 /// **Sampled around a circle, not along `theta`.** A tube is closed: the first
 /// and last rings are the same point at theta and theta + 2*PI, and plain 2D
 /// noise is not periodic, so feeding the angle in directly gives two different
-/// answers there, a hairline crease running the whole length of every tube.
+/// answers there — a hairline crease running the whole length of every tube.
 /// Walking a circle through the noise field instead makes the function periodic
 /// by construction, the same trick the deformation brush uses for its rim
 /// wobble.
 ///
 /// The circle radii set how many features fit around the section: a radius-r
 /// circle has a circumference of 2*PI*r noise cells, so 0.85 gives about five
-/// and 1.5 about nine, four and a half vertices per feature at the coarse
+/// and 1.5 about nine — four and a half vertices per feature at the coarse
 /// scale, two and a half at the fine. The `u` offset slides the circle through
 /// the field, which is what makes the pattern travel along the strand.
 fn waterRelief(u: f32, theta: f32, t: f32) -> f32 {
@@ -196,8 +192,8 @@ fn waterReliefOpen(u: f32, v: f32, t: f32) -> f32 {
 /// A point on the strand surface.
 ///
 /// `u` runs 0 (head) to 1 (tail), `q` runs around the section (tube) or up the
-/// face (sheet). Called from the vertex shader four times per vertex, once for
-/// the position and three more for the differenced normal, which is still
+/// face (sheet). Called from the vertex shader four times per vertex — once for
+/// the position and three more for the differenced normal — which is still
 /// cheaper than the spine fetch it shares.
 fn waterPoint(
     tex: texture_2d<f32>,
@@ -217,7 +213,7 @@ fn waterPoint(
     let dist = r2.x;
     let flatten = max(r2.w, 0.02);
 
-    // Exact spline tangent. See the note on `waterSpineTangent`. A finite
+    // Exact spline tangent — see the note on `waterSpineTangent`. A finite
     // difference here is what scalloped every tube at its sample pitch.
     let tangent = waterSpineTangent(tex, base, count, u);
 
@@ -240,13 +236,7 @@ fn waterPoint(
         // Relief scaled by the radius, so a thin trailing wisp is not covered in
         // the same centimetre-scale lumps as a metre-wide column.
         let rel = waterRelief(clamp(u, 0.0, 1.0), theta, t);
-        // Thin tubes breathe. A travelling bulge runs tailward, gated by
-        // radius so the Spice Ribbon pulses like a living stream while fat
-        // columns keep their shape. Amplitude stays small; the fragment
-        // emissive pulse carries the visible rhythm.
-        let thin = 1.0 - smoothstep(0.16, 0.45, radius);
-        let beat = sin(u * 30.0 - t * 9.0) * 0.045 * thin;
-        let rr = radius * (1.0 + rel * 0.22 + beat);
+        let rr = radius * (1.0 + rel * 0.22);
         return pos + rgt * (cos(theta) * rr) + up * (sin(theta) * rr * flatten);
     }
 
@@ -256,11 +246,7 @@ fn waterPoint(
     // its own face. `right` is the outward radial and the section stands in the
     // vertical plane containing it.
     let sec = wakeSection(q, r1.w);
-    var rel = waterReliefOpen(clamp(u, 0.0, 1.0), q * 3.0, t) * 0.13 * smoothstep(0.1, 0.7, q);
-    // Crest scallops on the sheet. Grain clumps spill over the lip in a
-    // travelling ripple along the crescent, strongest right at the crest.
-    // Frequency stays inside the lattice Nyquist along the spine.
-    rel += sin(u * 38.0 - t * 6.0) * 0.022 * smoothstep(0.65, 1.0, q);
+    let rel = waterReliefOpen(clamp(u, 0.0, 1.0), q * 3.0, t) * 0.13 * smoothstep(0.1, 0.7, q);
     return pos
         + rgt * ((sec.x + rel) * radius)
         + vec3f(0.0, (sec.y + rel * 0.5) * radius * flatten, 0.0);

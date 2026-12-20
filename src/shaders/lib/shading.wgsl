@@ -1,18 +1,20 @@
 // -----------------------------------------------------------------------------
-// snowShading: the BRDF, the warm sand bounce term, the grain glints and the
-// shadow filter. The include name and every function name stay as they were,
-// so all callers keep working. Only the colour behaviour changed.
+// snowShading — the BRDF, the subsurface term, the glints and the shadow filter.
 //
-// Dry desert sand is a warm, rough scatterer:
+// Snow is not a dielectric with a white albedo. It is a densely packed scatterer
+// with a mean free path of a few millimetres, which means:
 //
-//   * light wraps a little past the terminator, so dune shadow edges stay soft;
-//   * thin crest edges glow gold from behind, fed by bounce between grains;
-//   * shadowed sand keeps a warm amber cast from ground bounce;
-//   * individual quartz grains catch the sun as discrete sparkles, strongest
-//     at grazing angles and still present under a high sun.
+//   * light wraps well past the terminator, so shadow edges are soft in a way
+//     no amount of shadow-map filtering reproduces;
+//   * thin drift edges glow from behind;
+//   * shadowed snow is lit almost entirely by the sky, so it goes *blue*, never
+//     grey and never black;
+//   * individual surface crystals catch the sun as discrete sparkles at grazing
+//     angles, and only at grazing angles.
 //
-// The bounce term below carries most of the desert read. Disable it and the
-// dunes go flat and grey in shadow.
+// The subsurface term below is doing most of the work of making this read as
+// snow at all. If you disable exactly one thing in this file to see what it was
+// worth, disable that.
 // -----------------------------------------------------------------------------
 
 // ---------------------------------------------------------------- microfacet
@@ -33,89 +35,42 @@ fn visSmithGGXCorrelated(NdotV: f32, NdotL: f32, roughness: f32) -> f32 {
 }
 
 fn fresnelSchlick(u: f32, f0: vec3f) -> vec3f {
-    // Clamped inside so a caller passing an unclamped dot cannot push the
-    // fifth power negative. Multiplies beat pow() here, same curve.
-    let x = clamp(1.0 - u, 0.0, 1.0);
-    let x2 = x * x;
-    let f = x2 * x2 * x;
+    let f = pow(1.0 - u, 5.0);
     return f0 + (vec3f(1.0) - f0) * f;
 }
 
 fn fresnelSchlickRough(u: f32, f0: vec3f, roughness: f32) -> vec3f {
-    let x = clamp(1.0 - u, 0.0, 1.0);
-    let x2 = x * x;
-    let f = x2 * x2 * x;
+    let f = pow(1.0 - u, 5.0);
     return f0 + (max(vec3f(1.0 - roughness), f0) - f0) * f;
-}
-
-/// Fresnel sand rim, tinted. Returns a colour factor to multiply by light
-/// colour and strength. Two gates shape it:
-///
-///   * grazing view, cubed, so the rim hugs silhouette edges: dune crests,
-///     berm lips, trench walls seen edge on;
-///   * backlit sun, so the rim fires looking toward the light through a thin
-///     crest and stays quiet with the sun behind the camera, where a plain
-///     fresnel rim would paint a pale halo on every dune.
-///
-/// Thin sand rims brightest. Deep sand keeps a faint rim so distant crest
-/// lines still separate from the sky haze. Cheap: two dots, no pow.
-fn sandFresnelRim(N: vec3f, V: vec3f, L: vec3f, thickness: f32) -> vec3f {
-    let graze = clamp(1.0 - dot(N, V), 0.0, 1.0);
-    let rim = graze * graze * graze;
-    // dot(V, -L) is 1 looking straight into the sun, -1 with sun behind.
-    let backlit = clamp(dot(V, -L) * 0.5 + 0.5, 0.0, 1.0);
-    let gate = backlit * backlit;
-    let thin = mix(1.0, 0.35, clamp(thickness, 0.0, 1.0));
-    return vec3f(1.0, 0.62, 0.30) * rim * gate * thin;
 }
 
 // ---------------------------------------------------------------- subsurface
 
-/// Wrapped diffuse. `w` = 0 is Lambert; sand wants 0.15-0.35, which softens
-/// the terminator around a dune crest while keeping the slip face shaded.
-///
-/// Round 2 tuning adds a faint wide tail past the terminator. Grain bounce
-/// carries a little light well into the shaded side, so the slip face falls
-/// off in two stages: the main wrap, then a dim tail reaching to about
-/// NdotL = -0.65. The tail is gated to the shaded side, so the lit face
-/// keeps its exact round 1 brightness and no caller needs rebalancing.
-/// The tail keys off a capped wrap, so wide-wrap callers (cloth at 0.65,
-/// spell lights at 0.8) gain the same gentle tail as sand instead of a
-/// flood. At w = 0 the tail vanishes and the result stays plain Lambert.
+/// Wrapped diffuse. `w` = 0 is Lambert; snow wants 0.5-0.7, which pushes the
+/// terminator most of the way around the back of a drift.
 fn wrapDiffuse(NdotL: f32, w: f32) -> f32 {
     let denom = (1.0 + w) * (1.0 + w);
-    let mainTerm = max(0.0, (NdotL + w) / denom);
-    let tailT = clamp((NdotL + 0.65) / 1.65, 0.0, 1.0);
-    // Gate closes by NdotL = 0.15, so the lit face keeps round 1 values.
-    let shaded = clamp((0.15 - NdotL) / 0.5, 0.0, 1.0);
-    let tail = 2.0 * min(w, 0.45) * tailT * tailT * shaded;
-    return mainTerm + tail;
+    return max(0.0, (NdotL + w) / denom);
 }
 
-/// Back-scatter transmission: light that entered the surface, scattered, and
+/// Back-scatter transmission — light that entered the surface, scattered, and
 /// left toward the eye. Peaks looking into the light through a thin edge, which
 /// is what lights up drift lips and the far walls of footprints.
 ///
 /// `L` points from the surface *toward* the sun, which fixes the sign of the
 /// transmission vector: it is `L + N*distortion`, and the lobe is measured
-/// against its negation, the direction the scattered light continues in after
+/// against its negation — the direction the scattered light continues in after
 /// passing through. Building it from `-L` instead inverts the whole term, so it
 /// peaks with the sun behind the camera and switches off looking into it, which
-/// is the exact opposite of what translucency does. That reads as sand going
+/// is the exact opposite of what translucency does. That reads as snow going
 /// flat and dead in the one direction where it should be at its most alive.
 fn backScatter(N: vec3f, L: vec3f, V: vec3f, distortion: f32, power: f32, thickness: f32) -> f32 {
     let H = normalize(L + N * distortion);
-    let c = clamp(dot(V, -H), 0.0, 1.0);
-    // Two lobes: the tight through-scatter core plus a wide faint halo at a
-    // third of the power. The halo is the glow that spreads along a crest
-    // line either side of the exact sun-through point, so a whole dune edge
-    // lights up while riding toward the sun. One extra pow, still cheap.
-    let core = pow(c, power);
-    let halo = pow(c, power * 0.35) * 0.16;
-    return (core + halo) * thickness;
+    let vh = pow(clamp(dot(V, -H), 0.0, 1.0), power);
+    return vh * thickness;
 }
 
-/// Combined warm sand bounce response for one light. Name kept for callers.
+/// Combined snow subsurface response for one light.
 /// Returns the RGB radiance contribution to add to the diffuse lobe.
 fn snowSubsurface(
     N: vec3f,
@@ -126,53 +81,33 @@ fn snowSubsurface(
     strength: f32,
     radius: f32
 ) -> vec3f {
-    let thick = clamp(thickness, 0.0, 1.0);
-
-    // Longer paths through sand filter out the short wavelengths first, so
-    // deep bounce comes back amber and spice orange. This warm cast is what
-    // keeps dune shadows golden.
-    let shallowTint = vec3f(1.0, 0.78, 0.50);
-    let deepTint = vec3f(0.92, 0.42, 0.14);
-    let tint = mix(shallowTint, deepTint, clamp(thick * radius, 0.0, 1.0));
+    // Deeper snow scatters longer and comes back bluer, because red is absorbed
+    // first over any appreciable path length. This is the entire reason snow
+    // shadows are blue rather than merely dark.
+    let shallowTint = vec3f(0.94, 0.965, 1.0);
+    let deepTint = vec3f(0.55, 0.72, 1.0);
+    let tint = mix(shallowTint, deepTint, clamp(thickness * radius, 0.0, 1.0));
 
     // Lobe width and amplitude both key off thickness, and both run the
-    // opposite way to how they read at first glance: a *thin* edge, a dune
-    // crest, a berm lip, the far wall of the worm trench, transmits brightly
-    // and over a wide range of angles, because the path through it is short
-    // from almost anywhere. Deep sand transmits little, and only close to
+    // opposite way to how they read at first glance: a *thin* edge — a drift
+    // lip, a berm crest, the far wall of a footprint — transmits brightly and
+    // over a wide range of angles, because the path through it is short from
+    // almost anywhere. Deep snow transmits little, and only close to
     // straight-through, because anything else is a longer path than the light
-    // survives. Having deep sand carry the broader lobe lights the whole open
+    // survives. Having deep snow carry the broader lobe lights the whole open
     // field evenly and reads as haze rather than as translucency.
-    // Radius enters through sqrt, so the settings slider (0.1 to 3) widens
-    // the lobe gently at the top end instead of bending the transmission
-    // vector hard enough to smear the glow off the crest. Radius 1, the
-    // shipped default, gives the exact round 1 distortion.
     let back = backScatter(
-        N, L, V, 0.28 * sqrt(max(radius, 0.01)),
-        mix(3.0, 9.0, thick),
-        mix(1.0, 0.30, thick)
+        N, L, V, 0.28 * radius,
+        mix(3.0, 9.0, thickness),
+        mix(1.0, 0.30, thickness)
     );
 
-    // Warm terminator band. Where the sun grazes the surface, light travels
-    // the longest path through the grain layer and comes back amber, so the
-    // band just past the terminator glows even with the sun off to the side.
-    // A cheap tent around NdotL = -0.05 stands in for the gaussian.
-    let NdotL = dot(N, L);
-    let bandT = clamp(1.0 - abs(NdotL + 0.05) / 0.45, 0.0, 1.0);
-    let band = bandT * bandT * mix(0.16, 0.05, thick);
-
-    // Fresnel rim on backlit crests, folded in here so every existing caller
-    // (terrain, wake, sky sand, spell lights) gains it with zero edits.
-    let rim = sandFresnelRim(N, V, L, thick) * 0.30;
-
-    // Sand bounce runs weaker than the old snow scatter, hence the 0.7 on
-    // the back-scatter core. Band and rim carry their own small weights.
-    return lightColor * (tint * (back * 0.7 + band) + rim) * strength;
+    return lightColor * tint * back * strength;
 }
 
 // -------------------------------------------------------------------- glints
 
-/// One octave of discrete sand grain sparkle.
+/// One octave of discrete surface sparkle.
 ///
 /// Each cell owns a single jittered facet. The disc falloff makes the glint
 /// round instead of square, and because both the position and the orientation
@@ -191,9 +126,8 @@ fn glintOctave(
     let r = hash22(id);
     let r2 = hash22(id + vec2f(19.73, 7.31));
 
-    // Only a fraction of cells hold a grain facet oriented to catch anything.
-    // Sand packs far more candidate grains per cell than snow crystals did.
-    if (r2.x > 0.45) { return 0.0; }
+    // Only a fraction of cells hold a crystal facet oriented to catch anything.
+    if (r2.x > 0.62) { return 0.0; }
 
     let centre = (id + 0.5 + (r - 0.5) * 0.72) * cell;
     let d = length(p - centre) / (cell * 0.17);
@@ -201,10 +135,9 @@ fn glintOctave(
     if (disc <= 0.0) { return 0.0; }
 
     // Tilt the facet off the surface normal by a random amount in the tangent
-    // plane. Grains sit at wider random angles than snow crystals, so the tilt
-    // range opens up and sparkle survives a higher sun.
+    // plane. Small tilts, or every facet fires at once and it reads as glitter.
     let ang = r.y * 6.28318530718;
-    let tilt = 0.14 + r2.y * 0.38;
+    let tilt = 0.10 + r2.y * 0.26;
     let facet = normalize(N + (T * cos(ang) + B * sin(ang)) * tilt);
 
     let nh = clamp(dot(facet, H), 0.0, 1.0);
@@ -214,12 +147,12 @@ fn glintOctave(
 /// Full glint response.
 ///
 /// Two world-space octaves, each faded out once its cell drops under a few
-/// pixels. That keeps them from aliasing into a shimmering carpet in the
-/// mid-distance while never resizing a cell, which would make them crawl.
+/// pixels — that keeps them from aliasing into a shimmering carpet in the
+/// mid-distance while never resizing a cell (which would make them crawl).
 ///
-/// Gated on grazing view angle: sand sparkles hardest when you look *across*
-/// it into the sun. The gate runs softer than the snow version, so grains
-/// still catch light when the rider looks down at the trench walls.
+/// Gated hard on grazing view angle: snow sparkles when you look *across* it
+/// into the sun, and stays matte when you look down at it. Losing that gate is
+/// what turns this effect into glitter.
 fn snowGlints(
     worldXZ: vec2f,
     N: vec3f,
@@ -233,35 +166,35 @@ fn snowGlints(
 
     let H = normalize(V + L);
 
-    // Any stable tangent frame will do, the facets are random anyway.
+    // Any stable tangent frame will do — the facets are random anyway.
     let up = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(N.y) > 0.95);
     let T = normalize(cross(up, N));
     let B = cross(N, T);
 
     // Grazing gate: 1 looking along the surface, 0 looking straight down.
     let NdotV = clamp(dot(N, V), 0.0, 1.0);
-    let graze = pow(1.0 - NdotV, mix(1.0, 3.5, grazeGate));
+    let graze = pow(1.0 - NdotV, mix(1.5, 5.0, grazeGate));
 
-    // Sun height gate, kept gentle: desert noon still sparkles, so the
-    // high-sun rolloff only trims a third of the response.
+    // Sun must be low relative to the surface too, or a facet has nothing to
+    // bounce toward the eye.
     let NdotL = clamp(dot(N, L), 0.0, 1.0);
-    let lightGate = smoothstep(0.02, 0.35, NdotL) * (1.0 - smoothstep(0.7, 1.0, NdotL) * 0.35);
+    let lightGate = smoothstep(0.02, 0.35, NdotL) * (1.0 - smoothstep(0.55, 0.95, NdotL) * 0.55);
 
     let gate = graze * lightGate;
     if (gate <= 0.001) { return 0.0; }
 
     var sum = 0.0;
 
-    let cellA = 0.035;
+    let cellA = 0.052;
     let fadeA = smoothstep(cellA * 0.55, cellA * 2.2, pixelFootprint);
     if (fadeA < 1.0) {
-        sum += glintOctave(worldXZ, cellA, N, H, T, B, 420.0) * (1.0 - fadeA);
+        sum += glintOctave(worldXZ, cellA, N, H, T, B, 780.0) * (1.0 - fadeA);
     }
 
-    let cellB = 0.12;
+    let cellB = 0.185;
     let fadeB = smoothstep(cellB * 0.55, cellB * 2.2, pixelFootprint);
     if (fadeB < 1.0) {
-        sum += glintOctave(worldXZ + vec2f(53.1, 17.9), cellB, N, H, T, B, 800.0) * (1.0 - fadeB) * 1.35;
+        sum += glintOctave(worldXZ + vec2f(53.1, 17.9), cellB, N, H, T, B, 1500.0) * (1.0 - fadeB) * 1.35;
     }
 
     return sum * gate * intensity;
@@ -283,14 +216,14 @@ const POISSON: array<vec2f, 12> = array<vec2f, 12>(
 /// Two stages: search a small neighbourhood for occluders and estimate how far
 /// in front of the receiver they sit, then size the PCF kernel by that distance.
 /// Contact stays crisp, and a dune's shadow softens correctly as it runs out
-/// across the field, which is the behaviour the low raking sun makes obvious.
+/// across the field — which is the behaviour the low raking sun makes obvious.
 /// Percentage-closer soft shadows, worked entirely in *world* units.
 ///
 /// The usual formulation estimates the penumbra as a ratio of raw depth-buffer
 /// values. That silently fails here: the cascades are orthographic over a range
 /// of hundreds of metres, so a two-metre step between blocker and receiver is a
 /// few thousandths in NDC, the estimate rounds to nothing, and the filter
-/// collapses to one texel, pin-sharp shadows regardless of how far the occluder
+/// collapses to one texel — pin-sharp shadows regardless of how far the occluder
 /// actually is. Converting to metres first is what makes the softening real.
 ///
 /// `depthRange` is the cascade's far-minus-near in metres; `orthoWidth` its
@@ -315,10 +248,10 @@ fn pcssShadow(
     // have to decide whether what they found is an occluder. Comparing against
     // the shading point's own depth is only valid if the surface is flat in
     // light space, and under a 13-degree sun it is nothing of the sort: the
-    // light meets level sand at 77 degrees from the normal, so the surface's own
+    // light meets level snow at 77 degrees from the normal, so the surface's own
     // depth falls 1.8 * tan(77) = 7.8 m across the 1.8 m blocker search radius,
     // against a bias measured in centimetres. Every offset sample then reports
-    // the sand as its own occluder and the cascade floods solid black.
+    // the snow as its own occluder and the cascade floods solid black.
     //
     // That flood is also why the artefact looked camera-driven: the search
     // radius is capped in metres, so it only exceeds the bias in the coarser
@@ -329,10 +262,10 @@ fn pcssShadow(
     // So the comparison depth is extrapolated along the receiver's own plane to
     // wherever the sample was taken. `planeNdcPerUV` is that plane's gradient,
     // built from the surface normal in the light's basis, so it is exact for a
-    // locally planar receiver, which at texel scale a heightfield is.
+    // locally planar receiver — which at texel scale a heightfield is.
     let planeAt = planeNdcPerUV;
 
-    // Widest penumbra we will ever produce, in UV, also the search radius,
+    // Widest penumbra we will ever produce, in UV — also the search radius,
     // since an occluder further away than this cannot soften anything more.
     let maxPenumbraUV = min(24.0 * texelSize, 1.8 / orthoWidth);
 
@@ -363,8 +296,8 @@ fn pcssShadow(
     // ---- penumbra estimate ------------------------------------------------
     // Similar triangles, in metres. The sun subtends about half a degree, so a
     // blocker d metres in front of the receiver casts a penumbra of roughly
-    // 0.0093*d, `softness` opens that up, because pure geometric penumbra is
-    // tighter than sand actually looks once sky light fills the shadow.
+    // 0.0093*d — `softness` opens that up, because pure geometric penumbra is
+    // tighter than snow actually looks once sky light fills the shadow.
     let blockerDist = (blockerDepthSum / blockerCount) * depthRange;
     let penumbraWorld = blockerDist * 0.0093 * softness;
     let filterR = clamp(penumbraWorld / orthoWidth, texelSize, maxPenumbraUV);
@@ -408,7 +341,7 @@ fn shIrradiance(n: vec3f, sh: array<vec4f, 9>) -> vec3f {
 
 // ------------------------------------------------------------------- helpers
 
-/// Reoriented normal mapping: blends a detail normal onto a base normal
+/// Reoriented normal mapping — blends a detail normal onto a base normal
 /// without the base's tilt being lost, unlike a naive add-and-normalise.
 fn blendNormalRNM(base: vec3f, detail: vec3f) -> vec3f {
     let t = base + vec3f(0.0, 0.0, 1.0);

@@ -1,7 +1,5 @@
 // -----------------------------------------------------------------------------
-// snowRidge: the far desert horizon. Broad dune seas and flat top mesa
-// ranges, low and wide, so the play field reads as one erg inside a much
-// larger desert.
+// snowRidge — the far-field mountains.
 //
 // The constraint is that the range must never read as flat, and that is what
 // rules out the two cheap answers. A silhouette cut out of the sky reads as a
@@ -32,13 +30,10 @@
 // 870 m clipmap, so nothing here can ever intersect the terrain.
 // -----------------------------------------------------------------------------
 
-/// Tallest a peak can be, metres. The march early-out depends on this being a
-/// true bound. The shaped field tops out near 0.51 of amp: raw peaks stay
-/// under 0.93, the broad shaping and terracing keep that under 0.92, and the
-/// desert height scale of 0.55 brings the ceiling to about 0.51. The 0.56
-/// factor holds a safety margin over that bound.
+/// Tallest a peak can be, metres. The march's early-out depends on this being a
+/// true bound, so it is derived from the amplitude rather than guessed.
 fn ridgeCeiling(amp: f32) -> f32 {
-    return amp * 0.56;
+    return amp * 1.05;
 }
 
 /// Height of the range at a world XZ, in metres, with its analytic gradient.
@@ -55,12 +50,12 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
 
     // ---- the bowl ----------------------------------------------------------
     // The range is excluded from a seven-kilometre disc centred on the world
-    // origin, and the player is confined to a 620 m play radius inside it, so
+    // origin, and the player is confined to a 620 m play radius inside it — so
     // the field is guaranteed to be empty everywhere the march begins.
     //
     // This is not decoration, it is what makes the march correct. Without it a
     // massif can start closer than the near plane, the ray begins *inside* the
-    // rock, and every such ray gets clamped to the same distance, which draws
+    // rock, and every such ray gets clamped to the same distance — which draws
     // the near faces of those massifs as flat-topped vertical slabs at exactly
     // the near plane. They looked like buildings on the horizon.
     let rad = length(p);
@@ -76,14 +71,12 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     // ---- where there is a range at all ------------------------------------
     let massif = fbmd(q * 0.10 + vec2f(11.3, 4.7), 2, 2.13, 0.52);
     let mk = 0.10 * kq;
-    // Wider gaps than a mountain range gets. Desert horizons open up: long
-    // flat corridors between dune seas and mesa groups.
-    let t = clamp((massif.x + 0.22) / 0.75, 0.0, 1.0);
+    let t = clamp((massif.x + 0.34) / 0.70, 0.0, 1.0);
     let env = t * t * (3.0 - 2.0 * t);
-    // d(smoothstep)/dx = 6t(1-t)/width, chained through the massif slope.
+    // d(smoothstep)/dx = 6t(1-t)/width, chained through the massif's own slope.
     let denv = select(
         vec2f(0.0),
-        massif.yz * mk * (6.0 * t * (1.0 - t) / 0.75),
+        massif.yz * mk * (6.0 * t * (1.0 - t) / 0.62),
         t > 0.0 && t < 1.0
     );
 
@@ -91,7 +84,7 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     // The single largest difference between "ridged noise" and "mountains".
     //
     // An unwarped ridged field runs its crests in straight, roughly parallel
-    // lines, because the lattice underneath it does, and the eye reads that as
+    // lines, because the lattice underneath it does — and the eye reads that as
     // procedural immediately, however many octaves are stacked on top. Displacing
     // the lookup by a slower noise makes every ridgeline curve, fork and run out
     // into a spur, which is what real ranges do.
@@ -105,49 +98,24 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     let qw = q + vec2f(w1.x, w2.x) * 1.35;
 
     // ---- the peaks ---------------------------------------------------------
-    // Broad wavelengths, close to double the old mountain scale. Far dune
-    // seas and mesa groups spread wide and low. Four octaves keep a crest
-    // line on every form, and a crest line is what gives the horizon scale.
-    let r = ridgedd(qw * 0.16, 4, 2.09, 0.50);
-    let rk = 0.16 * kq;
+    // Four octaves, not three. At three the lowest octave dominates and the
+    // range reads as smooth meringue mounds: no crest line anywhere, and a
+    // mountain without a crest line has no scale.
+    let r = ridgedd(qw * 0.30, 4, 2.09, 0.50);
+    let rk = 0.30 * kq;
     // A second, finer set at a different phase. One ridged stack alone gives
-    // every peak the same profile. Two at incommensurate scales vary it.
-    let s = ridgedd(qw * 0.52 + vec2f(31.0, 17.0), 3, 2.11, 0.50);
-    let sk = 0.52 * kq;
+    // every peak the same profile; two at incommensurate scales does not.
+    let s = ridgedd(qw * 1.05 + vec2f(31.0, 17.0), 3, 2.11, 0.50);
+    let sk = 1.05 * kq;
 
     let raw = r.x * 0.78 + s.x * 0.22;
     let draw = r.yz * (0.78 * rk) + s.yz * (0.22 * sk);
 
-    // Broad shaping. Sand crests and mesa tops carry wide shoulders, so the
-    // curve stays close to linear with a lift near the top that steepens
-    // the last stretch into the crest line. Two terrace blends then flatten
-    // height bands, six coarse benches with eighteen fine strata over them,
-    // which reads as mesa layering at this distance.
-    //
-    // The gradient carries each terrace derivative as a scale factor. A
-    // bench flattens its normal toward the sky and a riser steepens away
-    // from it, so the bands shade as alternating light and dark strata.
-    // Silhouette terracing with a smooth gradient leaves the bands
-    // invisible on the face itself. The factors stay bounded: coarse
-    // benches scale slope by 0.62 to 2.04, fine strata by 0.86 to 1.27,
-    // so normals gain banding and keep their large scale direction.
-    let shaped = raw * (0.55 + 0.45 * raw);
-    let dshaped = 0.55 + 0.90 * raw;
-
-    let band = shaped * 6.0;
-    let bandT = clamp((fract(band) - 0.30) / 0.40, 0.0, 1.0);
-    let terraced = (floor(band) + smoothstep(0.30, 0.70, fract(band))) / 6.0;
-    let coarse = mix(shaped, terraced, 0.38);
-    let coarseSlope = mix(1.0, 6.0 * bandT * (1.0 - bandT) / 0.40, 0.38);
-
-    let fineBand = coarse * 18.0;
-    let fineT = clamp((fract(fineBand) - 0.35) / 0.30, 0.0, 1.0);
-    let fineTerraced = (floor(fineBand)
-        + smoothstep(0.35, 0.65, fract(fineBand))) / 18.0;
-    let peaks = mix(coarse, fineTerraced, 0.14);
-    let fineSlope = mix(1.0, 6.0 * fineT * (1.0 - fineT) / 0.30, 0.14);
-
-    let dpeaks = draw * (dshaped * coarseSlope * fineSlope);
+    // Sharpen the crests and widen the valleys. Ridged noise squares its ridge
+    // term, which rounds the top and is right for sastrugi; a mountain wants the
+    // opposite bias. Chain-ruled so the normals follow.
+    let peaks = raw * raw * raw * 0.55 + raw * 0.45;
+    let dpeaks = draw * (3.0 * raw * raw * 0.55 + 0.45);
 
     // A *small* floor under the envelope: low foothills in the gaps between
     // massifs rather than absolute nothing, which reads as a cut-out.
@@ -157,21 +125,18 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     // horizon meets it immediately, the result was a flat-topped vertical wall
     // wrapped right around the field. The gaps have to genuinely open, or rays
     // can never reach the massifs behind them and the range has no depth at all.
-    // Desert height scale 0.55. With the default amp the tallest far forms
-    // stand near 1 km and typical crests sit far lower, so the horizon stays
-    // a low desert rim around the erg.
-    let e = 0.03 + 0.97 * env;
-    let h = peaks * e * 0.55;
-    let dh = (dpeaks * e + peaks * denv * 0.97) * 0.55;
+    let e = 0.06 + 0.94 * env;
+    let h = peaks * e;
+    let dh = dpeaks * e + peaks * denv * 0.94;
     return vec3f(
         h * bowl * amp,
         (dh * bowl + h * dbowl) * amp
     );
 }
 
-/// Earth curvature drop at a horizontal distance, metres. Small at these
-/// ranges, 50 m at 25 km. It sinks the farthest massifs below the horizon
-/// and lets the near ones stand in front of them.
+/// Earth curvature drop at a horizontal distance, metres. Small at these ranges
+/// — 50 m at 25 km — but it is what sinks the farthest massifs' feet below the
+/// horizon and lets the near ones stand in front of them.
 fn ridgeDrop(d: f32) -> f32 {
     return d * d / 12742000.0;
 }
@@ -205,9 +170,9 @@ fn ridgeMarch(camPos: vec3f, dir: vec3f, amp: f32) -> RidgeHit {
 
     // Where the range starts.
     //
-    // Set by how large a massif should read: the tallest far form stands near
-    // 1 km at the default amp, and at 9 km that subtends about 6 degrees, a
-    // low desert rim across the frame. Closer in, the same form fills the sky.
+    // Set by how large a massif should read, not by taste: a 1.8 km peak at
+    // 9 km subtends 11 degrees, which is about what a real range does across a
+    // frame. At 3.8 km the same peak subtends 26 and fills the sky.
     const D_NEAR: f32 = 5500.0;
     const D_FAR: f32 = 45000.0;
     const STEPS: i32 = 18;
@@ -283,7 +248,7 @@ fn ridgeMarch(camPos: vec3f, dir: vec3f, amp: f32) -> RidgeHit {
 /// sun direction.
 ///
 /// Four steps and a hard result. A soft edge would cost four times the samples to
-/// describe a penumbra that, at twenty kilometres, is a fraction of a pixel, and
+/// describe a penumbra that, at twenty kilometres, is a fraction of a pixel — and
 /// what this term is actually for is the large-scale read of which flank of a
 /// massif is in the shade of the one in front of it.
 fn ridgeShadow(pos: vec2f, height: f32, sunDir: vec3f, amp: f32) -> f32 {
@@ -293,8 +258,7 @@ fn ridgeShadow(pos: vec2f, height: f32, sunDir: vec3f, amp: f32) -> f32 {
     let step = sunDir.xz / hl;
     let slope = sunDir.y / hl;
 
-    // Broader forms cast longer shade, so the first step reaches further.
-    var d = 550.0;
+    var d = 420.0;
     for (var i = 0; i < 4; i++) {
         let h = ridgeField(pos + step * d, amp).x;
         if (h > height + slope * d) { return 0.0; }

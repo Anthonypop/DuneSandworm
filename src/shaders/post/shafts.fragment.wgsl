@@ -46,41 +46,29 @@ const REACH: f32 = 0.82;
 const DECAY: f32 = 0.955;
 
 /// Sky visibility integrated along the ray toward the sun.
-/// Returns vec2f(tight beam, broad dust wash) from the same depth taps:
-/// the tight term decays fast and keeps crest edges readable, the broad
-/// term decays slowly and fills the air between beams with lit dust.
-fn marchShaft(uv: vec2f, pix: vec2f, radial: vec2f) -> vec2f {
+fn marchShaft(uv: vec2f, pix: vec2f, radial: f32) -> f32 {
     let delta = (uniforms.sunUV - uv) * (REACH / f32(STEPS));
 
-    // Dither the start, or twenty-four steps quantise into visible rings
-    // around the sun. The temporal resolve has already run by this point,
-    // so the noise has to be broken up spatially rather than accumulated
-    // away, hence a fixed hash rather than a per-frame one.
+    // Dither the start, or twenty-four steps quantise into visible rings around
+    // the sun. The temporal resolve has already run by this point, so the noise
+    // has to be broken up spatially rather than accumulated away — hence a fixed
+    // hash rather than a per-frame one.
     var p = uv + delta * ignPost(pix);
 
     var illum = 1.0;
-    var illumBroad = 1.0;
     var acc = 0.0;
-    var accBroad = 0.0;
     for (var i = 0; i < STEPS; i++) {
         let z = textureSampleLevel(depthTex, depthTexSampler, p, 0.0).r;
-        let open = select(0.0, 1.0, isBackground(z));
-        acc += open * illum;
-        accBroad += open * illumBroad;
+        acc += select(0.0, illum, isBackground(z));
         illum *= DECAY;
-        illumBroad *= 0.985;
         p += delta;
     }
     acc /= f32(STEPS);
-    accBroad /= f32(STEPS);
 
-    // Squared, so a beam that is half occluded reads as clearly dimmer
-    // than one that is not. Linear accumulation makes every crest emit
-    // the same haze and the shafts lose their shape. The broad wash uses
-    // a gentler power so dust stays present between beams.
-    let tight = acc * acc * radial.x;
-    let broad = pow(accBroad, 1.5) * radial.y * 0.26;
-    return vec2f(tight, broad) * uniforms.strength;
+    // Squared, so a beam that is half occluded reads as clearly dimmer than one
+    // that is not. Linear accumulation makes every crest emit the same haze and
+    // the shafts lose their shape.
+    return acc * acc * radial * uniforms.strength;
 }
 
 @fragment
@@ -91,25 +79,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // corner turns the whole frame into a radial blur, which is the failure mode
     // that makes this effect look cheap.
     let d = (uv - uniforms.sunUV) * vec2f(uniforms.aspect, 1.0);
-    let dist = length(d);
-    // Tight beams stay near the sun. The dust wash reaches further across
-    // the frame at low strength, the way lit air fills the whole view
-    // toward a low sun.
-    let radial = vec2f(
-        1.0 - smoothstep(0.03, 0.68, dist),
-        1.0 - smoothstep(0.05, 0.95, dist)
-    );
+    let radial = 1.0 - smoothstep(0.03, 0.68, length(d));
 
-    var v = vec2f(0.0);
-    if (uniforms.enabled > 0.5 && uniforms.sunOnScreen > 0.5
-        && radial.y > 0.001) {
+    var v = 0.0;
+    if (uniforms.enabled > 0.5 && uniforms.sunOnScreen > 0.5 && radial > 0.001) {
         v = marchShaft(uv, input.position.xy, radial);
     }
 
-    // Colour split by layer: beams carry pale gold, the dust wash sits
-    // deeper amber. Both scale off the sun radiance the post chain passes
-    // in, so shafts track sun elevation with no extra uniforms.
-    let beamCol = uniforms.sunColor * vec3f(1.0, 0.94, 0.86);
-    let dustCol = uniforms.sunColor * vec3f(1.0, 0.72, 0.44);
-    fragmentOutputs.color = vec4f(beamCol * v.x + dustCol * v.y, 1.0);
+    fragmentOutputs.color = vec4f(uniforms.sunColor * v, 1.0);
 }

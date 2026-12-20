@@ -57,10 +57,6 @@ import waterFrag from "./water.fragment.wgsl?raw";
 import crystalVert from "./crystal.vertex.wgsl?raw";
 import crystalFrag from "./crystal.fragment.wgsl?raw";
 import crystalDepthVert from "./crystalDepth.vertex.wgsl?raw";
-import wormVert from "./worm.vertex.wgsl?raw";
-import wormFrag from "./worm.fragment.wgsl?raw";
-import wormDepthVert from "./wormDepth.vertex.wgsl?raw";
-import wormPrepassVert from "./wormPrepass.vertex.wgsl?raw";
 
 import prepassFrag from "./prepass.fragment.wgsl?raw";
 import terrainPrepassVert from "./terrainPrepass.vertex.wgsl?raw";
@@ -123,10 +119,6 @@ const SHADERS = {
     crystalVertexShader: crystalVert,
     crystalPixelShader: crystalFrag,
     crystalDepthVertexShader: crystalDepthVert,
-    wormVertexShader: wormVert,
-    wormPixelShader: wormFrag,
-    wormDepthVertexShader: wormDepthVert,
-    wormPrepassVertexShader: wormPrepassVert,
 
     // The camera-space depth prepass. One fragment stage shared by everything
     // that has nothing to discard; the wake carries its own because it does.

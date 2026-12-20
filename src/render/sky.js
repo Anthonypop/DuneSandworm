@@ -1,15 +1,15 @@
 /**
  * Procedural sky, image-based lighting, and the sun's own colour.
  *
- * No HDRI. The whole look rests on a low desert sun, golden and dust-hazed,
- * and with an analytic model the elevation slider drags the horizon warmth, the zenith gradient and
+ * No HDRI. The whole look rests on a sun 5-15 degrees up, and with an analytic
+ * model the elevation slider drags the horizon warmth, the zenith gradient and
  * the ambient tint along with it, consistently. A captured HDRI would freeze
  * those relationships at whatever elevation it was shot at.
  *
  * The scattering integral is far too heavy for per-pixel work, so it bakes into
  * an equirectangular LUT once, and again only when the sun actually moves.
- * Everything downstream - skybox, ambient SH, specular reflections, aerial
- * inscatter - reads that one texture.
+ * Everything downstream — skybox, ambient SH, specular reflections, aerial
+ * inscatter — reads that one texture.
  */
 
 import { Vector2, Vector3, Color3 } from "@babylonjs/core/Maths/math";
@@ -28,8 +28,8 @@ const SH_H = 32;
 
 /**
  * Converts the `sunIntensity` slider into the shared radiometric scale used by
- * both the sky integral and the direct sun. Its absolute value is arbitrary -
- * exposure handles overall brightness - but it must be *one* number, applied to
+ * both the sky integral and the direct sun. Its absolute value is arbitrary —
+ * exposure handles overall brightness — but it must be *one* number, applied to
  * both, or the sun/sky ratio stops meaning anything.
  */
 const SUN_SCALE_BASE = 5.5;
@@ -49,27 +49,23 @@ export class Sky {
         /** Unit vector pointing *toward* the sun. */
         this.sunDir = new Vector3(0, 0.2, 1);
         /** Normalised hue of direct sunlight, for tinting effects. */
-        this.sunColor = new Color3(1, 0.78, 0.52);
+        this.sunColor = new Color3(1, 0.85, 0.66);
         /**
          * Direct solar irradiance reaching the ground, in the *same units the
          * sky LUT stores radiance in*. Everything downstream reads this rather
          * than an intensity-times-colour pair, because the sun and the sky have
-         * to be on one scale or the balance between them is arbitrary - and
+         * to be on one scale or the balance between them is arbitrary — and
          * that balance is the entire cool-shadow / warm-light look.
          */
         this.sunRadiance = new Color3(1, 1, 1);
         /** Shared radiometric scale for the sun and the baked sky. */
         this.sunScale = 1;
-        /** Radiance leaving the sand field, solved iteratively. */
+        /** Radiance leaving the snow field, solved iteratively. */
         this.groundBounce = new Color3(0, 0, 0);
         /** 36 floats: 9 SH coefficients as vec4, for the shader UBO. */
         this.sh = new Float32Array(36);
 
         this._dirty = true;
-        this._lastSunScale = -1;
-        this._lastSunTempWarm = -1;
-        /** Dust veil strength for the sky material, 1 at default fog. */
-        this.dustAmount = 1;
 
         // ------------------------------------------------------------- LUTs
         this.lut = new ProceduralTexture(
@@ -137,7 +133,6 @@ export class Sky {
                     "fogHeightFalloff",
                     "fogStart",
                     "aerialStrength",
-                    "dustAmount",
                 ],
                 samplers: ["skyLUT"],
                 shaderLanguage: ShaderLanguage.WGSL,
@@ -173,22 +168,6 @@ export class Sky {
 
         this.sunScale = S.sunIntensity * SUN_SCALE_BASE;
 
-        // Intensity and warmth feed the bake, so a slider move there needs
-        // a rebake the same way a sun move does. Small thresholds keep a
-        // drag from rebaking on every pixel of travel.
-        if (
-            Math.abs(this.sunScale - this._lastSunScale) > 0.02 ||
-            Math.abs(S.sunTempWarm - this._lastSunTempWarm) > 0.002
-        ) {
-            this._lastSunScale = this.sunScale;
-            this._lastSunTempWarm = S.sunTempWarm;
-            this._dirty = true;
-        }
-
-        // Veils follow the fog slider: thicker ground haze, thicker sky
-        // dust. Clamped so the extremes stay tasteful.
-        this.dustAmount = clamp(S.fogDensity / 0.0088, 0.25, 1.6);
-
         // Direct sunlight reddens as it grazes: the lower the sun, the longer
         // the path through the atmosphere and the more of the blue end is
         // scattered out of the beam. At 13 degrees the beam has already lost
@@ -196,7 +175,7 @@ export class Sky {
         // split physical rather than an art choice.
         const zenithDeg = (Math.acos(clamp(this.sunDir.y, -1, 1)) * 180) / Math.PI;
 
-        // Kasten-Young air mass - stays finite at the horizon, unlike 1/cos.
+        // Kasten-Young air mass — stays finite at the horizon, unlike 1/cos.
         const denom =
             Math.cos((zenithDeg * Math.PI) / 180) +
             0.50572 * Math.pow(Math.max(1e-3, 96.07995 - zenithDeg), -1.6364);
@@ -205,13 +184,10 @@ export class Sky {
         // Vertical optical depth: scattering coefficient x scale height.
         const warm = S.sunTempWarm;
         const tauR = [0.0464, 0.108, 0.265];
-        // Dust optical depth per channel: BETA_M x H_MIE from atmosphere.wgsl,
-        // kept in step so the beam and the sky agree on how much dust there
-        // is. Warm-tinted, so the beam reddens faster than clean air allows.
-        const tauM = [0.036, 0.032, 0.027];
-        const r = Math.exp(-(tauR[0] * warm + tauM[0]) * airMass);
-        const g = Math.exp(-(tauR[1] * warm + tauM[1]) * airMass);
-        const b = Math.exp(-(tauR[2] * warm + tauM[2]) * airMass);
+        const tauM = 0.0252;
+        const r = Math.exp(-(tauR[0] * warm + tauM) * airMass);
+        const g = Math.exp(-(tauR[1] * warm + tauM) * airMass);
+        const b = Math.exp(-(tauR[2] * warm + tauM) * airMass);
 
         this.sunRadiance.set(r * this.sunScale, g * this.sunScale, b * this.sunScale);
 
@@ -220,7 +196,7 @@ export class Sky {
     }
 
     /**
-     * Rebake the LUTs if the sun moved. Safe to call every frame - it only does
+     * Rebake the LUTs if the sun moved. Safe to call every frame — it only does
      * work when something actually changed, and it silently skips until the
      * bake shader has finished compiling.
      */
@@ -230,19 +206,19 @@ export class Sky {
         if (!this.lut.isReady() || !this.shLut.isReady()) return false;
         this._dirty = false;
         // Live re-solve when the sun slider moves. The SH readback is async, so
-        // this settles over the next few frames rather than instantly - which
+        // this settles over the next few frames rather than instantly — which
         // is invisible while dragging a slider and avoids a stall.
         this.solve();
         return true;
     }
 
     /**
-     * Compile the bake shaders, then solve the sky and the sand bounce
+     * Compile the bake shaders, then solve the sky and the snow bounce
      * together. Used during load and after any sun change.
      *
-     * The two are mutually dependent: the sky lights the sand, the sand bounces
-     * roughly half of that back up in warm tones, and that bounce is itself a
-     * major source of sky-hemisphere light. Solved by iteration - bake, project to SH, work
+     * The two are mutually dependent: the sky lights the snow, the snow bounces
+     * ~85% of that straight back up, and that bounce is itself a major source
+     * of sky-hemisphere light. Solved by iteration — bake, project to SH, work
      * out what the ground is now radiating, bake again. It converges in three
      * passes because each round trip is multiplied by the albedo.
      */
@@ -264,7 +240,7 @@ export class Sky {
         await this.projectSH();
     }
 
-    /** Radiance leaving the sand, from everything currently landing on it. */
+    /** Radiance leaving the snow, from everything currently landing on it. */
     _updateGroundBounce() {
         // Irradiance arriving on horizontal ground: direct sun (cosine-weighted)
         // plus the whole sky hemisphere, which the SH already integrates.
@@ -277,9 +253,9 @@ export class Sky {
         // Lambertian re-emission: L = albedo * E / PI.
         const k = 1 / Math.PI;
         this.groundBounce.set(
-            SAND_ALBEDO[0] * er * k,
-            SAND_ALBEDO[1] * eg * k,
-            SAND_ALBEDO[2] * eb * k
+            SNOW_ALBEDO[0] * er * k,
+            SNOW_ALBEDO[1] * eg * k,
+            SNOW_ALBEDO[2] * eb * k
         );
     }
 
@@ -302,7 +278,7 @@ export class Sky {
         for (const t of [this.lut, this.shLut]) {
             t.setVector3("sunDir", this.sunDir);
             t.setFloat("sunIntensity", this.sunScale);
-            // Color3, so setColor3 - setVector3 would read .x/.y/.z off it,
+            // Color3, so setColor3 — setVector3 would read .x/.y/.z off it,
             // find undefined, and write NaN straight into the uniform buffer.
             t.setColor3("groundBounce", this.groundBounce);
             t.render();
@@ -313,7 +289,7 @@ export class Sky {
      * Project the baked sky into 9 SH coefficients on the CPU.
      *
      * Done here rather than on the GPU because it is a one-off reduction over
-     * 2048 texels - dispatching that would cost more to set up than to run -
+     * 2048 texels — dispatching that would cost more to set up than to run —
      * and because the coefficients need to reach a uniform buffer anyway.
      */
     async projectSH() {
@@ -378,11 +354,9 @@ export class Sky {
         m.setFloat("sunIntensity", this.sunScale);
         m.setFloat("time", time);
         m.setVector2("windDir", _wind);
-        // Sparse desert cirrus. A desert sky is mostly clean gradient with a
-        // few high streaks; heavy cover reads as weather, and this sky has none.
-        m.setFloat("cloudAmount", 0.32);
+        m.setFloat("cloudAmount", 0.55);
 
-        // The far range. Lit by the same radiance and the same SH the sand is -
+        // The far range. Lit by the same radiance and the same SH the snow is —
         // see `shadeRidge` in the fragment shader.
         m.setColor3("sunRadiance", this.sunRadiance);
         m.setArray4("shR", this.sh);
@@ -395,7 +369,6 @@ export class Sky {
         m.setFloat("fogHeightFalloff", S.fogHeightFalloff);
         m.setFloat("fogStart", S.fogStart);
         m.setFloat("aerialStrength", S.aerialStrength);
-        m.setFloat("dustAmount", this.dustAmount);
     }
 
     dispose() {
@@ -410,5 +383,5 @@ const _shBasis = new Float32Array(9);
 const _irrTmp = new Float32Array(3);
 const _wind = new Vector2(0, 1);
 
-/** Desert sand albedo, linear: warm tan, red-leaning, about half reflected. */
-const SAND_ALBEDO = [0.55, 0.41, 0.27];
+/** Fresh snow reflects most of what hits it, slightly more at the blue end. */
+const SNOW_ALBEDO = [0.83, 0.86, 0.91];

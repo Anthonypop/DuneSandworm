@@ -1,7 +1,5 @@
 // -----------------------------------------------------------------------------
-// snowAtmosphere - desert sky model and aerial perspective. (Include name
-// kept stable for every shader that imports it; the air inside is desert air:
-// heavy warm dust near the ground, clean blue only high overhead.)
+// snowAtmosphere — sky model and aerial perspective.
 //
 // The sky is a Nishita single-scattering integration rather than an HDRI. The
 // whole look hangs on a sun sitting 5-15 degrees above the horizon, and with an
@@ -9,46 +7,29 @@
 // gradient, the horizon warmth and the ambient tint along with it. A captured
 // HDRI locks all of that to whatever elevation the photographer had.
 //
-// It is expensive - 16 view steps by 8 light steps - so it is never evaluated
+// It is expensive — 16 view steps by 8 light steps — so it is never evaluated
 // per pixel per frame. It bakes into a cubemap at load, and again only when the
 // sun actually moves.
 //
 // Aerial perspective at runtime is the cheap analytic half: height-falloff
 // extinction plus an inscatter colour looked up from that same cubemap, which
-// keeps distant sand tied to the sky it is sitting under.
+// keeps distant snow tied to the sky it is sitting under.
 // -----------------------------------------------------------------------------
 
 const EARTH_R: f32 = 6360000.0;
 const ATMOS_R: f32 = 6420000.0;
 const H_RAYLEIGH: f32 = 8000.0;
-// Dust hugs the ground. A shallower scale height than clean-air aerosol
-// keeps the warm haze band low and lets the zenith stay blue.
-const H_MIE: f32 = 950.0;
+const H_MIE: f32 = 1200.0;
 
 // Sea-level scattering coefficients, per metre.
 const BETA_R: vec3f = vec3f(5.8e-6, 13.5e-6, 33.1e-6);
-// Desert dust: roughly double clean-air aerosol, and warm. Dust grains
-// absorb at the blue end, so the coefficient falls toward blue and every
-// long path through it comes out amber.
-const BETA_M: vec3f = vec3f(38e-6, 34e-6, 28e-6);
-const MIE_G: f32 = 0.80;
-// Round 2 dust sheet: a second, lower aerosol layer under the main Mie
-// layer. Wind lifts coarse sand into the first few hundred metres, and that
-// sheet is what gives a desert horizon its stacked warm bands. Coarser
-// grains scatter harder forward and absorb more blue, hence the steeper
-// warm falloff across channels. Bake-time only, so the extra march sums
-// cost nothing per frame.
-const H_DUST: f32 = 650.0;
-const BETA_DUST: vec3f = vec3f(26e-6, 19e-6, 11e-6);
-const DUST_G: f32 = 0.86;
+const BETA_M: vec3f = vec3f(21e-6, 21e-6, 21e-6);
+const MIE_G: f32 = 0.76;
 
 /// Strength of the isotropic multiple-scattering approximation, relative to
 /// single-scattered Rayleigh. Tuned so the diffuse sky irradiance lands near
 /// 15% of direct-normal solar, which is where a real clear sky sits.
-// Lower than the clean-air value: Rayleigh multiple scattering is the blue
-// shadow fill, and a desert fills its shadows with warm dust bounce instead.
-// The Mie multiple-scattering term below carries that warm fill.
-const MS_BOOST: f32 = 1.05;
+const MS_BOOST: f32 = 1.5;
 
 /// Distance to the far intersection of a ray with a sphere centred on the
 /// origin. Returns -1 when the ray misses.
@@ -102,16 +83,16 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // scattering along any ray happens in the first few kilometres. A uniform
     // march does not know that, and near the horizon it fails outright: a ray at
     // zero elevation travels roughly 450 km before it leaves the atmosphere, so
-    // sixteen even steps put the *first* sample 14 km out and 15 km up - past
+    // sixteen even steps put the *first* sample 14 km out and 15 km up — past
     // essentially all of the air that matters. The model then under-integrates
     // exactly the direction it is sampled hardest in, and the LUT dives by more
     // than a stop in the last three degrees before the horizon and jumps back up
-    // below it, where the sand bounce takes over. A one-stop dark notch, one to
+    // below it, where the snow bounce takes over. A one-stop dark notch, one to
     // two degrees wide, wrapped around the whole horizon.
     //
     // Measured off a readback of the LUT along the anti-sun azimuth: 1.86 at
     // +3.5 degrees, 0.84 at 0, 1.29 at -0.5. Nothing downstream can fix that,
-    // because it is a hole in the source data - and it was invisible for as long
+    // because it is a hole in the source data — and it was invisible for as long
     // as nothing sampled it, which stopped being true when the aerial perspective
     // started converging the far field onto the sky in its own direction.
     //
@@ -123,7 +104,6 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     let mu = dot(rayDir, sunDir);
     let pr = phaseRayleigh(mu);
     let pm = phaseMie(mu, MIE_G);
-    let pmDust = phaseMie(mu, DUST_G);
 
     var sumR = vec3f(0.0);
     var sumM = vec3f(0.0);
@@ -131,11 +111,8 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     /// See the note where they are spent, below the loop.
     var shadR = vec3f(0.0);
     var shadM = vec3f(0.0);
-    var sumD = vec3f(0.0);
-    var shadD = vec3f(0.0);
     var odR = 0.0; // accumulated optical depth along the view ray
     var odM = 0.0;
-    var odD = 0.0;
 
     var tPrev = 0.0;
     for (var i = 0; i < STEPS; i++) {
@@ -147,17 +124,14 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
 
         let dR = exp(-h / H_RAYLEIGH) * stepLen;
         let dM = exp(-h / H_MIE) * stepLen;
-        let dD = exp(-h / H_DUST) * stepLen;
         odR += dR;
         odM += dM;
-        odD += dD;
 
         // Optical depth from this sample toward the sun.
         let lightDist = raySphereFar(p, sunDir, ATMOS_R);
         let lStep = lightDist / f32(LIGHT_STEPS);
         var lR = 0.0;
         var lM = 0.0;
-        var lD = 0.0;
         var occluded = false;
 
         for (var j = 0; j < LIGHT_STEPS; j++) {
@@ -166,41 +140,34 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
             if (lh < 0.0) { occluded = true; break; }
             lR += exp(-lh / H_RAYLEIGH) * lStep;
             lM += exp(-lh / H_MIE) * lStep;
-            lD += exp(-lh / H_DUST) * lStep;
         }
 
         if (occluded) {
             // Not thrown away. This sample sits in the planet's own shadow, so
-            // it receives no direct sun - but it is still inside a lit
+            // it receives no direct sun — but it is still inside a lit
             // atmosphere, and multiply-scattered light reaches it. Attenuate
             // along the *view* path only and keep it for the isotropic pass.
-            let attenV = exp(-(BETA_R * odR + BETA_M * 1.1 * odM
-                             + BETA_DUST * 1.1 * odD));
+            let attenV = exp(-(BETA_R * odR + BETA_M * 1.1 * odM));
             shadR += attenV * dR;
             shadM += attenV * dM;
-            shadD += attenV * dD;
             continue;
         }
 
-        let tau = BETA_R * (odR + lR) + BETA_M * 1.1 * (odM + lM)
-                + BETA_DUST * 1.1 * (odD + lD);
+        let tau = BETA_R * (odR + lR) + BETA_M * 1.1 * (odM + lM);
         let atten = exp(-tau);
         sumR += atten * dR;
         sumM += atten * dM;
-        sumD += atten * dD;
     }
 
-    var col = sunIntensity * (sumR * BETA_R * pr + sumM * BETA_M * pm
-                            + sumD * BETA_DUST * pmDust);
+    var col = sunIntensity * (sumR * BETA_R * pr + sumM * BETA_M * pm);
 
     // --- multiple scattering ------------------------------------------------
     // Single scattering alone underestimates a clear sky by roughly a factor of
     // three, and it underestimates blue the most, because a blue photon is the
     // one most likely to scatter again rather than to be absorbed. Left
-    // uncorrected the sky is too dim to fill shadows and the ambient balance
-    // collapses. Desert tuning: the Rayleigh boost is trimmed and the dust
-    // (Mie) term raised, so shadow fill lands warm amber with a cool edge
-    // from the dome overhead.
+    // uncorrected the sky is too dim to fill shadows, the warm ground bounce
+    // wins the ambient, and snow shadows come out beige instead of blue — which
+    // is the opposite of the whole look.
     //
     // Approximated as an extra isotropic pass over the same optical depths.
     // Cheap, stable, and it puts the sun/sky ratio in the right place.
@@ -210,7 +177,7 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // horizon on the anti-sun side. At a 13-degree sun most of a grazing path in
     // that direction lies in the planet's own shadow, so most of its samples took
     // the early-out, single scattering had almost nothing left to integrate, and
-    // the model produced a stripe - brown once the grazing desaturation had had
+    // the model produced a stripe — brown once the grazing desaturation had had
     // its say. Real skies do darken there (it is the base of the Earth's shadow)
     // but they darken *smoothly*, because multiple scattering fills the shadow in
     // from the lit air all around it. Half weight: it is scattered light arriving
@@ -218,27 +185,26 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     //
     // It stayed hidden as long as nothing sampled that band. The aerial
     // perspective now converges distant surfaces onto the sky in their own
-    // direction - which is the only convergence that lets them dissolve - so the
+    // direction — which is the only convergence that lets them dissolve — so the
     // band became the colour the whole far field was dissolving into.
     const SHADOW_FILL: f32 = 0.5;
     let msPhase = 1.0 / (4.0 * PI);
     col += sunIntensity * (
               (sumR + shadR * SHADOW_FILL) * BETA_R * MS_BOOST
-            + (sumM + shadM * SHADOW_FILL) * BETA_M * 0.65
-            + (sumD + shadD * SHADOW_FILL) * BETA_DUST * 0.50
+            + (sumM + shadM * SHADOW_FILL) * BETA_M * 0.4
           ) * msPhase;
 
-    // Below the horizon the "sky" is sand. `groundBounce` is the radiance
-    // leaving that sand, computed on the CPU by iterating the bounce against
+    // Below the horizon the "sky" is snow. `groundBounce` is the radiance
+    // leaving that snow, computed on the CPU by iterating the bounce against
     // this very LUT until it converges.
     //
-    // This is not a detail. Sand reflects roughly half of what lands on it,
-    // warm-weighted, so in a dune field the ground is a major light source,
-    // and it is what fills shadows with warm amber bounce instead of leaving
-    // them black. Omitting it - as a naive sky model does - is precisely why
-    // untuned desert renders come out with dead, crushed shadows.
+    // This is not a detail. Snow reflects ~85% of what lands on it, so in a
+    // snow field the ground is one of the brightest sources in the scene, and
+    // it is what fills shadows with bright blue-white light instead of leaving
+    // them black. Omitting it — as a naive sky model does — is precisely why
+    // untuned snow renders come out with dead, crushed shadows.
     //
-    // The handover has to be *fast* - one and a half degrees either side of
+    // The handover has to be *fast* — one and a half degrees either side of
     // where the clip actually begins. Run it any wider and the band below the
     // horizon holds mostly the clipped march, which is dark for an artefactual
     // reason: a ray angled into the planet is cut short, accumulates almost no
@@ -248,8 +214,8 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // would land on it.
     //
     // Which is also the physically sensible answer for this scene. What is down
-    // there is a hundred kilometres of sand: warm, hazed, and - at that path
-    // length - indistinguishable from the haze above it.
+    // there is a hundred kilometres of snow: bright, pale, and — at that path
+    // length — indistinguishable from the haze above it.
     if (discr > 0.0 && groundDist > 0.0) {
         // Ascending edges: smoothstep is undefined when edge0 > edge1.
         let downT = 1.0 - smoothstep(-0.030, -0.005, rayDir.y);
@@ -261,14 +227,14 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // and single scattering treats that as a coloured filter: blue is
     // extinguished outright, green mostly, and what is left is a saturated olive
     // band sitting between the blue dome and the warm sun. No real sky does that.
-    // A path that thick is not a filter, it is fog - high-order scattering inside
+    // A path that thick is not a filter, it is fog — high-order scattering inside
     // it drives the result toward the achromatic, which is why a real hazy
     // horizon is pale rather than coloured. The single isotropic pass above is
     // nowhere near enough to model that at grazing angles.
     //
     // So the last dozen degrees are pulled toward their own luminance. It is the
     // cheapest possible stand-in for high-order scattering, and it removes the
-    // green band outright - the one artefact of this sky model that reads as
+    // green band outright — the one artefact of this sky model that reads as
     // wrong rather than as stylised, and the reason the whole far field was
     // inheriting a yellow cast through the aerial perspective.
     //
@@ -281,33 +247,12 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // cool dome above it. The residual warmth it left was invisible while it was
     // a thin strip mostly hidden behind terrain; with the far field dissolving
     // *into* it, it became a tan wash across a quarter of the frame, on the side
-    // of the sky facing away from the sun. Pale, very slightly cool - which is
+    // of the sky facing away from the sun. Pale, very slightly cool — which is
     // what a real hazy horizon is when you are not looking at the sun, and the
     // warm case is added back afterwards by the forward lobe.
-    // Desert version of the same fix: the thick horizon path is dust, so the
-    // achromatic pull lands on warm tan, and the band reaches higher because
-    // the dust layer is optically thick well above eye level.
-    let grazing = 1.0 - smoothstep(0.0, 0.34, abs(rayDir.y));
+    let grazing = 1.0 - smoothstep(0.0, 0.26, abs(rayDir.y));
     let pale = dot(col, vec3f(0.30, 0.42, 0.28));
-    col = mix(col, vec3f(pale) * vec3f(1.12, 0.98, 0.80), grazing * 0.78);
-
-    // Dust forward glow, baked into the LUT so the sky, the SH ambient and
-    // the aerial inscatter all share it. Sunlight scattered by the dust layer
-    // toward the eye piles up around the sun's azimuth near the horizon: a
-    // broad amber wash, strongest low, gone overhead. The tight aureole and
-    // the disc stay in the sky material, added after this LUT.
-    let dustGlow = pow(max(mu, 0.0), 4.0)
-        * (1.0 - smoothstep(0.0, 0.45, abs(rayDir.y)));
-    // Two extra lobes give the horizon depth: a tighter amber core hugging
-    // the sun azimuth low down, plus a faint warm floor all the way round
-    // so the anti-sun horizon still reads as dust. The floor stays small;
-    // the sky material adds the animated veils on top of this bake.
-    let lowBand = exp(-max(rayDir.y, 0.0) * 6.0)
-        * smoothstep(-0.03, 0.02, rayDir.y);
-    let glowCore = pow(max(mu, 0.0), 10.0) * lowBand;
-    col += vec3f(1.0, 0.60, 0.32) * sunIntensity
-        * (0.018 * dustGlow + 0.010 * glowCore);
-    col += vec3f(0.96, 0.68, 0.44) * sunIntensity * 0.0025 * lowBand;
+    col = mix(col, vec3f(pale) * vec3f(0.97, 1.0, 1.06), grazing * 0.82);
 
     return col;
 }
@@ -364,7 +309,7 @@ fn aerialTransmittance(
 /// The colour that fills a *short*, ground-level path.
 ///
 /// Not the sky's radiance in the view direction. The horizon band of this sky is
-/// the colour of a hundred-kilometre path - by the time light has travelled that
+/// the colour of a hundred-kilometre path — by the time light has travelled that
 /// far the blue end is gone entirely. Borrowing it as the inscatter colour for
 /// three hundred metres of haze paints the middle distance with a sunset it is
 /// three orders of magnitude too short to have earned, and the whole far field
@@ -374,13 +319,10 @@ fn aerialTransmittance(
 /// dominated by the bright cool dome overhead rather than by the band at eye
 /// level. So the lookup is tilted upward and read from a blurred mip. The sun's
 /// forward lobe is added separately by `applyAerial`, which is what keeps haze
-/// warm where you are looking toward the sun - the one place it should be.
+/// warm where you are looking toward the sun — the one place it should be.
 fn aerialNearSky(tex: texture_2d<f32>, samp: sampler, viewDir: vec3f) -> vec3f {
-    // Tilt is smaller than the clean-air version: a short desert path fills
-    // with the low warm dust band, so the lookup stays closer to eye level.
-    let d = normalize(viewDir + vec3f(0.0, 0.26, 0.0));
-    return textureSampleLevel(tex, samp, dirToLatLong(d), 3.0).rgb
-        * vec3f(1.07, 0.99, 0.88);
+    let d = normalize(viewDir + vec3f(0.0, 0.42, 0.0));
+    return textureSampleLevel(tex, samp, dirToLatLong(d), 3.0).rgb;
 }
 
 /// The inscatter colour for a path of a given total extinction.
@@ -389,7 +331,7 @@ fn aerialNearSky(tex: texture_2d<f32>, samp: sampler, viewDir: vec3f) -> vec3f {
 ///
 /// The short-path answer above is right up close and wrong in the limit. A
 /// surface at total extinction is *invisible*: by definition what reaches the eye
-/// from it is the sky in that exact direction - the sky that would be there if
+/// from it is the sky in that exact direction — the sky that would be there if
 /// the surface were not. Converge on anything else and the ground never dissolves
 /// however much haze is piled on it; it bottoms out at a colour the sky above it
 /// does not share, and the far edge of the clipmap draws as a hard silhouette at
@@ -402,14 +344,14 @@ fn aerialNearSky(tex: texture_2d<f32>, samp: sampler, viewDir: vec3f) -> vec3f {
 /// into a wall: a saturated bank of haze, hard-topped, brighter and warmer than
 /// the sky above it and the ground below it, with the mountains sticking out of
 /// it like rocks out of surf. The lobe is the reason. It is a short-path
-/// correction - it stands in for sunlight scattered into the first few hundred
-/// metres, which the LUT's directional radiance cannot describe at that range -
+/// correction — it stands in for sunlight scattered into the first few hundred
+/// metres, which the LUT's directional radiance cannot describe at that range —
 /// but over kilometres the LUT *is* that integral, aureole and all, so adding the
 /// lobe as well double-counts it. Away from the sun that is worth a fifth of the
 /// sky's own radiance; toward it, at a Mie `g` of 0.62, the phase function is
 /// nearly two orders of magnitude larger and the band goes to flat white.
 ///
-/// So the whole inscatter - lobe included - is crossfaded onto the exact sky
+/// So the whole inscatter — lobe included — is crossfaded onto the exact sky
 /// sample, at the exact mip the sky material itself draws with. At full
 /// extinction a hazed surface and the sky pixel beside it are then the same
 /// number, and there is nothing left to draw an edge.
@@ -422,12 +364,8 @@ fn aerialInscatterSky(
     let exact = textureSampleLevel(tex, samp, dirToLatLong(normalize(viewDir)), 0.0).rgb;
 
     let mu = dot(viewDir, sunDir);
-    // Two forward lobes: the tight one for clean air, a broad one for the
-    // dust sheet. The broad lobe is what warms haze seen side-on to the
-    // sun, where the tight lobe has already died. Both live inside `near`,
-    // so full extinction still converges on the exact sky sample.
-    let fwd = phaseMie(mu, 0.62) * 5.5 + phaseMie(mu, 0.30) * 1.2;
-    let near = aerialNearSky(tex, samp, viewDir) + sunColor * fwd * 0.15;
+    let fwd = phaseMie(mu, 0.62) * 5.5;
+    let near = aerialNearSky(tex, samp, viewDir) + sunColor * fwd * 0.16;
 
     // Ramps across roughly 100 m to 700 m on the current fog settings: the near
     // field keeps the cool dome and the warm sun-facing haze it is tuned for, and
@@ -442,7 +380,7 @@ fn aerialInscatterSky(
 /// a forward-scatter bloom. Extinction alone only does the first.
 ///
 /// The sky LUT is passed in rather than a pre-sampled colour, because the right
-/// inscatter colour depends on the extinction this function computes - see
+/// inscatter colour depends on the extinction this function computes — see
 /// `aerialInscatterSky`. Seven materials call this, and the previous signature
 /// let every one of them decide for itself what "the sky here" meant.
 fn applyAerial(

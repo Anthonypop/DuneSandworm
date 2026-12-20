@@ -1,7 +1,7 @@
 {
-  "name": "sandworm",
+  "name": "dunesandworm",
   "version": "1.0.0",
-  "description": "Fan-made sandworm riding game in the browser (Babylon.js / WebGPU). Ride endless dunes and collect spice blooms.",
+  "description": "Real-time procedural snow rendering tech demo (Babylon.js / WebGPU)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,12 +12,10 @@
     "webgpu",
     "babylonjs",
     "wgsl",
-    "sandworm",
-    "desert",
-    "game",
+    "snow",
     "terrain",
     "procedural",
-    "fan-made"
+    "graphics"
   ],
   "license": "MIT",
   "dependencies": {

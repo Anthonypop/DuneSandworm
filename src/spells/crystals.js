@@ -1,18 +1,17 @@
 /**
- * The amber crystal formations Crystal Shards grows.
+ * The ice formations Crystallise grows.
  *
- * A fixed pool of shards in one data-driven mesh: one draw, one 3 x 96
- * upload, and no geometry generated at any point. A crystal that is not
- * alive has zero height, which collapses every one of its triangles onto
- * its base point.
+ * A fixed pool of prisms in one data-driven mesh: one draw, one 3 x 96 upload,
+ * and no geometry generated at any point. A crystal that is not alive has zero
+ * height, which collapses every one of its triangles onto its base point.
  *
- * Lifetime is deliberately long. This spell alters the surface semi
- * permanently through the glazed channel of the terrain state buffer, which
- * decays on a fifteen-minute constant, so a spice stained patch is still
- * there long after the geometry has gone. The shards themselves sink back
- * over about forty seconds, long enough that the player can walk around a
- * formation and look at it, and short enough that a session does not
- * silently fill up with crystal.
+ * Lifetime is deliberately long. This spell alters the surface semi-permanently
+ * through the ice channel of the terrain state buffer, which decays on a
+ * fifteen-minute constant, so a patch of glazed snow is still there long after
+ * the geometry has gone. The prisms themselves sublimate over
+ * about forty seconds, which is long enough that the player can walk around a
+ * formation and look at it, and short enough that a session does not silently
+ * fill up with ice.
  *
  * Allocation per frame: none.
  */
@@ -80,7 +79,7 @@ export class CrystalField {
         this.material = this._makeMaterial();
         this.mesh.material = this.material;
         // Opaque, with the terrain. See the note at the top of the fragment
-        // shader: the refracted lookup already carries what is behind the amber, so
+        // shader: the refracted lookup already carries what is behind the ice, so
         // blending buys nothing and costs correct depth.
         this.mesh.renderingGroupId = 1;
         this.mesh.isVisible = false;
@@ -97,7 +96,7 @@ export class CrystalField {
 
     _makeMaterial() {
         const mat = new ShaderMaterial(
-            "amberCrystal", this.scene, { vertex: "crystal", fragment: "crystal" },
+            "iceCrystal", this.scene, { vertex: "crystal", fragment: "crystal" },
             {
                 attributes: ["position"],
                 uniforms: [
@@ -116,12 +115,12 @@ export class CrystalField {
             }
         );
         // A prism is a closed solid, but a dead crystal's triangles are
-        // degenerate and a growing one is very thin, culling buys nothing here
+        // degenerate and a growing one is very thin — culling buys nothing here
         // and costs a black inside face wherever the winding flips.
         mat.backFaceCulling = false;
         // Blended *and* depth-writing. See the note at the top of
         // `crystal.fragment.wgsl`: this is what gives transparency against the
-        // sand without letting forty shards blend over each other.
+        // snow without letting forty prisms blend over each other.
         mat.alphaMode = Constants.ALPHA_COMBINE;
         mat.needAlphaBlending = () => true;
         mat.disableDepthWrite = false;
@@ -156,9 +155,9 @@ export class CrystalField {
      * The camera-space depth prepass material.
      *
      * This is the one caster that writes a non-zero specular mask, and the only
-     * reason the mask channel exists: amber crystal is the sole mirror in a field
-     * of matte sand, so the reflection pass can early-out on it and cost nothing
-     * on every frame where nobody has cast Crystal Shards.
+     * reason the mask channel exists: ice is the sole mirror in a field of matte
+     * snow, so the reflection pass can early-out on it and cost nothing on every
+     * frame where nobody has cast Crystallise.
      *
      * @param {import("../render/depthPass.js").DepthPass} depth
      */
@@ -187,7 +186,7 @@ export class CrystalField {
      * @param {number} height metres at full growth
      * @param {number} radius metres at full growth
      * @param {number} growSeconds time from nothing to full size
-     * @param {number} life seconds before it starts sinking back
+     * @param {number} life seconds before it starts sublimating
      */
     plant(x, y, z, ax, ay, az, height, radius, growSeconds, life) {
         let i = this._next;
@@ -196,7 +195,7 @@ export class CrystalField {
             i = (i + 1) % CRYSTAL_MAX;
             // Pool full: the oldest formation is the one to sacrifice, but
             // hunting for it costs more than it is worth at this count. Dropping
-            // the new crystal loses one shard out of a cluster of forty, which
+            // the new crystal loses one prism out of a cluster of forty, which
             // nobody can see.
             if (n === CRYSTAL_MAX - 1) return;
         }
@@ -210,10 +209,7 @@ export class CrystalField {
         d[o] = ax; d[o + 1] = ay; d[o + 2] = az; d[o + 3] = radius;
         o += w;
         d[o] = 0; d[o + 1] = (i * 0.618034 + x * 0.137 + z * 0.311) % 1;
-        // Tint channel: stored for the shader path that wants it later. The
-        // fragment shader derives per shard tint from the seed today, so the
-        // value here stays in step with that derivation.
-        d[o + 2] = 0.78 + 0.55 * ((d[o + 1] * 7.31) % 1); d[o + 3] = 0;
+        d[o + 2] = 0; d[o + 3] = 0;
 
         this.age[i] = 0;
         this.life[i] = life;
@@ -247,8 +243,8 @@ export class CrystalField {
             } else if (a < life) {
                 g = 1;
             } else {
-                // Sinking: the shard retreats into the dune it came out of.
-                // Nothing here pops.
+                // Sublimation: the prism retreats rather than fading, so it goes
+                // back into the drift it came out of. Nothing here pops.
                 const t = (a - life) / 6.0;
                 if (t >= 1) {
                     this.alive[i] = 0;
@@ -256,9 +252,7 @@ export class CrystalField {
                     this._dirty = true;
                     continue;
                 }
-                // Eased sink: slow at first while the tip still glows in the
-                // shader, faster through the middle, gentle at the sand line.
-                g = 1 - t * t * (3 - 2 * t);
+                g = 1 - t;
             }
 
             d[growRow + i * 4] = g;
@@ -314,8 +308,8 @@ export class CrystalField {
      *
      * The crystal is planted and **left standing** through the warm-up frames.
      * See the same note on `WaterBody.warmUp`: `isReady()` builds the shader
-     * module, but the WebGPU render pipeline, blend state, depth state, target
-     * formats, is only built when a triangle actually goes through it. Hiding
+     * module, but the WebGPU render pipeline — blend state, depth state, target
+     * formats — is only built when a triangle actually goes through it. Hiding
      * the mesh here moved that cost onto the first cast, where it measured
      * 156 ms.
      */
@@ -384,7 +378,7 @@ function buildMesh(scene) {
         }
     }
 
-    const mesh = new Mesh("amberCrystals", scene);
+    const mesh = new Mesh("iceCrystals", scene);
     const vd = new VertexData();
     vd.positions = pos;
     vd.indices = idx;

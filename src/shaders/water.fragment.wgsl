@@ -1,37 +1,43 @@
 // -----------------------------------------------------------------------------
-// Spell stream shading: sand and spice.
+// Spell water — shading.
 //
-// Shared by all five abilities. Sand Sweep and Spice Ribbon use it too, so
-// the palette here sets the look for every spell: spice orange absorption,
-// warm sand load, bright spice froth where the body tears apart.
+// The one material in the demo that is not snow. Four things have to be true at
+// once or it reads as a blue plastic tube, and they pull against each other:
 //
-// Four things have to be true at once or it reads as a plastic tube:
-//
-//   it is translucent   You see the dune field through it, displaced, and
-//                       the displacement says "dense stream" at a glance.
+//   it is transparent      You see the field through it, displaced, and the
+//                          displacement is what says "this is a lens" rather
+//                          than "this is a coloured surface".
 //   it is coloured by
-//   what it absorbs     Spice absorbs blue first, then green. The tint
-//                       follows the path length, so a thin wisp comes out
-//                       pale gold while the belly of a fat column goes deep
-//                       spice orange.
-//   it catches light    A warm Fresnel rim keeps the body legible against a
-//                       bright desert sky.
-//   it scatters inside  A stream of sand and spice thrown through the air
-//                       is full of grains, and that internal scatter keeps
-//                       the shadowed side of an arc alive.
+//   what it absorbs        Not by an albedo. Water's colour is the *shortfall*
+//                          of the light that made it through — red first, then
+//                          green — so the tint follows the path length and a
+//                          thin wisp comes out nearly clear while the belly of
+//                          a metre-wide column goes deep teal.
+//   it is mirror-bright    At 13 degrees a wet surface returns almost all of a
+//                          grazing view. Fresnel does most of the work of making
+//                          it look wet, and it is what keeps a body legible
+//                          against a pale sky.
+//   it scatters inside     A body of water thrown through the air is full of
+//                          bubbles and entrained snow, and that internal
+//                          scatter is what keeps the shadowed side of an arc
+//                          alive.
 //
-// Refraction uses the sky LUT. The bake stores sky above the horizon and
-// warm sand bounce below it, so one lookup along the refracted ray returns
-// a good estimate of what sits behind the stream in any direction. Three
-// fetches at three slightly different indices give chromatic dispersion.
-// What it cannot show is the specific dune behind the stream. At the
-// distance and speed these effects are seen at, that trade is worth it:
-// exact in hue and energy, one texture the shader already binds, and no
-// scene copy mid-frame.
+// **Refraction without a scene copy.** The obvious implementation samples the
+// framebuffer behind the surface, which means rendering the opaque pass twice or
+// copying a bound render target mid-frame. Neither is necessary here, because of
+// what is actually behind the water: sky, or snow, and nothing else. The sky LUT
+// already stores both — the Nishita bake writes the iteratively-solved snow
+// bounce into every direction below the horizon, precisely so that shadowed snow
+// can be lit by the ground it sits on. So a single lookup along the refracted ray
+// returns a physically-derived estimate of what is behind the water for *any*
+// direction, up or down, at the cost of one texture fetch. Three fetches at three
+// slightly different indices of refraction give the chromatic dispersion.
 //
-// Interface names keep their original spelling (vMilk, vFoam, waterTime,
-// waterDepthTint) so every caller stays untouched. Read vMilk as sand load
-// and vFoam as spice froth.
+// What it cannot show is the specific dune or trail behind the water. At the
+// distance and speed these effects are seen at, that is a trade worth making
+// twice over: it is exact in hue and energy, it never breaks, it never has to be
+// re-ordered against the transparent pass, and it costs three samples of a
+// texture the shader is already binding.
 // -----------------------------------------------------------------------------
 
 #include<snowNoise>
@@ -79,8 +85,8 @@ uniform sssStrength: f32;
 uniform glintIntensity: f32;
 uniform glintGrazing: f32;
 uniform waterTime: f32;
-/// Artistic scale on the absorption coefficients. One slider for "how deep
-/// does this spice stream read", the single most-tuned number here.
+/// Artistic scale on the absorption coefficients. One slider for "how deep does
+/// this water read", which is the single most-tuned number in the material.
 uniform waterDepthTint: f32;
 
 uniform spellLightPos: array<vec4f, 4>;
@@ -89,11 +95,15 @@ uniform spellLightCount: f32;
 
 #include<snowShadowLookup>
 
-/// Spice absorption per metre of path. Blue dies first, then green, red
-/// survives longest, so a thin wisp reads pale gold and a fat column reads
-/// deep spice orange. Strong on purpose: a spell body is only ten to forty
-/// centimetres thick, and the colour has to land at arm's length.
-const SPICE_ABSORB: vec3f = vec3f(0.30, 1.05, 3.30);
+/// Absorption per metre of path, exaggerated well past real water.
+///
+/// Clear water absorbs about 0.45/m in red and 0.05/m in blue, which over the
+/// ten to forty centimetres a spell body is actually thick produces a tint of a
+/// few percent — invisible. A bent body should be *strongly* coloured at arm's
+/// length, because it is glacial melt full of entrained snow rather than a
+/// swimming pool. These coefficients put the same tint at a tenth of the path
+/// length.
+const WATER_ABSORB: vec3f = vec3f(3.40, 0.72, 0.34);
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -103,8 +113,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let V = normalize(uniforms.cameraPos - world);
     let L = uniforms.sunDir;
 
-    // Both faces of the body are visible, it is transparent, and the sheet
-    // profile is genuinely open, so winding says nothing. Turn the normal
+    // Both faces of the body are visible — it is transparent, and the sheet
+    // profile is genuinely open — so winding says nothing. Turn the normal
     // toward the eye, exactly as the wake and the garments do.
     let Ng = normalize(input.vNormal);
     var N = select(-Ng, Ng, dot(Ng, V) >= 0.0);
@@ -113,7 +123,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Flow-map ripple. Two counter-drifting octaves sliced along two oblique
     // world directions rather than the XZ plane: the body is as often vertical
     // as horizontal, and a planar lookup bands it into horizontal stripes on the
-    // vertical parts, the one pattern that reads as a rendering error.
+    // vertical parts — the one pattern that reads as a rendering error.
     let ddxW = dpdx(world);
     let ddyW = dpdy(world);
     let footprint = max(length(vec2f(length(ddxW.xz), length(ddyW.xz))), 1e-4);
@@ -147,20 +157,6 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         N = normalize(N + (T * g3.y + B * g3.z) * 0.030 * fineFade);
     }
 
-    // ---- spell identity gates ---------------------------------------------
-    // One shader serves five abilities, so identity keys off signals every
-    // caller already sends. Radius plus sand load separate the two Round 2
-    // spells cleanly and leave the rest near zero:
-    //   Spice Ribbon  thin tube (radius near 0.2 m), low sand load
-    //   Sand Sweep    tall sheet (radius is crest height, metres), high load
-    //   Spice Bloom   fat tube, mid load: both gates stay small
-    //   Sand Vortex   thin tube, very high load: spice gate closes
-    let thinTube = 1.0 - smoothstep(0.16, 0.42, input.vRadius);
-    let spiceLoad = 1.0 - smoothstep(0.58, 0.86, input.vMilk);
-    let ribbonGlow = thinTube * spiceLoad;
-    let sandSheet = smoothstep(0.45, 0.75, input.vMilk)
-                  * smoothstep(0.35, 0.95, input.vRadius);
-
     let NdotV = clamp(dot(N, V), 1e-4, 1.0);
     let NdotL = dot(N, L);
     let noiseRot = ign(input.position.xy) * 6.28318530718;
@@ -171,23 +167,24 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // ---- how far the light travelled through the body ---------------------
     // Grazing views cut a long chord, head-on views a short one. That single
-    // relationship is most of what makes a tube of spice look like a volume
+    // relationship is most of what makes a tube of water look like a volume
     // rather than like a shell: the silhouette is always the deepest part of it.
     //
     // The constant term matters as much as the grazing one. Keying the path
-    // purely off view angle puts *all* of the colour at the silhouette, which
+    // purely off view angle puts *all* of the colour at the silhouette — which
     // is also exactly where Fresnel is strongest, so the reflection replaces the
     // tint precisely where it exists and the body comes out white. Giving the
     // path a floor proportional to the radius means a fat body is coloured all
-    // the way across it, which is what a 30 cm rope of spice looks like.
+    // the way across it, which is what a 30 cm rope of glacial melt looks like.
     let path = clamp(
         input.vRadius * (1.25 + 1.9 * (1.0 - NdotV)) * uniforms.waterDepthTint,
         0.01, 3.0
     );
-    let transmit = exp(-SPICE_ABSORB * path);
+    let transmit = exp(-WATER_ABSORB * path);
 
     // ---- refraction, with dispersion --------------------------------------
-    // Three indices, one per channel. The spread is small, and on a surface
+    // Three indices, one per channel. The spread is small — real dispersion in
+    // water is about half a percent across the visible band — but on a surface
     // this curved the ray fans far enough to put a visible fringe on the rim,
     // which is exactly where the eye looks for it.
     let rr = refract(-V, N, 1.0 / 1.3300);
@@ -201,7 +198,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let db = select(mirror, rb, dot(rb, rb) > 0.5);
 
     // A mid mip: the body is rippled, so a mirror-sharp background through it
-    // would alias, and a little blur is what a centimetre of moving sand does
+    // would alias, and a little blur is what a centimetre of moving water does
     // to what is behind it anyway.
     let behind = vec3f(
         textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(dr), 1.6).r,
@@ -211,22 +208,22 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var color = behind * transmit;
 
     // ---- internal scatter --------------------------------------------------
-    // Light that entered the body, bounced off entrained sand grains, and came
+    // Light that entered the body, bounced off entrained air and snow, and came
     // back out toward the eye. Peaks looking into the sun through the thin
     // parts, so the arc lights up from the inside where the sun is behind it.
     //
-    // Tinted by what the spice did *not* absorb on the way in and out, so the
-    // glow is deep orange at depth and pale gold at the edges, for free.
+    // Tinted by what the water did *not* absorb on the way in and out, so the
+    // glow is teal at depth and near-white at the edges, for free.
     //
     // The 1/PI is not decoration. A scattering lobe is a *distribution*, and
     // multiplying radiance by one without the 1/PI that belongs in front of it
-    // overstates the peak by a factor of three, which on a term already fed by
-    // a strong desert sun put this several times brighter than sunlit sand. The body
+    // overstates the peak by a factor of three — which on a term already fed by
+    // a 17:13:6 sun put this several times brighter than sunlit snow. The body
     // clipped to flat white along its whole length and no amount of tinting
     // underneath could show through it. Exactly the failure the spray's forward
     // scatter had, for exactly the same reason.
     let inScatter = backScatter(N, L, V, 0.55, 2.6, 1.0);
-    let scatterTint = mix(vec3f(1.0, 0.34, 0.05), vec3f(1.0, 0.70, 0.32), exp(-path * 1.6));
+    let scatterTint = mix(vec3f(0.40, 0.80, 1.0), vec3f(0.72, 0.94, 1.0), exp(-path * 1.6));
     color += sun * INV_PI * scatterTint * inScatter
            * (0.55 + 1.3 * input.vMilk) * uniforms.sssStrength
            * mix(0.30, 1.0, shadow);
@@ -236,45 +233,33 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     color += shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity * INV_PI
            * scatterTint * (0.35 + 0.5 * input.vMilk);
 
-    // ---- loose sand --------------------------------------------------------
-    // `vMilk` is the sand load a spell dials to move between clear spice stream
-    // and the sand it tore out of the ground on the way up. It is an
+    // ---- slush -------------------------------------------------------------
+    // `milkiness` is what a spell dials to move between clear bent water and the
+    // snow it tore out of the ground on the way up. It is not a colour: it is an
     // opaque diffuse population *inside* the body, so it fills in behind the
-    // transparency and coexists with it the way real airborne sand does.
+    // transparency rather than tinting it, and the two coexist the way real
+    // slush does.
     if (input.vMilk > 0.002) {
-        let sandAlbedo = vec3f(0.80, 0.53, 0.26);
+        let slushAlbedo = vec3f(0.86, 0.90, 0.96);
         let d = wrapDiffuse(NdotL, 0.62);
-        var sandBody = sandAlbedo * INV_PI * sun * d * shadow;
-        sandBody += sandAlbedo * INV_PI * shIrradiance(N, uniforms.shR)
+        var slush = slushAlbedo * INV_PI * sun * d * shadow;
+        slush += slushAlbedo * INV_PI * shIrradiance(N, uniforms.shR)
                * uniforms.ambientIntensity;
-        sandBody += snowSubsurface(N, L, V, sun, 0.45, uniforms.sssStrength * 0.8, 1.2)
-               * sandAlbedo * mix(0.35, 1.0, shadow);
-        // Sand Sweep face grain. Streaks run down the sheet face (vQ climbs
-        // base to crest on the sheet profile) and drift crestward with time,
-        // so the crescent reads as thrown grains sliding over each other.
-        // The base sits darker where the sheet meets its own channel.
-        if (sandSheet > 0.003) {
-            let streak = noise2(vec2f(input.vU * 96.0,
-                                      input.vQ * 5.0 - t * 2.4)) * 0.5 + 0.5;
-            let grain = noise2(fp * 34.0 + vec2f(t * 0.9, -t * 1.7)) * 0.5 + 0.5;
-            let faceShade = mix(0.70, 1.06, smoothstep(0.0, 0.5, input.vQ));
-            sandBody *= mix(1.0,
-                faceShade * (0.84 + 0.30 * streak) * (0.90 + 0.20 * grain),
-                sandSheet);
-        }
-        color = mix(color, sandBody, input.vMilk * 0.85);
+        slush += snowSubsurface(N, L, V, sun, 0.45, uniforms.sssStrength * 0.8, 1.2)
+               * slushAlbedo * mix(0.35, 1.0, shadow);
+        color = mix(color, slush, input.vMilk * 0.85);
     }
 
-    // ---- spice froth -------------------------------------------------------
-    // The leading edge, where the body is tearing itself apart against the
-    // air. Opaque, bright spice orange, broken up by drifting noise so it
-    // reads as froth.
+    // ---- foam --------------------------------------------------------------
+    // The leading edge, where the body is tearing itself apart against the air
+    // and the snow. Opaque, white, and broken up by a drifting noise so it is a
+    // froth rather than a painted band.
     var foam = input.vFoam;
     if (foam > 0.002) {
         let fn2 = noise2(fp * 22.0 + vec2f(t * 1.7, -t * 1.1)) * 0.5 + 0.5;
         let fn3 = noise2(fp * 61.0 - vec2f(t * 3.3, t * 2.1)) * 0.5 + 0.5;
         foam = clamp(foam * (0.35 + 1.5 * fn2 * (0.5 + 0.7 * fn3)), 0.0, 1.0);
-        let foamAlbedo = vec3f(1.0, 0.66, 0.28);
+        let foamAlbedo = vec3f(0.93, 0.955, 0.99);
         var fc = foamAlbedo * INV_PI * sun * wrapDiffuse(NdotL, 0.72) * shadow;
         fc += foamAlbedo * INV_PI * shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
         fc += snowSubsurface(N, L, V, sun, 0.25, uniforms.sssStrength, 1.4)
@@ -283,43 +268,41 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     }
 
     // ---- reflection --------------------------------------------------------
-    // The warm Fresnel rim keeps the stream legible against a bright desert
-    // sky. Applied after the body terms because it sits *on* the surface:
-    // what it returns never went through the spice, so it stays untinted.
+    // Fresnel on water is the whole reason it looks wet, and at a 13-degree sun
+    // over a bright sky it is the strongest single term in the frame. Applied
+    // after the body terms because it sits *on* the surface: what it returns
+    // never went through the water and is therefore never tinted by it.
     //
-    // Capped at 0.58, short of the full Schlick 1.0 at grazing. This body is
-    // a decimetre through and lit from inside, so letting the reflection
-    // reach unity deletes the volume exactly at the silhouette, the one
-    // place the eye reads the material from. The cap also keeps sky blue
-    // from washing the spice orange out.
+    // Capped at 0.72 rather than run to the full Schlick 1.0 at grazing. A flat
+    // sea does go to a perfect mirror at the horizon, but that limit assumes a
+    // surface you cannot see the far side of. This body is a decimetre through
+    // and lit from inside it, so letting the reflection reach unity deletes the
+    // volume exactly at the silhouette — the one place the eye reads the
+    // material from.
     //
-    // Sand load has to take the *surface* out as well as filling the body in.
-    // A vortex of lifted sand at 0.88 load was still returning a third of the
-    // sky at grazing and running a 0.27 roughness lobe, and it came out
-    // looking like moulded plastic, opaque and polished. A mass of sand
-    // grains in air has no specular surface at all.
-    let F = min(fresnelSchlick(NdotV, vec3f(0.038, 0.030, 0.020)), vec3f(0.58));
-    var skyRefl = textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(mirror), 0.7).rgb;
-    // Warm the reflection on the ribbon and the sweep. Raw sky reflection
-    // carries blue into the rim; spice and thrown sand bounce warm light.
-    skyRefl = mix(skyRefl, skyRefl * vec3f(1.18, 0.80, 0.48),
-                  max(ribbonGlow, sandSheet) * 0.75);
+    // `milkiness` has to take the *surface* out as well as filling the body in.
+    // A vortex of lifted snow at 0.88 milk was still returning a third of the
+    // sky at grazing and running a 0.27 roughness lobe, and it came out looking
+    // like moulded plastic: opaque, which was right, and polished, which was not.
+    // A mass of ice crystals in air has no specular surface at all.
+    let F = min(fresnelSchlick(NdotV, vec3f(0.02)), vec3f(0.72));
+    let skyRefl = textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(mirror), 0.7).rgb;
     color = mix(color, skyRefl, F * (1.0 - foam * 0.7) * (1.0 - input.vMilk * 0.88));
 
-    // Sun glint. A tight warm lobe: the highlight that runs along the top of
-    // an arc and sells its curvature.
+    // Sun glint. A tight lobe, because water is smooth: this is the highlight
+    // that runs along the top of an arc and sells its curvature.
     if (NdotL > 0.0) {
         let H = normalize(V + L);
         let rough = mix(0.055, 0.68, max(foam * 0.55, input.vMilk));
         let D = distributionGGX(clamp(dot(N, H), 0.0, 1.0), rough);
         let Vis = visSmithGGXCorrelated(NdotV, NdotL, rough);
-        let Fs = fresnelSchlick(clamp(dot(V, H), 0.0, 1.0), vec3f(0.038, 0.030, 0.020));
+        let Fs = fresnelSchlick(clamp(dot(V, H), 0.0, 1.0), vec3f(0.02));
         color += sun * D * Vis * Fs * NdotL * shadow;
     }
 
-    // Loose grains on the outer skin catch the sun as points. The sand's own
-    // glint field, at a much finer cell and gated the same way, so the
-    // sparkle on the stream and the sparkle on the dune are one effect.
+    // Shed droplets on the outer skin catch the sun as points. The snow's own
+    // glint field, at a much finer cell and gated the same way, so the sparkle
+    // on the water and the sparkle on the field are the same effect.
     if (uniforms.glintIntensity > 0.001) {
         let g = snowGlints(
             fp, N, V, L, footprint,
@@ -330,65 +313,33 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     }
 
     // ---- spell light -------------------------------------------------------
-    // A spell body lit by its own emitter. This is why a Spice Bloom column
-    // glows from inside against its lit crater.
+    // A spell body lit by its own emitter. This is why a Bloom's column glows
+    // from inside instead of being a dark shape against a lit crater.
     if (uniforms.spellLightCount > 0.5) {
         color += spellLightingSurface(
-            world, N, V, mix(vec3f(0.88, 0.40, 0.10), vec3f(0.94, 0.68, 0.40), input.vMilk),
-            vec3f(0.038, 0.030, 0.020), 0.12, 0.55,
+            world, N, V, mix(vec3f(0.35, 0.62, 0.78), vec3f(0.9), input.vMilk),
+            vec3f(0.02), 0.12, 0.55,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         );
-    }
-
-    // ---- spice emissive: ribbon core and sweep crest seam ------------------
-    // Spice Ribbon carries its own light. A bright core sits face-on, a hot
-    // rim wraps the silhouette, and a pulse travels tailward along vU (u is
-    // distance behind the tip) over a slow breathing swell. The head burns
-    // brightest. Colour stays saturated orange with red far above blue, so
-    // the bloom prefilter spice gate picks it up at modest radiance.
-    if (ribbonGlow > 0.003) {
-        let wave = 0.5 + 0.5 * sin(input.vU * 34.0 - t * 10.0
-                                 + sin(input.vU * 9.0 - t * 3.0) * 1.2);
-        let pulse = wave * wave * wave;
-        let breath = 0.84 + 0.16 * sin(t * 3.4);
-        let head = 1.0 - smoothstep(0.0, 0.20, input.vU);
-        let core = pow(NdotV, 1.6);
-        let rim = pow(1.0 - NdotV, 2.0);
-        let glowAmt = (2.0 * core + 3.4 * pulse * core
-                     + 2.6 * head + 1.3 * rim) * breath;
-        color += vec3f(1.0, 0.30, 0.035) * glowAmt * ribbonGlow
-               * input.vAlpha;
-        // Pale gold heart inside the orange, strongest at the pulse crest.
-        color += vec3f(1.0, 0.62, 0.18) * (pulse * core * 1.1 + head * 0.7)
-               * ribbonGlow * input.vAlpha;
-    }
-    // Sand Sweep keeps a thin spice seam along its crest lip (vQ near 1 on
-    // the sheet), flickering as grains spill over. Matte sand everywhere
-    // else is the contrast that sets the sweep apart from the ribbon.
-    if (sandSheet > 0.003) {
-        let crest = smoothstep(0.70, 0.98, input.vQ);
-        let spill = 0.65 + 0.35 * sin(t * 7.0 + input.vU * 46.0);
-        color += vec3f(1.0, 0.40, 0.07) * crest * spill * 1.7
-               * sandSheet * input.vAlpha;
     }
 
     // ---- opacity -----------------------------------------------------------
     //
     // Nearly opaque, which is the opposite of the obvious answer and is the
-    // single change that made this read as a dense stream.
+    // single change that made this read as water rather than as frosted glass.
     //
-    // Running the alpha off Fresnel, transparent face-on and mirror at
-    // grazing, comes out pale and washed, because the
+    // Running the alpha off Fresnel — transparent face-on, mirror at grazing,
+    // which is what clear water does — comes out pale and washed, because the
     // background is then counted *twice*: once through the refracted sky lookup,
     // which is the physically-placed, dispersed, absorbed version of it, and
     // again through the blend, which is the undistorted version at full
-    // brightness. Over a bright dune field the second one wins. A high
+    // brightness. Over a snow field the second one is white and it wins. A high
     // alpha deletes the duplicate and leaves the refraction as the only path the
     // background takes through the body.
     //
     // What is left for the alpha to do is the ends. The radius tapers to nothing
     // there, so keying opacity to the radius closes the tube on a soft point
-    // and closes on a soft point. That is also why nothing fades
+    // rather than on a ring of visible section. That is also why nothing fades
     // in `u`: `u` means "along the spine" and cannot tell a ribbon's trailing
     // wisp from the symmetric horn of a crescent wave.
     let taper = clamp(input.vRadius / 0.055, 0.0, 1.0);

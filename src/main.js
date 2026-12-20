@@ -1,10 +1,8 @@
 /**
- * SANDWORM: entry point and frame orchestration.
+ * SNOWFLOW — entry point and frame orchestration.
  *
- * Ride a giant sandworm across endless dunes and collect spice blooms.
- * Built on the Snow Flow engine by Noniv, MIT licence.
- * WebGPU only, by design. If the adapter is missing, the boot screen
- * names the failing stage and gives plain next steps.
+ * WebGPU only, by design. No WebGL path, no feature-detect branches: if the
+ * adapter isn't there we say so once and stop.
  */
 
 import { WebGPUEngine } from "@babylonjs/core/Engines/webgpuEngine";
@@ -16,7 +14,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { Vector3, Color3, Color4 } from "@babylonjs/core/Maths/math";
 
 import { registerShaders } from "./shaders/registry.js";
-import { S, onChange, applyPreset } from "./core/settings.js";
+import { S, onChange } from "./core/settings.js";
 import {
     sample, checkSpike, stats, mark, installDrawCounter, endFrameDraws,
 } from "./core/perf.js";
@@ -36,26 +34,6 @@ import { DepthPass } from "./render/depthPass.js";
 import { PostChain } from "./post/postChain.js";
 import { whenReady } from "./core/gpuUtil.js";
 import * as loading from "./core/loading.js";
-import { Sandworm, RIDER_BACK_OFFSET } from "./worm/worm.js";
-import { Hud } from "./game/hud.js";
-import { Compass } from "./game/compass.js";
-import { Objectives } from "./game/objectives.js";
-import { Props } from "./game/props.js";
-import { GameAudio } from "./game/audio.js";
-import { TouchControls } from "./game/touch.js";
-import { DebugPanel } from "./game/debug.js";
-
-// Dev screenshot mode: ?shot=1 auto-rides for repeatable POV captures.
-// It stays out of the player UI and changes nothing without the param.
-const PARAMS = new URLSearchParams(location.search);
-const SHOT = PARAMS.get("shot");
-// Debug hunt for the black scene, Dec 20 2026. ?debug=1 shows the debug
-// panel. ?safe=1 also forces original Snow Flow sun, exposure and post
-// values and hides the new worm, props and objectives, so one click on
-// Anthony machine isolates whether the frame dies in the original engine
-// path or in our additions. F2 toggles the panel any time.
-const DEBUG = PARAMS.get("debug") === "1" || PARAMS.get("safe") === "1";
-const SAFE = PARAMS.get("safe") === "1";
 
 // ------------------------------------------------------- module-scope scratch
 const _vel = new Vector3();
@@ -63,30 +41,12 @@ const _vel = new Vector3();
 async function boot() {
     const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("view"));
 
-    // Quality pick from the title screen, applied before anything builds.
-    applyPreset(window.__SANDWORM_QUALITY || "medium");
-
-    if (SAFE) {
-        // Original Snow Flow values, copied from the reference repo
-        // settings.js. Sand colours stay. Everything else goes home.
-        Object.assign(S, {
-            sunAzimuth: 118, sunElevation: 13.0, sunIntensity: 4.2,
-            sunTempWarm: 1.0, ambientIntensity: 1.0, ambientBlue: 1.0,
-            fogDensity: 0.0072, fogHeightFalloff: 0.045, fogStart: 24,
-            aerialStrength: 1.0, exposure: 0.105, contrast: 1.14,
-            bloomStrength: 0.22, grainStrength: 0.022,
-            sharpenStrength: 0.55, taa: true, ssr: false, dof: false,
-            bloom: true, grain: true, sharpen: true,
-            showLightShafts: true, shaftStrength: 0.30,
-        });
-    }
-
     if (!navigator.gpu) {
         loading.fail("WebGPU is not available in this browser.");
         return;
     }
 
-    await loading.phase("starting WebGPU", 0.05);
+    await loading.phase("creating device", 0.05);
 
     const engine = new WebGPUEngine(canvas, {
         antialias: false, // TAA handles edges; MSAA here would just cost bandwidth
@@ -100,7 +60,7 @@ async function boot() {
         await engine.initAsync();
     } catch (err) {
         console.error(err);
-        loading.fail("WebGPU could not start on this device.");
+        loading.fail("WebGPU device initialisation failed.");
         return;
     }
 
@@ -123,10 +83,10 @@ async function boot() {
     engine.captureGPUFrameTime(true);
     registerShaders();
 
-    await loading.phase("building the desert", 0.12);
+    await loading.phase("building scene", 0.12);
 
     const scene = new Scene(engine);
-    scene.clearColor = new Color4(0.16, 0.10, 0.05, 1);
+    scene.clearColor = new Color4(0.02, 0.03, 0.05, 1);
     scene.autoClear = true;
     // Do NOT clear depth between rendering groups. Babylon clears depth before
     // every group by default; here group 1 is the opaque scene and group 2 is
@@ -140,7 +100,7 @@ async function boot() {
     scene.activeCamera = rig.camera;
 
     // ------------------------------------------------------------------ sky
-    await loading.phase("building the desert sky", 0.2);
+    await loading.phase("integrating atmosphere", 0.2);
     const sky = new Sky(scene);
     sky.mesh.renderingGroupId = 0;
     await sky.solve();
@@ -155,14 +115,14 @@ async function boot() {
     const depthPass = new DepthPass(scene);
 
     // -------------------------------------------------------------- terrain
-    await loading.phase("shaping the dunes", 0.34);
+    await loading.phase("baking heightfield", 0.34);
     const terrain = new Terrain(scene, sky, shadows);
     terrain.mesh.renderingGroupId = 1;
     await terrain.build();
     onChange("showTerrain", (v) => (terrain.mesh.isVisible = v));
     depthPass.registerCaster(terrain.mesh, terrain.makePrepassMaterial());
 
-    await loading.phase("placing the rider", 0.62);
+    await loading.phase("placing character", 0.62);
 
     const character = new CharacterController(terrain);
     character.position.set(0, 0, 0);
@@ -173,14 +133,7 @@ async function boot() {
     onChange("showCharacter", (v) => figure.setVisible(v));
     figure.registerPrepass(depthPass);
 
-    await loading.phase("raising the worm", 0.7);
-    const worm = new Sandworm(scene, sky, shadows);
-    worm.mesh.renderingGroupId = 1;
-    worm.registerShadowCaster();
-    worm.registerPrepass(depthPass);
-    onChange("showCharacter", (v) => worm.setVisible(v));
-
-    // Airborne sand: trench plume, breach spray and ability spray share one pool.
+    // Airborne snow: footfall kick now, the surf plume and spell spray later.
     const spray = new SprayField(scene, terrain, sky, shadows);
 
     // Feet and the surf groove write into the terrain state buffer through here.
@@ -212,51 +165,15 @@ async function boot() {
     const overlay = new Overlay({ rig, character });
     initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
 
-    // Game layer: spice objectives, desert props, HUD, compass, audio, touch.
-    const objectives = new Objectives(scene, terrain);
-    const props = new Props(scene, terrain);
-    const hud = new Hud();
-    const compass = new Compass();
-    const audio = new GameAudio();
-    const touch = new TouchControls(input);
-    canvas.addEventListener("click", () => audio.start());
-    hud.showMessage("Collect 12 spice blooms", 4);
-
-    // Debug panel plus system toggles for the black scene hunt. Safe mode
-    // starts with the new systems hidden, matching the toggle state.
-    const postSaved = {};
-    const debugPanel = new DebugPanel((name, on) => {
-        if (name === "post") {
-            const keys = ["taa", "bloom", "grain", "sharpen", "showLightShafts", "dof", "ssr"];
-            if (!on) for (const k of keys) { postSaved[k] = S[k]; S[k] = false; }
-            else for (const k of keys) if (k in postSaved) S[k] = postSaved[k];
-        } else if (name === "sky") sky.mesh.isVisible = on;
-        else if (name === "terrain") terrain.mesh.isVisible = on;
-        else if (name === "worm") worm.setVisible(on);
-        else if (name === "props") {
-            props.setVisible(on);
-            for (const m of scene.meshes) {
-                if (m.name.startsWith("spice") || m.name.startsWith("bloom")) m.isVisible = on;
-            }
-        } else if (name === "deform") S.deformDepth = on ? 1.0 : 0.0;
-    }, DEBUG);
-    if (SAFE) {
-        debugPanel.setToggle("worm", false);
-        debugPanel.setToggle("props", false);
-    }
-
     // ------------------------------------------------------------- warm-up
     // Everything that can compile, compiles here — behind the loading screen.
-    await loading.phase("warming up the graphics", 0.78);
+    await loading.phase("compiling pipelines", 0.78);
     shadows.update(rig.camera, sky.sunDir);
     sky.render(rig, 0);
     await terrain.warmUp();
     terrain.update(rig.camera.position, character.position, 0);
-    figure.figure.rootOffsetY = RIDER_BACK_OFFSET;
     figure.update(0);
     figure.sync(rig.camera.position);
-    worm.update(0, character, terrain);
-    await worm.warmUp();
     await figure.warmUp();
     spray.update(0, rig.camera.position);
     await spray.warmUp();
@@ -272,7 +189,7 @@ async function boot() {
         await whenReady(passes[i], "post:" + passes[i].name);
     }
 
-    await loading.phase("first frames of sand", 0.92);
+    await loading.phase("warming render targets", 0.92);
     // A few real frames so every render target is allocated and every pipeline
     // has actually been bound at least once.
     for (let i = 0; i < 3; i++) {
@@ -286,11 +203,6 @@ async function boot() {
     // ------------------------------------------------------------- run loop
     let prev = performance.now();
     let time = 0;
-    // The ride and the timer wait for the first click. Before that the
-    // scene renders behind the title and the rider stands still, so the
-    // clock never burns while the player reads the controls.
-    let started = !!SHOT;
-    canvas.addEventListener("click", () => { started = true; });
 
     engine.runRenderLoop(() => {
         const now = performance.now();
@@ -301,32 +213,14 @@ async function boot() {
         time += dt;
 
         pollInput();
-        touch.apply();
-        if (SHOT) { input.moveZ = 1; input.sprint = SHOT === "boost"; }
-        if (input.mutePressed) {
-            const muted = audio.toggleMute();
-            hud.showMessage(muted ? "Sound off" : "Sound on", 1.5);
-        }
-        if (input.restartPressed) {
-            objectives.restart(character);
-            hud.showMessage("Collect 12 spice blooms", 3);
-        }
-        if (input.spellPressed) audio.ability();
-        if (input.breachPressed) { audio.breach(); rig.addTrauma(0.35); }
 
         // Per-system CPU timing. Babylon's WebGPU timestamp queries are
         // whole-frame, so the GPU row is a total and these are not subdivisions
         // of it — the overlay labels them `cpu` for that reason.
         const tFrame = performance.now();
 
-        const gameDt = started ? dt : 0;
-        character.update(gameDt, rig);
+        character.update(dt, rig);
         terrain.heightfield.clampToPlayArea(character.position);
-        if (character.landedPulse) { audio.land(); rig.addTrauma(0.55); }
-        // Rider feet stand on the worm back, grounded and through the breach.
-        figure.figure.rootOffsetY =
-            character.position.y + RIDER_BACK_OFFSET -
-            terrain.heightAt(character.position.x, character.position.z);
         // Pose and simulate before the contact pass: the footprints are stamped
         // at the boot's actual planted position, which only exists once the
         // figure has been solved.
@@ -355,38 +249,6 @@ async function boot() {
         // After the shadow refit, so the figure's uniforms carry this frame's
         // cascade matrices rather than last frame's.
         figure.sync(rig.camera.position);
-        worm.update(dt, character, terrain);
-        const objectiveEvent = objectives.update(gameDt, character);
-        if (objectiveEvent === "collected") {
-            audio.chime();
-            hud.showMessage("Spice " + objectives.spice + " of " + objectives.spiceGoal, 2);
-        } else if (objectiveEvent === "won") {
-            audio.chime();
-            hud.showMessage("The spice is yours. Press R to ride again", 6);
-        } else if (objectiveEvent === "timeup") {
-            hud.showMessage("Time is gone. Press R to ride again", 6);
-        }
-        props.update(dt, character);
-        hud.update({
-            speedKmh: character.speed * 3.6,
-            spice: objectives.spice,
-            spiceGoal: objectives.spiceGoal,
-            timeLeft: objectives.timeLeft,
-            muted: audio.muted,
-        });
-        compass.update(character.facing, objectives.nearestBearing, objectives.nearestDistance);
-        audio.update(dt, character.speed01, character.airborne);
-        debugPanel.update(dtMs / 1000, {
-            speedKmh: character.speed * 3.6,
-            camX: rig.camera.position.x, camY: rig.camera.position.y,
-            camZ: rig.camera.position.z,
-            riderX: character.position.x, riderY: character.position.y,
-            riderZ: character.position.z,
-            groundY: terrain.heightAt(character.position.x, character.position.z),
-            sunElevation: S.sunElevation, sunIntensity: S.sunIntensity,
-            exposure: S.exposure, tonemap: S.tonemap,
-            preset: S.preset, safe: SAFE,
-        });
         // Before the spray: the wake decides where its own lip is, and the
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);
@@ -423,16 +285,14 @@ async function boot() {
     await loading.done();
     setTimeout(() => overlay.resetSpikes(), 800);
 
-    globalThis.SANDWORM = {
+    globalThis.SNOWFLOW = {
         engine, scene, rig, character, figure, contact, spray, wake, spells,
-        overlay, terrain, sky, shadows, post, depthPass, worm,
-        objectives, props, hud, compass, audio,
+        overlay, terrain, sky, shadows, post, depthPass,
         S, input, perfStats: stats,
     };
-    globalThis.SNOWFLOW = globalThis.SANDWORM;
 }
 
 boot().catch((err) => {
     console.error(err);
-    loading.fail("The game could not start.");
+    loading.fail("Startup failed — see console.");
 });

@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// deformSim, the terrain state buffer.
+// deformSim — the terrain state buffer.
 //
 // One full-screen pass per frame, ping-ponged between two RGBA16F targets. It
 // does four jobs in one dispatch, in this order:
@@ -7,27 +7,24 @@
 //   1. scroll   the window follows the player toroidally; texels that just came
 //               into view are zeroed rather than showing whatever was there
 //               half a field away.
-//   2. relax    diffusion + berm slump + decay. This is the sand refill: dry
-//               walls cave in, spoil berms settle toward their angle of
-//               repose, and the trench floor shallows over a couple of
-//               minutes. The scar stays readable well behind the worm, then
-//               the desert takes it back.
-//   3. splat    every brush written this frame: the worm trench, rider
-//               contact, every ability, accumulated additively.
-//   4. clamp    depression bottoms out at worm scale, berms cap.
+//   2. relax    diffusion + berm slump + slow decay. This is the "refill": trails
+//               soften and eventually heal, but slowly enough that a run is still
+//               obviously there a minute later.
+//   3. splat    every brush written this frame — footfalls, the surf wake, every
+//               spell — accumulated additively.
+//   4. clamp    depression bottoms out (you hit packed snow), berms cap.
 //
 // Channels:
 //   R  depression depth, metres, positive = pushed down
 //   G  displaced mass,   metres, positive = piled up. This is the channel that
 //      separates a trail with berms from a flat footprint decal.
-//   B  compression 0..1: packed sand, darker, tighter specular, scatters less
-//   A  crust 0..1: spice-darkened packed crust, smooth and reflective. The
-//      channel keeps its snow-era name in code so brush callers stay stable
+//   B  compression 0..1 — denser, darker, tighter specular, scatters less
+//   A  ice 0..1 — refrozen, smooth and reflective
 //
 // Addressing is toroidal: a texel's UV is fract(worldXZ / size), so the buffer
 // never needs copying when the player moves. The seam therefore sits at the far
-// edge of the 112 m window, past the 45 m fade, where a one-texel bilinear
-// artefact is not resolvable.
+// edge of the window, ~32 m from the player, where a one-texel bilinear artefact
+// is not resolvable.
 // -----------------------------------------------------------------------------
 
 #include<snowNoise>
@@ -52,7 +49,7 @@ uniform center: vec2f;      // window centre this frame, texel-snapped
 uniform prevCenter: vec2f;  // window centre last frame
 uniform size: f32;          // window coverage in metres
 uniform res: f32;           // texels across
-/// Seconds of relaxation to apply *this dispatch*, not the frame time.
+/// Seconds of relaxation to apply *this dispatch* — not the frame time.
 ///
 /// Zero on most frames. See the note above the decay block: a half-float target
 /// cannot represent a per-frame decay this slow, so the relaxation is banked on
@@ -68,7 +65,7 @@ uniform windAngle: f32;
 /// Recover the world position a texel stands for.
 ///
 /// `uv * size` only pins the position modulo the window, so the correct branch is
-/// the one nearest the window centre, which, by construction, is the only one
+/// the one nearest the window centre — which, by construction, is the only one
 /// inside the window at all.
 fn texelWorld(uv: vec2f, centre: vec2f, size: f32) -> vec2f {
     let base = uv * size;
@@ -115,14 +112,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // sqrt(2*D*t): at D = 0.05/s a footprint's rim softens by about 2.5
         // texels (8 cm) over a minute, which is the whole budget.
         //
-        // Loose piled sand slumps far faster than a compacted trench floor, so
-        // the berm channel gets over four times the depression rate. That gap
-        // is what makes the trench soften from its walls inward: berms sag and
-        // spill into the cut while the floor line stays readable. Rates run
-        // roughly five times the snow values, dry sand holds no edge for long.
+        // Loose piled snow slumps faster than a compacted trench floor, so the
+        // berm channel gets three times the depression's rate. That difference is
+        // what makes a trail soften from its edges inward.
         let k = clamp(uniforms.refillRate * dt, 0.0, 1.0);
-        let kDep = min(0.22, 0.020 * k);
-        let kBerm = min(0.22, 0.090 * k);
+        let kDep = min(0.22, 0.004 * k);
+        let kBerm = min(0.22, 0.012 * k);
 
         let lapDep = (xl.r + xr.r + zd.r + zu.r) - 4.0 * dep;
         let lapBerm = (xl.g + xr.g + zd.g + zu.g) - 4.0 * berm;
@@ -137,31 +132,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let wdir = vec2f(sin(uniforms.windAngle), cos(uniforms.windAngle));
         let upwind = uv - wdir * (t * 1.6);
         let uw = textureSampleLevel(prevTex, prevTexSampler, upwind, 0.0);
-        let kAdv = min(0.2, 0.006 * k);
-        dep = mix(dep, uw.r, kAdv * 0.8);
+        let kAdv = min(0.2, 0.002 * k);
+        dep = mix(dep, uw.r, kAdv * 0.6);
         berm = mix(berm, uw.g, kAdv);
 
         // --- slump ----------------------------------------------------------
         // Piled mass falls back into the hole it came out of. Taking the min
         // keeps it mass-conserving and means an isolated berm with no adjacent
-        // depression does not evaporate, it has to diffuse away instead.
+        // depression does not evaporate — it has to diffuse away instead.
         //
-        // Per second, like the diffusion above. At 0.012/s half the shared
-        // mass has fallen back within about a minute, which matches a dry
-        // trench wall caving in behind a passing worm.
-        let r = uniforms.refillRate;
-        let slump = min(berm, dep) * min(0.6, 0.012 * r * dt);
+        // Per second, like the diffusion above.
+        let slump = min(berm, dep) * min(0.6, 0.002 * uniforms.refillRate * dt);
         dep -= slump;
         berm -= slump;
-
-        // --- angle of repose ------------------------------------------------
-        // A spoil berm taller than about 0.38 m stands steeper than dry sand
-        // allows, so the excess settles on its own clock even where the ridge
-        // texel holds little depression for the slump term to trade against.
-        // Excess halves in roughly 25 seconds. Diffusion carries the settled
-        // mass sideways into the trench from there.
-        let excess = max(berm - 0.38, 0.0);
-        berm -= excess * min(0.5, 0.030 * r * dt);
 
         // --- decay ----------------------------------------------------------
         // Time constants, seconds, at refillRate = 1.
@@ -170,13 +153,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         //
         // A 400-second time constant is a per-frame multiply by 0.999985 at
         // 165 FPS. Half float carries an 11-bit significand, so one ULP near 0.5
-        // is a relative 4.9e-4, thirty times *larger* than the 1.5e-5 the decay
+        // is a relative 4.9e-4 — thirty times *larger* than the 1.5e-5 the decay
         // is trying to subtract. Every store therefore lands between two
         // representable values, and because the product is always slightly below
         // the input it consistently resolves to the lower one: the buffer loses a
         // full ULP per frame instead of the sliver it asked for.
         //
-        // That is a decay of 2^-11 per frame, about 8% per second, a ten-second
+        // That is a decay of 2^-11 per frame — about 8% per second, a ten-second
         // half-life, entirely independent of the constant written here and
         // proportional to frame rate. It is why three rounds of retuning these
         // numbers changed the measured decay by nothing at all, and why setting
@@ -184,17 +167,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // solid. Banking the time and spending it in steps of ~0.4 s puts each
         // multiply two ULPs clear of the noise floor, and the constants below now
         // mean what they say.
-        // Sand time constants. The trench floor shallows with a 170 second
-        // constant, so a pass a minute old still reads deep and a pass five
-        // minutes old has mostly healed. Berms go faster at 95 seconds, on
-        // top of diffusion, slump, and repose settling above.
-        dep *= exp(-dt * r / 170.0);
-        berm *= exp(-dt * r / 95.0);
-        comp *= exp(-dt * r / 150.0);
-        // Crust is the one thing here that is meant to feel permanent within a
-        // session. An ability that alters the surface should not visibly fade
-        // while the player watches it.
-        ice *= exp(-dt * r / 500.0);
+        let r = uniforms.refillRate;
+        dep *= exp(-dt * r / 400.0);
+        berm *= exp(-dt * r / 250.0);
+        comp *= exp(-dt * r / 300.0);
+        // Ice is the one thing here that is meant to feel permanent within a
+        // session — a spell that "permanently alters the surface" should not
+        // visibly melt while the player watches it.
+        ice *= exp(-dt * r / 900.0);
     }
 
     // ----------------------------------------------------------------- splat
@@ -225,27 +205,23 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let d = length(q);
         if (d > 1.55) { continue; }
 
-        // Contact detail. A clean analytic bevel at the trench edge is the
-        // tell that reads as "decal"; breaking the rim radius with angular
-        // noise and granulating the berm gives the chunky, crumbling wall a
-        // giant body shoving sand aside would leave.
+        // Contact detail. A clean analytic bevel at the trail edge is the tell
+        // that reads as "decal"; breaking the rim radius with angular noise and
+        // granulating the berm is what gives it the chunky displaced look of the
+        // God of War reference.
         let ang = atan2(q.y, q.x);
-        let wob = 1.0 + c.z * 0.20 * noise2(vec2f(cos(ang), sin(ang)) * 2.7 + c.w);
+        let wob = 1.0 + c.z * 0.22 * noise2(vec2f(cos(ang), sin(ang)) * 2.7 + c.w);
         let dn = d / wob;
 
-        // Depression: a wide flat floor, then a fast shoulder. A worm body
-        // ploughs a floor with a definite wall, it does not dimple. The flat
-        // part runs to 0.55 of the brush radius, wider than the snow groove
-        // profile, so the trench floor reads as a cut channel.
-        let core = 1.0 - smoothstep(0.55, 1.0, dn);
+        // Depression: flat-ish floor, then a fast shoulder. Not a Gaussian —
+        // a boot compresses a floor, it does not dimple.
+        let core = 1.0 - smoothstep(0.42, 1.0, dn);
 
-        // Berm: a broad ring sitting just outside the depression rim, where
-        // the displaced mass actually ends up. The ring is wider and softer
-        // than the snow version, a spoil ridge of loose sand with a rounded
-        // crest. Grain runs stronger for the same reason.
-        let ringD = (dn - 1.08) * 2.6;
+        // Berm: a ring sitting just outside the depression rim, where the
+        // displaced mass actually ends up.
+        let ringD = (dn - 1.04) * 3.4;
         let ring = exp(-ringD * ringD);
-        let grain = 0.62 + 0.76 * (noise2(q * 7.5 + c.w * 3.1) * 0.5 + 0.5);
+        let grain = 0.72 + 0.56 * (noise2(q * 7.5 + c.w * 3.1) * 0.5 + 0.5);
 
         dep += b.z * core;
         berm += b.w * ring * grain;
@@ -254,8 +230,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     }
 
     // ----------------------------------------------------------------- clamp
-    // Depression bottoms out at the worm scale clamp from deformation.js.
-    // Without this, slow riding over one patch would dig an unbounded pit.
+    // Depression bottoms out: below about half a metre you are on packed snow
+    // and nothing more moves. Without this, standing still while surfing would
+    // dig an unbounded pit.
     dep = clamp(dep, 0.0, uniforms.maxDepth);
     berm = clamp(berm, 0.0, uniforms.maxBerm);
     comp = clamp(comp, 0.0, 1.0);
