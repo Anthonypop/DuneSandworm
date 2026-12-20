@@ -384,4 +384,4 @@ const _irrTmp = new Float32Array(3);
 const _wind = new Vector2(0, 1);
 
 /** Fresh snow reflects most of what hits it, slightly more at the blue end. */
-const SAND_ALBEDO = [0.60, 0.44, 0.27];
+const SAND_ALBEDO = [0.62, 0.43, 0.24];

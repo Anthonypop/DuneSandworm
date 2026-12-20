@@ -85,7 +85,7 @@ fn snowSubsurface(
     // first over any appreciable path length. This is the entire reason snow
     // shadows are blue rather than merely dark.
     let shallowTint = vec3f(1.0, 0.90, 0.76);
-    let deepTint = vec3f(0.98, 0.66, 0.42);
+    let deepTint = vec3f(1.0, 0.62, 0.36);
     let tint = mix(shallowTint, deepTint, clamp(thickness * radius, 0.0, 1.0));
 
     // Lobe width and amplitude both key off thickness, and both run the

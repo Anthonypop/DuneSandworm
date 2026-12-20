@@ -252,7 +252,7 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // warm case is added back afterwards by the forward lobe.
     let grazing = 1.0 - smoothstep(0.0, 0.26, abs(rayDir.y));
     let pale = dot(col, vec3f(0.30, 0.42, 0.28));
-    col = mix(col, vec3f(pale) * vec3f(1.06, 1.0, 0.90), grazing * 0.82);
+    col = mix(col, vec3f(pale) * vec3f(1.10, 1.0, 0.84), grazing * 0.82);
 
     return col;
 }
