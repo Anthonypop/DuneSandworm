@@ -155,6 +155,7 @@ async function boot() {
     );
     // Every surface a spell can light.
     const worm = new Sandworm(scene, sky, shadows, character, terrain);
+    worm.spray = spray;
     worm.registerPrepass(depthPass);
     spells.addConsumers(
         terrain.material, figure.bodyMat, figure.clothMat,

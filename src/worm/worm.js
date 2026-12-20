@@ -41,6 +41,7 @@ export class Sandworm {
     this.prepassMat = null;
     this._time = 0; this._mouth = 0; this._seeded = false; this._warned = false;
     this._emerge = 0; // 0 underground hidden, 1 fully riding. Surf-gated.
+    this._speed01 = 0; this._lean = 0; this.spray = null;
     this._camPos = new Vector3();
     this._head = new Vector3(0, 0, 0);
     this._history = []; // head path, newest first, [x,y,z]
@@ -200,7 +201,7 @@ export class Sandworm {
       const dl = Math.max(Math.sqrt(dirx*dirx+dirz*dirz), 1e-6);
       dirx/=dl; dirz/=dl;
       const rx = dirz, rz = -dirx;
-      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * Math.min(arc/14, 1);
+      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc/14, 1);
       x += rx * sway; z += rz * sway;
       y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1);
       const o = i*4;
@@ -208,7 +209,8 @@ export class Sandworm {
       const o1=(STATIONS+i)*4;
       this._texData[o1]=rx; this._texData[o1+1]=0; this._texData[o1+2]=rz; this._texData[o1+3]=1;
       const o2=(STATIONS*2+i)*4;
-      this._texData[o2]=0; this._texData[o2+1]=1; this._texData[o2+2]=0; this._texData[o2+3]=this._mouth;
+      const bank = -this._lean * 0.5 * this._emerge;
+      this._texData[o2]=rx*bank; this._texData[o2+1]=1; this._texData[o2+2]=rz*bank; this._texData[o2+3]=this._mouth;
     }
     return true;
   }
@@ -222,7 +224,7 @@ export class Sandworm {
       && Number.isFinite(ch.position.z) && Number.isFinite(ch.facing) && Number.isFinite(ch.speed);
     if (!valid) { this.sync(); return; }
     const surfWant = ch.surfActive ? 1 : 0;
-    const eRate = surfWant > this._emerge ? 2.0 : 2.6;
+    const eRate = surfWant > this._emerge ? 1.25 : 1.9; // slowly appears when sliding
     if (surfWant === 1 && !this._wasSurf) this._history.length = 0; // fresh press, align body to facing
     this._wasSurf = surfWant === 1;
     this._emerge += (surfWant - this._emerge) * (1 - Math.exp(-eRate * simDt));
@@ -253,6 +255,24 @@ export class Sandworm {
     }
     this._head.set(hx, hy, hz);
     const speed01 = Number.isFinite(ch.speed01) ? Math.min(Math.max(ch.speed01,0),1) : 0;
+    this._speed01 = speed01;
+    this._lean = Number.isFinite(ch.lean) ? Math.min(Math.max(ch.lean,-1),1) : 0;
+    // Staged breach spray: bulge stage throws sand ahead of the head,
+    // crown stage throws a curtain along the rising body.
+    if (this.spray && this._emerge > 0.08 && this._emerge < 0.92) {
+      const fx2 = Math.sin(ch.facing), fz2 = Math.cos(ch.facing);
+      const n = this._emerge < 0.45 ? 3 : 5;
+      for (let k = 0; k < n; k++) {
+        const along = 13 - Math.random() * 16;
+        const px2 = ch.position.x + fx2 * along + (Math.random()-0.5) * 3.4;
+        const pz2 = ch.position.z + fz2 * along + (Math.random()-0.5) * 3.4;
+        const gy = this.terrain.heightAt(px2, pz2);
+        if (!Number.isFinite(gy)) continue;
+        this.spray.emit(px2, gy + 0.25, pz2,
+          (Math.random()-0.5) * 2.4, 2.2 + Math.random() * 3.2 * (0.5 + speed01),
+          (Math.random()-0.5) * 2.4, 0.5 + Math.random() * 0.8, 0.9, 0, 0.6);
+      }
+    }
     this._mouth += ((0.25 + speed01*0.75) - this._mouth) * Math.min(simDt*3, 1);
     if (this._writeSpine()) this._upload();
     this.sync();
