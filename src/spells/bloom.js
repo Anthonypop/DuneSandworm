@@ -184,11 +184,11 @@ export class Bloom {
         // than a bright column standing on dark ground.
         ctx.lights.add(
             this.x, this.y + 0.35, this.z,
-            11.0, 0.44, 0.78, 1.0, 22.0 * env
+            11.0, 1.0, 0.42, 0.10, 22.0 * env
         );
         ctx.lights.add(
             this.x + this._leanX * top * 0.5, this.y + top * 0.92, this.z + this._leanZ * top * 0.5,
-            7.5, 0.55, 0.82, 1.0, 9.0 * env
+            7.5, 1.0, 0.58, 0.18, 9.0 * env
         );
     }
 

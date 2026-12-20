@@ -12,3 +12,4 @@ Next: parent screenshot gate for Step 2b plus Step 3, then Step 4a push, Step 5 
 Round 7, Dec 20 2026. Step 2b plus Step 3 screenshot gate PASSED in Anthony Chrome 19:01 HKT: SANDWORM title, sand dunes golden ridges, hooded character, deep footprint track, no black scene. Hint text minor watch item.
 Step 4a stillsuit palette pushing now, gate pending parent screenshot.
 Step 5 wake/trench recolour pushing, gate pending. Step 4a commit c0f3038.
+Step 6 spells rename/recolour pushing, gate pending. Step 5 commit eb53fd1. Names: Crescent Surge, Spice Lash, Spice Blow, Spice Shards, Dust Devil.

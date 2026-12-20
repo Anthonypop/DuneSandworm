@@ -87,7 +87,7 @@ uniform spellLightCount: f32;
 /// this is a little stronger so a hand-sized crystal shows the colour a
 /// glacier-sized one really would — but not so strong that the whole formation
 /// saturates to one flat blue, which is what 4.2 in red did.
-const ICE_ABSORB: vec3f = vec3f(2.35, 0.60, 0.24);
+const ICE_ABSORB: vec3f = vec3f(0.18, 0.85, 3.10);
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -161,7 +161,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // The 1/PI belongs in front of a scattering lobe; see the same note in the
     // water material, where leaving it out clipped the whole body to white.
     let through = backScatter(N, L, V, 0.42, 2.2, 1.0);
-    let deepTint = mix(vec3f(0.42, 0.74, 1.0), vec3f(0.86, 0.95, 1.0), exp(-path * 2.5));
+    let deepTint = mix(vec3f(1.0, 0.36, 0.05), vec3f(1.0, 0.72, 0.28), exp(-path * 2.5));
     color += sun * INV_PI * deepTint * through * uniforms.sssStrength * 1.6
            * mix(0.25, 1.0, shadow);
 
@@ -172,7 +172,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // ---- frosted skin -------------------------------------------------------
     if (frost > 0.002) {
-        let fa = vec3f(0.88, 0.915, 0.965);
+        let fa = vec3f(0.82, 0.57, 0.30);
         var fc = fa * INV_PI * sun * wrapDiffuse(NdotL, 0.62) * shadow;
         fc += fa * INV_PI * shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
         fc += snowSubsurface(N, L, V, sun, 0.4, uniforms.sssStrength, 1.3)
@@ -204,7 +204,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     if (uniforms.spellLightCount > 0.5) {
         color += spellLightingSurface(
-            world, N, V, mix(vec3f(0.3, 0.6, 0.85), vec3f(0.88), frost),
+            world, N, V, mix(vec3f(0.92, 0.44, 0.10), vec3f(0.88, 0.62, 0.36), frost),
             vec3f(0.021), rough, 0.5,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         );

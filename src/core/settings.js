@@ -172,12 +172,12 @@ export const SCHEMA = [
         ],
     },
     {
-        group: "Spells",
+        group: "Abilities",
         items: [
-            { k: "showSpells", l: "Spells", t: "b" },
-            { k: "spellLight", l: "Spell light", t: "f", min: 0, max: 3, step: 0.01 },
-            { k: "spellSpray", l: "Spell spray", t: "f", min: 0, max: 2.5, step: 0.01 },
-            { k: "waterDepthTint", l: "Water depth", t: "f", min: 0, max: 3, step: 0.01 },
+            { k: "showSpells", l: "Abilities", t: "b" },
+            { k: "spellLight", l: "Ability light", t: "f", min: 0, max: 3, step: 0.01 },
+            { k: "spellSpray", l: "Ability spray", t: "f", min: 0, max: 2.5, step: 0.01 },
+            { k: "waterDepthTint", l: "Spice depth", t: "f", min: 0, max: 3, step: 0.01 },
         ],
     },
     {

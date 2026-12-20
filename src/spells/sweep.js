@@ -187,7 +187,7 @@ export class Sweep {
         // is cutting rather than lighting it from above.
         ctx.lights.add(
             px, py + height * 0.55, pz,
-            9.5, 0.42, 0.74, 1.0, 13.0 * env
+            9.5, 1.0, 0.55, 0.22, 13.0 * env
         );
 
         this._plough(travelled, env);

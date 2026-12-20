@@ -103,7 +103,7 @@ uniform spellLightCount: f32;
 /// length, because it is glacial melt full of entrained snow rather than a
 /// swimming pool. These coefficients put the same tint at a tenth of the path
 /// length.
-const WATER_ABSORB: vec3f = vec3f(3.40, 0.72, 0.34);
+const WATER_ABSORB: vec3f = vec3f(0.30, 1.05, 3.30);
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
@@ -223,7 +223,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // underneath could show through it. Exactly the failure the spray's forward
     // scatter had, for exactly the same reason.
     let inScatter = backScatter(N, L, V, 0.55, 2.6, 1.0);
-    let scatterTint = mix(vec3f(0.40, 0.80, 1.0), vec3f(0.72, 0.94, 1.0), exp(-path * 1.6));
+    let scatterTint = mix(vec3f(1.0, 0.34, 0.05), vec3f(1.0, 0.70, 0.32), exp(-path * 1.6));
     color += sun * INV_PI * scatterTint * inScatter
            * (0.55 + 1.3 * input.vMilk) * uniforms.sssStrength
            * mix(0.30, 1.0, shadow);
@@ -240,7 +240,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // transparency rather than tinting it, and the two coexist the way real
     // slush does.
     if (input.vMilk > 0.002) {
-        let slushAlbedo = vec3f(0.86, 0.90, 0.96);
+        let slushAlbedo = vec3f(0.80, 0.53, 0.26);
         let d = wrapDiffuse(NdotL, 0.62);
         var slush = slushAlbedo * INV_PI * sun * d * shadow;
         slush += slushAlbedo * INV_PI * shIrradiance(N, uniforms.shR)
@@ -259,7 +259,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let fn2 = noise2(fp * 22.0 + vec2f(t * 1.7, -t * 1.1)) * 0.5 + 0.5;
         let fn3 = noise2(fp * 61.0 - vec2f(t * 3.3, t * 2.1)) * 0.5 + 0.5;
         foam = clamp(foam * (0.35 + 1.5 * fn2 * (0.5 + 0.7 * fn3)), 0.0, 1.0);
-        let foamAlbedo = vec3f(0.93, 0.955, 0.99);
+        let foamAlbedo = vec3f(1.0, 0.66, 0.28);
         var fc = foamAlbedo * INV_PI * sun * wrapDiffuse(NdotL, 0.72) * shadow;
         fc += foamAlbedo * INV_PI * shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
         fc += snowSubsurface(N, L, V, sun, 0.25, uniforms.sssStrength, 1.4)
@@ -317,7 +317,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // from inside instead of being a dark shape against a lit crater.
     if (uniforms.spellLightCount > 0.5) {
         color += spellLightingSurface(
-            world, N, V, mix(vec3f(0.35, 0.62, 0.78), vec3f(0.9), input.vMilk),
+            world, N, V, mix(vec3f(0.88, 0.40, 0.10), vec3f(0.94, 0.68, 0.40), input.vMilk),
             vec3f(0.02), 0.12, 0.55,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         );
