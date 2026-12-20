@@ -23,3 +23,5 @@ Round 8 headcount: workflow sandworm-round8-100 launched, 100 employees across 4
 Step 4b scarf commit eda2679 pushed, gate pending parent screenshot.
 Lash check: original Ribbon is a held cast, spellSystem polls spellHeld2, tap gives tiny puff by design. Capture artefact, no code change. Hint wording candidate for later UI step: hold 2 lash.
 Step 7a worm beauty pushing: parked 63 m segmented worm beside spawn, mouth, teeth, ring grooves, spine NaN guard, warmUp gate. Gate pending.
+Step 7a worm beauty commit 62bbbad pushed, gate pending.
+Step 7b worm shadow pushing: depth vertex reuses wormSkinPoint, 2 cascades, terrainDepth fragment. Gate pending.

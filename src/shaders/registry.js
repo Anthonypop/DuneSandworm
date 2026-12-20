@@ -68,6 +68,7 @@ import wakePrepassFrag from "./wakePrepass.fragment.wgsl?raw";
 import crystalPrepassVert from "./crystalPrepass.vertex.wgsl?raw";
 import wormVert from "./worm.vertex.wgsl?raw";
 import wormFrag from "./worm.fragment.wgsl?raw";
+import wormDepthVert from "./wormDepth.vertex.wgsl?raw";
 
 
 const INCLUDES = {
@@ -135,6 +136,7 @@ const SHADERS = {
     crystalPrepassVertexShader: crystalPrepassVert,
     wormVertexShader: wormVert,
     wormPixelShader: wormFrag,
+    wormDepthVertexShader: wormDepthVert,
 };
 
 let registered = false;

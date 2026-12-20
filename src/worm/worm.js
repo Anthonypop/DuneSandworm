@@ -13,7 +13,7 @@ import { buildWormMesh, WORM_LENGTH } from "./wormGeometry.js";
 
 const STATIONS = 96;
 const WORM_CASCADES = 2;
-export const WORM_SHADOW = false; // Step 7b flips this
+export const WORM_SHADOW = true; // Step 7b
 export const WORM_PREPASS = false; // Step 7c flips this
 const _splits = new Vector4();
 const ALBEDO = new Float32Array([
