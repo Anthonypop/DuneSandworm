@@ -20,3 +20,6 @@ Next: parent screenshot gate on live link, then push 4b, then worm slices 7a bea
 Round 8, Dec 20 2026. Steps 4a, 5, 6 screenshot gate PASSED in Anthony Chrome 19:19-19:22 HKT: dark stillsuit, burnt-orange sash, warm trench, hint exact, Surge/Blow/Shards/Devil amber with no hard clipping, no black scene. Watch: Lash barely visible in stills, spray wall unverified, Blow core nearest clipping.
 Step 4b scarf streaming panel pushing now, build passes, gate pending parent screenshot (speed plus carve, tail twist/collapse watch).
 Round 8 headcount: workflow sandworm-round8-100 launched, 100 employees across 4b gate, lash, worm 7a/7b/7c, riding, spice, audio, max shaders, QA.
+Step 4b scarf commit eda2679 pushed, gate pending parent screenshot.
+Lash check: original Ribbon is a held cast, spellSystem polls spellHeld2, tap gives tiny puff by design. Capture artefact, no code change. Hint wording candidate for later UI step: hold 2 lash.
+Step 7a worm beauty pushing: parked 63 m segmented worm beside spawn, mouth, teeth, ring grooves, spine NaN guard, warmUp gate. Gate pending.

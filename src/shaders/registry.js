@@ -25,6 +25,7 @@ import waterLib from "./lib/water.wgsl?raw";
 import crystalLib from "./lib/crystal.wgsl?raw";
 import postCommonLib from "./lib/postCommon.wgsl?raw";
 import ridgeLib from "./lib/ridge.wgsl?raw";
+import wormLib from "./lib/worm.wgsl?raw";
 
 import heightBakeFrag from "./heightBake.fragment.wgsl?raw";
 import auxBakeFrag from "./auxBake.fragment.wgsl?raw";
@@ -65,6 +66,8 @@ import clothPrepassVert from "./clothPrepass.vertex.wgsl?raw";
 import wakePrepassVert from "./wakePrepass.vertex.wgsl?raw";
 import wakePrepassFrag from "./wakePrepass.fragment.wgsl?raw";
 import crystalPrepassVert from "./crystalPrepass.vertex.wgsl?raw";
+import wormVert from "./worm.vertex.wgsl?raw";
+import wormFrag from "./worm.fragment.wgsl?raw";
 
 
 const INCLUDES = {
@@ -82,6 +85,7 @@ const INCLUDES = {
     snowCrystal: crystalLib,
     snowPostCommon: postCommonLib,
     snowRidge: ridgeLib,
+    snowWorm: wormLib,
 };
 
 const SHADERS = {
@@ -129,6 +133,8 @@ const SHADERS = {
     wakePrepassVertexShader: wakePrepassVert,
     wakePrepassPixelShader: wakePrepassFrag,
     crystalPrepassVertexShader: crystalPrepassVert,
+    wormVertexShader: wormVert,
+    wormPixelShader: wormFrag,
 };
 
 let registered = false;

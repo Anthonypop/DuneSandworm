@@ -26,6 +26,7 @@ import { SnowContact } from "./character/snowContact.js";
 import { SprayField } from "./vfx/particles.js";
 import { SurfWake } from "./vfx/surfWake.js";
 import { SpellSystem } from "./spells/spellSystem.js";
+import { Sandworm } from "./worm/worm.js";
 import { Overlay } from "./ui/overlay.js";
 import { Sky } from "./render/sky.js";
 import { ShadowSystem } from "./render/shadows.js";
@@ -151,9 +152,11 @@ async function boot() {
         scene, sky, shadows, terrain, character, figure.figure, rig, spray
     );
     // Every surface a spell can light.
+    const worm = new Sandworm(scene, sky, shadows, character, terrain);
+    worm.registerPrepass(depthPass);
     spells.addConsumers(
         terrain.material, figure.bodyMat, figure.clothMat,
-        wake.material, spray.material
+        wake.material, spray.material, worm.material
     );
     spells.registerPrepass(depthPass);
 
@@ -178,6 +181,7 @@ async function boot() {
     spray.update(0, rig.camera.position);
     await spray.warmUp();
     await wake.warmUp();
+    await worm.warmUp();
     await spells.warmUp(
         character.position.x + 3, character.position.y, character.position.z + 3
     );
@@ -252,6 +256,7 @@ async function boot() {
         // Before the spray: the wake decides where its own lip is, and the
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);
+        worm.update(dt, rig.camera.position);
         spray.update(dt, rig.camera.position);
         const tVfx = performance.now();
 
@@ -286,7 +291,7 @@ async function boot() {
     setTimeout(() => overlay.resetSpikes(), 800);
 
     globalThis.SNOWFLOW = {
-        engine, scene, rig, character, figure, contact, spray, wake, spells,
+        engine, scene, rig, character, figure, contact, spray, wake, worm, spells,
         overlay, terrain, sky, shadows, post, depthPass,
         S, input, perfStats: stats,
     };
