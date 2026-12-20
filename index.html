@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="description" content="SANDWORM. Ride the great worm across endless dunes, gather spice, and breach the sand." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%231a0f06'/%3E%3Cpath d='M16 4 L28 16 L16 28 L4 16 Z' fill='%23e8762c'/%3E%3C/svg%3E" />
+<title>SANDWORM</title>
+<style>
+    :root {
+        /* Sand, ink, and spice orange. */
+        --ink:         #160e08;
+        --ink-2:       #241609;
+        --sand:        #ecdcba;
+        --sand-dim:    #c2a87e;
+        --sand-faint:  #97835f;
+        --spice:       #e8762c;
+        --spice-bright:#ff9a3d;
+        --line:        rgba(236, 220, 186, 0.22);
+        --serif: Georgia, "Iowan Old Style", "Palatino Linotype",
+                 "Book Antiqua", "Times New Roman", Times, serif;
+        --sans: ui-sans-serif, system-ui, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--ink);
+        color: var(--sand);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+    }
+
+    #view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        outline: none;
+        touch-action: none;
+    }
+
+    /* ---------------------------------------------------------------- boot */
+
+    #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        overflow-y: auto;
+        padding: 44px 20px;
+        background:
+            radial-gradient(90% 62% at 50% 28%, rgba(232, 118, 44, 0.20) 0%, rgba(232, 118, 44, 0) 62%),
+            radial-gradient(125% 95% at 50% 42%, #3b2512 0%, #211407 55%, #120b06 100%);
+        transition: opacity 900ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    #boot.gone { opacity: 0; pointer-events: none; }
+
+    /* One low dune ridge along the foot of the screen. */
+    #boot::before {
+        content: "";
+        position: absolute;
+        left: -25%;
+        right: -25%;
+        bottom: -42vh;
+        height: 58vh;
+        border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+        border-top: 1px solid rgba(255, 154, 61, 0.28);
+        background: linear-gradient(180deg, rgba(59, 37, 18, 0.55), rgba(18, 11, 6, 0.92) 55%);
+        pointer-events: none;
+    }
+
+    /* Faint drifting grain so the boot screen is never a flat fill. */
+    #boot::after {
+        content: "";
+        position: absolute;
+        inset: -50%;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+        opacity: 0.04;
+        mix-blend-mode: screen;
+        animation: drift 24s linear infinite;
+        pointer-events: none;
+    }
+
+    @keyframes drift {
+        from { transform: translate3d(0, 0, 0); }
+        to   { transform: translate3d(-160px, -160px, 0); }
+    }
+
+    .boot-inner {
+        position: relative;
+        z-index: 1;
+        margin: auto;
+        width: min(680px, 100%);
+        text-align: center;
+    }
+
+    .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 10px;
+        letter-spacing: 0.42em;
+        text-indent: 0.42em;
+        text-transform: uppercase;
+        color: var(--sand-faint);
+        opacity: 0;
+        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
+    }
+
+    .eyebrow::before,
+    .eyebrow::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+    }
+
+    .wordmark {
+        margin-top: 0.32em;
+        font-family: var(--serif);
+        font-size: clamp(30px, 8.5vw, 68px);
+        font-weight: 500;
+        letter-spacing: 0.30em;
+        text-indent: 0.30em; /* optical re-centre against the trailing track */
+        color: var(--sand);
+        text-shadow: 0 2px 34px rgba(232, 118, 44, 0.35);
+        opacity: 0;
+        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 160ms forwards;
+    }
+
+    .tagline {
+        margin-top: 0.9em;
+        font-family: var(--serif);
+        font-size: clamp(16px, 2.6vw, 20px);
+        font-style: italic;
+        letter-spacing: 0.05em;
+        color: var(--sand-dim);
+        opacity: 0;
+        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 420ms forwards;
+    }
+
+    .rule {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: min(420px, 82%);
+        margin: 2em auto 0;
+        opacity: 0;
+        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 560ms forwards;
+    }
+
+    .rule::before,
+    .rule::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+    }
+
+    .rule span {
+        width: 6px;
+        height: 6px;
+        transform: rotate(45deg);
+        background: var(--spice);
+    }
+
+    @keyframes rise {
+        from { opacity: 0; transform: translate3d(0, 14px, 0); }
+        to   { opacity: 1; transform: none; }
+    }
+
+    .bar {
+        position: relative;
+        margin: 2.4em auto 0;
+        width: min(520px, 100%);
+        height: 3px;
+        background: rgba(236, 220, 186, 0.28);
+        overflow: hidden;
+    }
+
+    .bar-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 0%;
+        background: linear-gradient(90deg, transparent, var(--spice) 55%, var(--spice-bright));
+        box-shadow: 0 0 14px rgba(232, 118, 44, 0.65);
+        transition: width 380ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .phase {
+        margin-top: 1.4em;
+        height: 1em;
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        text-indent: 0.24em;
+        text-transform: uppercase;
+        color: var(--sand-faint);
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* -------------------------------------------------------- quality picker */
+
+    /* The picker sits in normal flow below the bar, so it stays clear of
+       the bar and stays clickable while the world loads. */
+    .quality {
+        margin-top: 2.6em;
+        opacity: 0;
+        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 700ms forwards;
+    }
+
+    .quality-label {
+        font-size: 10px;
+        letter-spacing: 0.42em;
+        text-indent: 0.42em;
+        text-transform: uppercase;
+        color: var(--sand-faint);
+    }
+
+    .quality-buttons {
+        display: inline-flex;
+        margin-top: 14px;
+    }
+
+    .quality-buttons button {
+        appearance: none;
+        margin-left: -1px;
+        padding: 10px 24px 10px calc(24px + 0.28em);
+        border: 1px solid var(--line);
+        background: rgba(22, 14, 8, 0.55);
+        color: var(--sand-dim);
+        font-family: var(--serif);
+        font-size: 13px;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: color 180ms ease, border-color 180ms ease, background 180ms ease;
+    }
+
+    .quality-buttons button:first-child { margin-left: 0; border-radius: 2px 0 0 2px; }
+    .quality-buttons button:last-child { border-radius: 0 2px 2px 0; }
+
+    .quality-buttons button:hover {
+        color: var(--sand);
+        border-color: rgba(255, 154, 61, 0.65);
+        position: relative;
+        z-index: 1;
+    }
+
+    .quality-buttons button.selected {
+        background: var(--spice);
+        border-color: var(--spice);
+        color: #1c1006;
+        font-weight: 700;
+        position: relative;
+        z-index: 1;
+    }
+
+    .quality-buttons button:focus-visible,
+    .low-button:focus-visible {
+        outline: 2px solid var(--spice-bright);
+        outline-offset: 3px;
+    }
+
+    .quality-note {
+        margin-top: 12px;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        color: var(--sand-faint);
+    }
+
+    /* --------------------------------------------------------- controls card */
+
+    .controls {
+        margin: 2.2em auto 0;
+        width: min(560px, 100%);
+        padding: 20px 24px 22px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: rgba(22, 14, 8, 0.58);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        text-align: left;
+        opacity: 0;
+        animation: rise 1200ms cubic-bezier(0.16, 1, 0.3, 1) 840ms forwards;
+    }
+
+    .controls h2 {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        font-family: var(--serif);
+        font-size: 12px;
+        font-weight: 500;
+        letter-spacing: 0.42em;
+        text-indent: 0.42em;
+        text-transform: uppercase;
+        color: var(--sand);
+        text-align: center;
+    }
+
+    .controls h2::before,
+    .controls h2::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line);
+    }
+
+    .controls dl {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 34px;
+        row-gap: 10px;
+        margin-top: 18px;
+    }
+
+    .controls dl > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+    }
+
+    .controls dt { flex: none; }
+
+    .controls kbd {
+        display: inline-block;
+        padding: 3px 8px;
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: rgba(236, 220, 186, 0.06);
+        color: var(--sand);
+        font-family: var(--sans);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .controls dd {
+        font-size: 12.5px;
+        letter-spacing: 0.08em;
+        color: var(--sand-dim);
+        text-align: right;
+    }
+
+    @media (max-width: 460px) {
+        #boot { padding: 32px 16px; }
+        .controls { padding: 18px 16px 20px; }
+        .controls dl { column-gap: 20px; }
+        .controls dd { font-size: 11.5px; }
+        .quality-buttons button { padding: 9px 16px 9px calc(16px + 0.28em); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        #boot::after { animation: none; }
+        .eyebrow, .wordmark, .tagline, .rule, .quality, .controls {
+            animation: none;
+            opacity: 1;
+        }
+    }
+
+    /* --------------------------------------------------------- hard failure */
+
+    #nogpu {
+        position: fixed;
+        inset: 0;
+        z-index: 200;
+        display: none;
+        place-items: center;
+        overflow-y: auto;
+        padding: 2rem;
+        background:
+            radial-gradient(90% 62% at 50% 28%, rgba(232, 118, 44, 0.16) 0%, rgba(232, 118, 44, 0) 62%),
+            radial-gradient(125% 95% at 50% 42%, #2e1c0d 0%, #1a1007 55%, #120b06 100%);
+        color: var(--sand-dim);
+        font-size: 14px;
+        line-height: 1.7;
+    }
+
+    #nogpu.show { display: grid; }
+
+    .nogpu-inner {
+        width: min(560px, 100%);
+        margin: auto;
+        text-align: center;
+    }
+
+    .nogpu-eyebrow {
+        font-family: var(--serif);
+        font-size: 13px;
+        letter-spacing: 0.5em;
+        text-indent: 0.5em;
+        color: var(--sand-faint);
+    }
+
+    /* The loading driver writes the failing stage into this element. */
+    #nogpu b {
+        display: block;
+        margin-top: 1em;
+        font-family: var(--serif);
+        font-size: clamp(21px, 4vw, 27px);
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        line-height: 1.35;
+        color: var(--sand);
+    }
+
+    #nogpu p { margin-top: 1.2em; }
+
+    #nogpu ol {
+        margin: 1.2em auto 0;
+        width: min(470px, 100%);
+        padding-left: 1.4em;
+        text-align: left;
+    }
+
+    #nogpu li { margin-top: 0.7em; padding-left: 0.3em; }
+    #nogpu li::marker { color: var(--spice-bright); font-family: var(--serif); }
+
+    .low-button {
+        appearance: none;
+        margin-top: 1.8em;
+        padding: 11px 26px 11px calc(26px + 0.22em);
+        border: 1px solid var(--spice);
+        border-radius: 2px;
+        background: transparent;
+        color: var(--spice-bright);
+        font-family: var(--serif);
+        font-size: 13px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: background 180ms ease, color 180ms ease;
+    }
+
+    .low-button:hover,
+    .low-button.selected {
+        background: var(--spice);
+        color: #1c1006;
+    }
+
+    /* ------------------------------------------------------------- hint */
+
+    #hint {
+        position: fixed;
+        left: 50%;
+        bottom: 38px;
+        z-index: 50;
+        transform: translateX(-50%);
+        padding: 9px 18px 9px calc(18px + 0.24em);
+        border: 1px solid var(--line);
+        border-radius: 2px;
+        background: rgba(22, 14, 8, 0.55);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        color: var(--sand);
+        text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 700ms ease;
+    }
+
+    #hint.show { opacity: 1; }
+</style>
+</head>
+<body>
+    <canvas id="view" tabindex="0"></canvas>
+
+    <div id="hint">Click to ride &nbsp;·&nbsp; W boost &nbsp;·&nbsp; Space breach</div>
+
+    <div id="boot">
+        <div class="boot-inner">
+            <div class="eyebrow">The desert is calling</div>
+            <div class="wordmark">SANDWORM</div>
+            <div class="tagline">Ride the great worm across endless dunes.</div>
+            <div class="rule" aria-hidden="true"><span></span></div>
+
+            <div class="bar"><div class="bar-fill" id="boot-bar"></div></div>
+            <div class="phase" id="boot-phase">Summoning the worm</div>
+
+            <div class="quality">
+                <div class="quality-label">Quality</div>
+                <div class="quality-buttons" role="group" aria-label="Quality">
+                    <button type="button" data-quality="low" aria-pressed="false">Low</button>
+                    <button type="button" data-quality="medium" aria-pressed="true" class="selected">Medium</button>
+                    <button type="button" data-quality="high" aria-pressed="false">High</button>
+                </div>
+                <div class="quality-note">Your pick is saved for the next load.</div>
+            </div>
+
+            <section class="controls" aria-label="Controls">
+                <h2>Controls</h2>
+                <dl>
+                    <div><dt><kbd>W</kbd></dt><dd>boost</dd></div>
+                    <div><dt><kbd>S</kbd></dt><dd>brake</dd></div>
+                    <div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>steer</dd></div>
+                    <div><dt><kbd>Mouse</kbd></dt><dd>look</dd></div>
+                    <div><dt><kbd>Shift</kbd></dt><dd>sprint</dd></div>
+                    <div><dt><kbd>Space</kbd></dt><dd>breach</dd></div>
+                    <div><dt><kbd>1</kbd> to <kbd>5</kbd></dt><dd>abilities</dd></div>
+                    <div><dt><kbd>F1</kbd></dt><dd>settings</dd></div>
+                    <div><dt><kbd>M</kbd></dt><dd>mute</dd></div>
+                    <div><dt><kbd>R</kbd></dt><dd>restart</dd></div>
+                </dl>
+            </section>
+        </div>
+    </div>
+
+    <div id="nogpu">
+        <div class="nogpu-inner">
+            <div class="nogpu-eyebrow">SANDWORM</div>
+            <b>WebGPU could not start in this browser.</b>
+            <p>Three quick checks usually fix this:</p>
+            <ol>
+                <li>Open this page in Chrome or Edge on a desktop computer.</li>
+                <li>Turn on hardware acceleration. Open the browser Settings, choose System, and switch on graphics acceleration. Restart the browser after changing it.</li>
+                <li>Reload this page. Try Low quality on slower graphics hardware. The button below saves that pick and reloads the page for you.</li>
+            </ol>
+            <button type="button" class="low-button" data-quality="low" data-reload="true" aria-pressed="false">Use Low quality and reload</button>
+        </div>
+    </div>
+
+    <script>
+        // Quality picker. This plain script runs before the module below, so
+        // the stored pick is on window when the engine reads it at startup.
+        // Clicking a button saves the pick and updates the window value at
+        // once. A fresh load applies a pick made while the world was loading.
+        (function () {
+            var KEY = "sandworm-quality";
+            var VALID = ["low", "medium", "high"];
+            var stored = null;
+            try {
+                stored = window.localStorage.getItem(KEY);
+            } catch (err) {
+                stored = null;
+            }
+            var normalised = String(stored || "").toLowerCase();
+            var current = VALID.indexOf(normalised) >= 0 ? normalised : "medium";
+            var buttons = document.querySelectorAll("[data-quality]");
+
+            function paint() {
+                buttons.forEach(function (button) {
+                    var on = button.getAttribute("data-quality") === current;
+                    button.classList.toggle("selected", on);
+                    button.setAttribute("aria-pressed", on ? "true" : "false");
+                });
+            }
+
+            function choose(value, reload) {
+                if (VALID.indexOf(value) < 0) return;
+                current = value;
+                window.__SANDWORM_QUALITY = value;
+                try {
+                    window.localStorage.setItem(KEY, value);
+                } catch (err) {
+                    // Storage can be blocked. The window value still applies.
+                }
+                paint();
+                if (reload) window.location.reload();
+            }
+
+            window.__SANDWORM_QUALITY = current;
+            buttons.forEach(function (button) {
+                button.addEventListener("click", function () {
+                    choose(button.getAttribute("data-quality"), button.hasAttribute("data-reload"));
+                });
+            });
+            paint();
+        })();
+    </script>
+    <script type="module" src="/src/main.js"></script>
+</body>
+</html>

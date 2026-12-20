@@ -1,0 +1,30 @@
+{
+  "name": "sandworm",
+  "version": "1.0.0",
+  "description": "Fan-made sandworm riding game in the browser (Babylon.js / WebGPU). Ride endless dunes and collect spice blooms.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [
+    "webgpu",
+    "babylonjs",
+    "wgsl",
+    "sandworm",
+    "desert",
+    "game",
+    "terrain",
+    "procedural",
+    "fan-made"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@babylonjs/core": "^9.18.0",
+    "@babylonjs/materials": "^9.18.0"
+  },
+  "devDependencies": {
+    "vite": "^8.1.5"
+  }
+}
