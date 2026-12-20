@@ -27,6 +27,8 @@ import { SprayField } from "./vfx/particles.js";
 import { SurfWake } from "./vfx/surfWake.js";
 import { SpellSystem } from "./spells/spellSystem.js";
 import { Sandworm } from "./worm/worm.js";
+import { SpiceGame } from "./game/spice.js";
+import { GameAudio } from "./game/audio.js";
 import { Overlay } from "./ui/overlay.js";
 import { Sky } from "./render/sky.js";
 import { ShadowSystem } from "./render/shadows.js";
@@ -165,6 +167,8 @@ async function boot() {
 
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
+    const spice = new SpiceGame(character);
+    const audio = new GameAudio();
     const overlay = new Overlay({ rig, character });
     initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
 
@@ -257,6 +261,8 @@ async function boot() {
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);
         worm.update(dt, rig.camera.position);
+        spice.update(dt);
+        audio.update(character.speed01);
         spray.update(dt, rig.camera.position);
         const tVfx = performance.now();
 

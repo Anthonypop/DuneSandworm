@@ -29,3 +29,5 @@ Step 7b worm shadow commit 4a49a5f pushed, gate pending.
 Step 7c worm prepass pushing: wormPrepass vertex, shared prepass fragment, vMask 0. Gate pending.
 Step 7c worm prepass commit 71655e6 pushed, gate pending.
 Step 8 riding pushing: worm head tracks ahead of rider, spine from path history, undulation, mouth opens with speed, NaN guards on every write. Gate pending.
+Step 8 riding commit 55e8b0b pushed, gate pending.
+Step 9 spice loop plus HUD pushing: 12 spice, 120 s, compass arrow plus distance, speed, R restart, DOM only. Gate pending.
