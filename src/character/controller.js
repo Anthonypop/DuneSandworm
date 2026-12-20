@@ -112,7 +112,9 @@ export class CharacterController {
      * @param {import("../core/camera.js").CameraRig} rig
      */
     update(dt, rig) {
-        const h = Math.min(dt, 1 / 30);
+        // NaN guard: dt 0 once poisoned lean, carve and camera roll forever
+        // through the acceleration division below. Never step with h = 0.
+        const h = Math.min(Math.max(dt, 1 / 240), 1 / 30);
 
         this.prevVelocity.copyFrom(this.velocity);
         this.surfActive = input.surf;
