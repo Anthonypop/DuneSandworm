@@ -42,6 +42,7 @@ export class Sandworm {
     this._time = 0; this._mouth = 0; this._seeded = false; this._warned = false;
     this._camPos = new Vector3();
     this._head = new Vector3(0, 0, 0);
+    this._history = []; // head path, newest first, [x,y,z]
     if (WORM_SHADOW) {
       shadows.registerCaster(this.mesh, (c) => this._makeDepthMaterial(c), WORM_CASCADES);
     }
@@ -143,22 +144,91 @@ export class Sandworm {
     this.mesh.isVisible = true;
     return true;
   }
+  _headTarget() {
+    const ch = this.controller;
+    const fx = Math.sin(ch.facing), fz = Math.cos(ch.facing);
+    const x = ch.position.x + fx * 11;
+    const z = ch.position.z + fz * 11;
+    let y = this.terrain.heightAt(x, z);
+    if (!Number.isFinite(y)) y = ch.position.y;
+    return [x, y + 1.05, z, fx, fz];
+  }
+  _writeSpine() {
+    const hist = this._history;
+    if (hist.length < 2) return false;
+    // cumulative lengths
+    const cum = [0];
+    for (let i = 1; i < hist.length; i++) {
+      const dx = hist[i][0]-hist[i-1][0], dy = hist[i][1]-hist[i-1][1], dz = hist[i][2]-hist[i-1][2];
+      cum.push(cum[i-1] + Math.sqrt(dx*dx+dy*dy+dz*dz));
+    }
+    const total = cum[cum.length-1];
+    let seg = 1;
+    for (let i = 0; i < STATIONS; i++) {
+      const t = i / (STATIONS - 1);
+      const arc = t * WORM_LENGTH;
+      const d = Math.min(arc, total);
+      while (seg < cum.length - 1 && cum[seg] < d) seg++;
+      const segLen = Math.max(cum[seg] - cum[seg-1], 1e-6);
+      const lt = Math.min(Math.max((d - cum[seg-1]) / segLen, 0), 1);
+      const a = hist[seg-1], b = hist[seg];
+      let x = a[0] + (b[0]-a[0]) * lt;
+      let y = a[1] + (b[1]-a[1]) * lt;
+      let z = a[2] + (b[2]-a[2]) * lt;
+      // extend straight past history end along last direction
+      if (arc > total) {
+        const dx = b[0]-a[0], dz = b[2]-a[2];
+        const l = Math.max(Math.sqrt(dx*dx+dz*dz), 1e-6);
+        x = b[0] + dx/l * (arc-total); z = b[2] + dz/l * (arc-total); y = b[1];
+      }
+      // undulation, lateral sine travelling down the body
+      let dirx = a[0]-b[0], dirz = a[2]-b[2];
+      const dl = Math.max(Math.sqrt(dirx*dirx+dirz*dirz), 1e-6);
+      dirx/=dl; dirz/=dl;
+      const rx = dirz, rz = -dirx;
+      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * Math.min(arc/14, 1);
+      x += rx * sway; z += rz * sway;
+      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1);
+      const o = i*4;
+      this._texData[o]=x; this._texData[o+1]=y; this._texData[o+2]=z; this._texData[o+3]=arc;
+      const o1=(STATIONS+i)*4;
+      this._texData[o1]=rx; this._texData[o1+1]=0; this._texData[o1+2]=rz; this._texData[o1+3]=1;
+      const o2=(STATIONS*2+i)*4;
+      this._texData[o2]=0; this._texData[o2+1]=1; this._texData[o2+2]=0; this._texData[o2+3]=this._mouth;
+    }
+    return true;
+  }
   update(dt, cameraPos) {
     if (cameraPos) this._camPos.copyFrom(cameraPos);
-    // NaN guard rule 1 and 2: bad dt skips integration, still syncs
     if (!Number.isFinite(dt) || dt <= 0) { this.sync(); return; }
     const simDt = Math.min(Math.max(dt, 0.0001), 0.1);
     this._time += simDt;
     const ch = this.controller;
-    // rule 3: validate controller reads before any history write
     const valid = ch && Number.isFinite(ch.position.x) && Number.isFinite(ch.position.y)
       && Number.isFinite(ch.position.z) && Number.isFinite(ch.facing) && Number.isFinite(ch.speed);
-    if (!this._seeded) { this.seedSpine(); this._upload(); }
-    else if (valid) {
-      // rule 5: teleport guard
-      const dx = ch.position.x - this._head.x, dz = ch.position.z - this._head.z;
-      if (dx * dx + dz * dz > 400 * 400) { this.seedSpine(); this._upload(); }
+    if (!valid) { this.sync(); return; }
+    if (!this._seeded) { this.seedSpine(); }
+    const [hx, hy, hz] = this._headTarget();
+    if (!Number.isFinite(hx) || !Number.isFinite(hy) || !Number.isFinite(hz)) { this.sync(); return; }
+    const hist = this._history;
+    if (hist.length === 0) {
+      const fx = Math.sin(ch.facing), fz = Math.cos(ch.facing);
+      for (let i = 0; i < 40; i++) hist.push([hx - fx*i*1.8, hy, hz - fz*i*1.8]);
+    } else {
+      const dx = hx-hist[0][0], dz = hz-hist[0][2];
+      const dist2 = dx*dx+dz*dz;
+      if (dist2 > 400*400) { hist.length = 0; this.seedSpine(); this.sync(); return; }
+      if (dist2 > 0.45*0.45) {
+        hist.unshift([hx, hy, hz]);
+        while (hist.length > 220) hist.pop();
+      } else {
+        hist[0][0]=hx; hist[0][1]=hy; hist[0][2]=hz;
+      }
     }
+    this._head.set(hx, hy, hz);
+    const speed01 = Number.isFinite(ch.speed01) ? Math.min(Math.max(ch.speed01,0),1) : 0;
+    this._mouth += ((0.25 + speed01*0.75) - this._mouth) * Math.min(simDt*3, 1);
+    if (this._writeSpine()) this._upload();
     this.sync();
   }
   sync() {

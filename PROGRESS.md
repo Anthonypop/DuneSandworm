@@ -27,3 +27,5 @@ Step 7a worm beauty commit 62bbbad pushed, gate pending.
 Step 7b worm shadow pushing: depth vertex reuses wormSkinPoint, 2 cascades, terrainDepth fragment. Gate pending.
 Step 7b worm shadow commit 4a49a5f pushed, gate pending.
 Step 7c worm prepass pushing: wormPrepass vertex, shared prepass fragment, vMask 0. Gate pending.
+Step 7c worm prepass commit 71655e6 pushed, gate pending.
+Step 8 riding pushing: worm head tracks ahead of rider, spine from path history, undulation, mouth opens with speed, NaN guards on every write. Gate pending.
