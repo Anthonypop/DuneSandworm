@@ -1,6 +1,46 @@
-# SANDWORM, step 1: Snow Flow 1:1 copy
+# SANDWORM
 
-This branch is an exact copy of Snow Flow by Noniv (MIT licence, LICENSE kept), pushed unchanged except package name, page title, and this note. It proves the original code renders and plays through this repo and Vercel before any sand changes land. Original README follows.
+Ride the maker. Cross the desert. Collect the spice.
+
+A Dune-inspired sandworm riding game built by transforming Snow Flow by
+Noniv (MIT licence, LICENSE kept, full original README preserved below) one
+verified system at a time: snow to sand, surf to worm riding, robe to
+stillsuit. WebGPU, Babylon.js, hand-written WGSL. Everything procedural,
+no textures, no meshes, no animation assets in the shipped game.
+
+Play: https://dunesandworm.vercel.app
+Requires a WebGPU-capable desktop browser (Chrome or Edge 113+).
+
+## Controls
+
+| | |
+|---|---|
+| Click | capture the pointer |
+| `W` `A` `S` `D` | move, relative to the camera |
+| Mouse | look, wheel zoom |
+| `Shift` | sprint |
+| **Right mouse (hold)** | ride the worm. It breaches from the sand as you slide and dives when you release |
+| `1` | Crescent Surge |
+| `2` (hold) | Spice Lash |
+| `3` | Spice Blow |
+| `4` | Spice Shards |
+| `5` | Dust Devil |
+| `R` | restart the spice run |
+| `M` | mute |
+| `F1` or backtick | settings and performance overlay |
+
+Collect 12 spice points in 120 seconds. The HUD arrow and distance point
+to the next point.
+
+## The rider
+
+Procedural stillsuit with segmented panels and tubing lines, chest harness,
+belt pouches, water tube to the face wrap, hood, flowing spice scarf, and
+bronze maker hooks in both hands. Same skeleton, IK planted feet, and
+Verlet cloth physics as the original figure.
+
+Fan-made and non-commercial. Original design language throughout, no film
+assets or logos. Snow Flow credit: Noniv, MIT licence.
 
 ---
 

@@ -131,7 +131,7 @@ function makeRobe() {
         // pleats need four samples each to survive the grid at all, and the
         // Catmull-Rom reconstruction turns four samples per fold into a clean
         // wave. Twenty columns aliased them into a wobble.
-        name: "robe", cols: 36, rows: 12, matId: M_ROBE,
+        name: "robe", cols: 36, rows: 12, matId: M_MANTLE,
         renderCols: 72, renderRows: 32,
         // Metres of surface, so the shader's weave and slub scales are physical.
         weaveU: 1.75, weaveV: 1.05,
@@ -173,11 +173,11 @@ function makeRobe() {
             // Cut high at the front and long at the back. Ankle length all the
             // way round hides the boots, and with the boots hidden the entire
             // foot-planting solve is invisible.
-            const hemY = 0.300 + 0.200 * ca - 0.048 * Math.sin(a * 7 + 0.6);
+            const hemY = 0.340 + 0.180 * ca - 0.048 * Math.sin(a * 7 + 0.6);
             const y = 0.990 + (hemY - 0.990) * v;
 
-            const rx = (0.158 + (0.345 - 0.158) * f) * pleat;
-            const rz = (0.128 + (0.318 - 0.128) * f * (1 - 0.12 * ca)) * pleat;
+            const rx = (0.152 + (0.302 - 0.152) * f) * pleat;
+            const rz = (0.124 + (0.280 - 0.124) * f * (1 - 0.12 * ca)) * pleat;
 
             const o = (j * p.cols + i) * 3;
             p.bindPos[o] = rx * sa;
@@ -199,7 +199,7 @@ function makeRobe() {
  */
 function makeMantle() {
     const p = new ClothPanel({
-        name: "mantle", cols: 28, rows: 7, matId: M_MANTLE,
+        name: "mantle", cols: 28, rows: 7, matId: M_ROBE,
         renderCols: 64, renderRows: 22,
         weaveU: 1.35, weaveV: 0.72,
         aoTop: 0.85, aoBottom: 0.6,
@@ -213,8 +213,8 @@ function makeMantle() {
     const RAD = [
         [0.00, 0.176, 0.148],
         [0.20, 0.222, 0.176],
-        [0.55, 0.235, 0.196],
-        [1.00, 0.246, 0.214],
+        [0.55, 0.228, 0.188],
+        [1.00, 0.238, 0.204],
     ];
     // Stops around the elbow, so the sleeves and their fur cuffs stay visible
     // below it. A mantle long enough to cover the forearms swallows the whole
@@ -234,7 +234,7 @@ function makeMantle() {
             const sa = Math.sin(a), ca = Math.cos(a);
             // Front hangs shorter than the back, and the edge scallops with the
             // folds rather than cutting a clean arc.
-            YT[3][1] = 1.045 + 0.115 * ca + 0.035 * Math.sin(a * 7 + 1.4);
+            YT[3][1] = 1.235 + 0.145 * ca + 0.028 * Math.sin(a * 7 + 1.4);
             const y = curve(YT, v)[0];
             const pleat = 1 + v * (0.062 * Math.sin(a * 7 + 1.4) + 0.026 * Math.sin(a * 11 + 3.0));
 
@@ -277,9 +277,9 @@ function makeSleeve(side) {
     // (segment, t, radius) per row. Segment 0 = upper arm, 1 = forearm,
     // 2 = past the wrist.
     const ROWS = [
-        [0, 0.00, 0.084], [0, 0.45, 0.076], [0, 1.00, 0.072],
-        [1, 0.40, 0.068], [1, 0.75, 0.064], [1, 1.00, 0.061],
-        [2, 0.045, 0.072], [2, 0.125, 0.098],
+        [0, 0.00, 0.076], [0, 0.45, 0.069], [0, 1.00, 0.065],
+        [1, 0.40, 0.062], [1, 0.75, 0.058], [1, 1.00, 0.055],
+        [2, 0.045, 0.062], [2, 0.125, 0.082],
     ];
     const BONE = [
         B_UPPER_L, B_UPPER_L, B_UPPER_L,
@@ -330,13 +330,13 @@ function makeScarf() {
     });
     const RATE = [Infinity, 40, 14, 6, 2.4, 1.3, 0.85, 0.6, 0.45, 0.36, 0.3, 0.26, 0.22, 0.18];
     const ROWS = [
-        [1.520, -0.100, 0.085, 0.022], [1.495, -0.185, 0.098, 0.024],
-        [1.440, -0.235, 0.102, 0.025], [1.370, -0.265, 0.102, 0.025],
-        [1.290, -0.283, 0.100, 0.024], [1.205, -0.292, 0.098, 0.024],
-        [1.120, -0.296, 0.095, 0.023], [1.035, -0.298, 0.092, 0.022],
-        [0.950, -0.300, 0.088, 0.021], [0.870, -0.298, 0.083, 0.020],
-        [0.790, -0.295, 0.077, 0.018], [0.715, -0.290, 0.069, 0.016],
-        [0.645, -0.285, 0.058, 0.014], [0.580, -0.280, 0.040, 0.010],
+        [1.520, -0.100, 0.085, 0.022], [1.495, -0.205, 0.098, 0.024],
+        [1.440, -0.205, 0.102, 0.025], [1.370, -0.225, 0.102, 0.025],
+        [1.290, -0.243, 0.100, 0.024], [1.205, -0.252, 0.098, 0.024],
+        [1.120, -0.256, 0.095, 0.023], [1.035, -0.258, 0.092, 0.022],
+        [0.950, -0.260, 0.088, 0.021], [0.870, -0.258, 0.083, 0.020],
+        [0.790, -0.255, 0.077, 0.018], [0.715, -0.250, 0.069, 0.016],
+        [0.645, -0.245, 0.058, 0.014], [0.580, -0.240, 0.040, 0.010],
     ];
     for (let j = 0; j < p.rows; j++) {
         const v = j / (p.rows - 1);
@@ -346,8 +346,8 @@ function makeScarf() {
             const a = (i / p.cols) * Math.PI * 2;
             const o = (j * p.cols + i) * 3;
             p.bindPos[o] = cx + Math.sin(a) * hw;
-            p.bindPos[o + 1] = cy + Math.cos(a) * ht;
-            p.bindPos[o + 2] = cz;
+            p.bindPos[o + 1] = cy;
+            p.bindPos[o + 2] = cz + Math.cos(a) * ht;
             p.bone[j * p.cols + i] = j < 2 ? B_NECK : B_CHEST;
             p.pinRate[j * p.cols + i] = RATE[j];
         }
@@ -374,10 +374,10 @@ const CAPSULES = [
     [B_SHIN_L, B_FOOT_L, 0.098, C_LEGS],
     [B_THIGH_R, B_SHIN_R, 0.125, C_LEGS],
     [B_SHIN_R, B_FOOT_R, 0.098, C_LEGS],
-    [B_UPPER_L, B_FORE_L, 0.078, C_ARM_L],
-    [B_FORE_L, B_HAND_L, 0.068, C_ARM_L],
-    [B_UPPER_R, B_FORE_R, 0.078, C_ARM_R],
-    [B_FORE_R, B_HAND_R, 0.068, C_ARM_R],
+    [B_UPPER_L, B_FORE_L, 0.066, C_ARM_L],
+    [B_FORE_L, B_HAND_L, 0.060, C_ARM_L],
+    [B_UPPER_R, B_FORE_R, 0.066, C_ARM_R],
+    [B_FORE_R, B_HAND_R, 0.060, C_ARM_R],
 ];
 
 export class ClothSolver {

@@ -208,6 +208,25 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Baked at the vertex, times the weave cavity. No screen-space occlusion:
     // it is a two-metre silhouette against forty metres of snow, and the pass
     // does not pay for itself on this content.
+    // Round 10 stillsuit detail from metre UVs. Slot 0 gets segmented panel
+    // seams every 9 cm plus vertical stitch lines. Slot 1 cloak gets a woven
+    // band rhythm. Slot 7 hardware stays near smooth. Lines darken albedo
+    // and lift roughness in the groove, reading at close range and fading
+    // with the same footprint logic as the weave.
+    if (slot == 0) {
+        let suitBand = abs(fract(input.vUV.y / 0.09) - 0.5);
+        let suitSeam = abs(fract(input.vUV.x / 0.11) - 0.5);
+        let groove = (1.0 - smoothstep(0.0, 0.055, suitBand))
+                   + (1.0 - smoothstep(0.0, 0.045, suitSeam));
+        let grooveFade = 1.0 - smoothstep(1.35, 2.9, uvFoot);
+        albedo *= 1.0 - 0.38 * clamp(groove, 0.0, 1.0) * grooveFade;
+        roughness = clamp(roughness + 0.10 * clamp(groove, 0.0, 1.0) * grooveFade, 0.05, 1.0);
+    }
+    if (slot == 1) {
+        let cloakBand = 0.5 + 0.5 * sin(input.vUV.y * 69.81);
+        albedo *= 0.94 + 0.06 * cloakBand;
+    }
+
     var ao = input.vAux.y * cavity;
 
     // ------------------------------------------------------------- lighting

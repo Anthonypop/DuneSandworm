@@ -619,7 +619,7 @@ export class Ribbon {
             px = x; py = y; pz = z;
         }
 
-        water.setParams(s, PROFILE_TUBE, 0.14, clamp01(this.blend * 1.3), n);
+        water.setParams(s, PROFILE_TUBE, 0.34, clamp01(this.blend * 1.3), n);
     }
 
     // No light, unlike the other four spells. Those are all *events* — a wave

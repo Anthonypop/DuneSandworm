@@ -11,7 +11,7 @@ const PROFILE = [
   [0, 2.55], [1.2, 2.75], [3, 2.65], [6, 2.45], [12, 2.30],
   [24, 2.05], [38, 1.65], [50, 1.15], [58, 0.62], [62, 0.22], [63, 0.02],
 ];
-function radiusAt(arc) {
+export function radiusAt(arc) {
   for (let i = 1; i < PROFILE.length; i++) {
     if (arc <= PROFILE[i][0]) {
       const [a0, r0] = PROFILE[i - 1], [a1, r1] = PROFILE[i];

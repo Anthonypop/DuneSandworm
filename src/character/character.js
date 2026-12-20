@@ -56,15 +56,15 @@ const CHAR_CASCADES = 2;
  * thing the figure has to do at fifteen metres.
  */
 const PALETTE = [
-    // rgb, roughness
-    [0.028, 0.024, 0.020, 0.82], // 0 robe, deep indigo
-    [0.075, 0.052, 0.034, 0.78], // 1 mantle, blue-grey
-    [0.230, 0.225, 0.205, 0.82], // 2 collar lining, warm pale
-    [0.048, 0.033, 0.024, 0.60], // 3 leather
+    // rgb, roughness. Round 10 stillsuit redesign, original desert design.
+    [0.046, 0.037, 0.029, 0.76], // 0 stillsuit body, dark charcoal panels
+    [0.085, 0.058, 0.036, 0.85], // 1 desert cloak and hood outer, umber
+    [0.320, 0.240, 0.150, 0.90], // 2 sand face wrap and lining
+    [0.055, 0.036, 0.024, 0.55], // 3 harness leather
     [0.135, 0.095, 0.072, 0.85], // 4 skin, deep in shade
-    [0.420, 0.130, 0.025, 0.72], // 5 trim / scarf, pale blue
-    [0.700, 0.720, 0.760, 0.85], // 6 fur (unused by the fabric shader)
-    [0.100, 0.100, 0.100, 0.80], // 7 spare
+    [0.450, 0.140, 0.028, 0.70], // 5 spice trim and scarf
+    [0.520, 0.400, 0.260, 0.90], // 6 sandy hood rim wrap
+    [0.160, 0.110, 0.070, 0.38], // 7 bronze hardware, hooks and tubes
 ];
 
 /**
@@ -77,20 +77,20 @@ const PALETTE = [
  * the thin under-layer gets a real value.
  */
 const PARAMS = [
-    [0.22, 0.55, 0.05, 1.00],
-    [0.28, 0.45, 0.07, 0.90],
-    [0.35, 0.30, 0.22, 1.10],
-    [0.06, 0.20, 0.01, 0.35],
-    [0.05, 0.00, 0.08, 0.00],
-    [0.25, 0.60, 0.12, 1.00],
-    [1.00, 0.00, 0.90, 0.00],
-    [0.20, 0.00, 0.00, 0.50],
+    [0.16, 0.45, 0.03, 0.70], // stillsuit: low sheen, panel seams in shader
+    [0.30, 0.45, 0.08, 0.95], // cloak: woven, slight transmission at hem
+    [0.32, 0.35, 0.14, 1.05], // face wrap: thin sand cloth
+    [0.08, 0.25, 0.01, 0.30], // leather harness
+    [0.05, 0.00, 0.08, 0.00], // skin
+    [0.28, 0.60, 0.16, 1.00], // spice scarf, backlit glow
+    [0.85, 0.00, 0.55, 0.00], // sandy wrap rim
+    [0.04, 0.35, 0.00, 0.05], // bronze hardware, near smooth
 ];
 
 // ------------------------------------------------------- module-scope scratch
 const _droop = new Vector3();
 const _screen = new Vector2();
-const _furCol = new Color3(0.45, 0.34, 0.20);
+const _furCol = new Color3(0.52, 0.40, 0.26);
 
 export class Character {
     /**

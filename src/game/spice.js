@@ -11,14 +11,14 @@ export class SpiceGame {
     el.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:60;" +
       "font-family:Georgia,serif;color:#f3e2c2;text-shadow:0 1px 8px rgba(0,0,0,.55)";
     el.innerHTML =
-      '<div style="position:absolute;top:18px;left:20px;border:1px solid rgba(243,226,194,.45);padding:10px 14px;background:rgba(20,12,6,.35)">' +
+      '<div style="position:absolute;top:18px;left:20px;border:1px solid rgba(243,226,194,.65);padding:10px 14px;background:rgba(20,12,6,.58)">' +
       '<div style="letter-spacing:.35em;font-size:11px">SPICE</div>' +
       '<div id="spice-count" style="font-size:30px">0 / 12</div></div>' +
-      '<div style="position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center;border:1px solid rgba(243,226,194,.45);padding:8px 16px;background:rgba(20,12,6,.35)">' +
+      '<div style="position:absolute;top:18px;left:50%;transform:translateX(-50%);text-align:center;border:1px solid rgba(243,226,194,.65);padding:8px 16px;background:rgba(20,12,6,.58)">' +
       '<div style="letter-spacing:.35em;font-size:11px">TIME</div>' +
       '<div id="spice-time" style="font-size:26px">2:00</div>' +
-      '<div id="spice-nav" style="font-size:13px;color:#ffb35c">spice ahead</div></div>' +
-      '<div style="position:absolute;top:18px;right:20px;text-align:right;border:1px solid rgba(243,226,194,.45);padding:10px 14px;background:rgba(20,12,6,.35)">' +
+      '<div id="spice-nav" style="font-size:15px;color:#ffb35c">spice ahead</div></div>' +
+      '<div style="position:absolute;top:18px;right:20px;text-align:right;border:1px solid rgba(243,226,194,.65);padding:10px 14px;background:rgba(20,12,6,.58)">' +
       '<div style="letter-spacing:.35em;font-size:11px">SPEED</div>' +
       '<div id="spice-speed" style="font-size:30px">0</div>' +
       '<div style="font-size:11px;letter-spacing:.2em">KM/H · R RESTART · M SOUND</div></div>' +
@@ -29,10 +29,14 @@ export class SpiceGame {
     this.elSpeed = el.querySelector("#spice-speed");
     this.elNav = el.querySelector("#spice-nav");
     this.elMsg = el.querySelector("#spice-msg");
-    window.addEventListener("pointerdown", () => { this.started = true; }, { once: false });
+    const bootGone = () => {
+      const b = document.getElementById("boot");
+      return !b || b.classList.contains("gone");
+    };
+    window.addEventListener("pointerdown", () => { if (bootGone()) this.started = true; });
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyR") this.restart();
-      this.started = true;
+      if (bootGone() && e.code !== "F1" && e.code !== "KeyM") this.started = true;
     });
   }
   _place(first) {
@@ -64,9 +68,11 @@ export class SpiceGame {
     const dx = this.target.x - ch.position.x;
     const dz = this.target.z - ch.position.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (!this.done && dist < 7) {
+    if (!this.done && dist < 9) {
       this.count++;
       this.elMsg.textContent = "SPICE " + this.count + " / " + this.total;
+      this.elCount.style.color = "#ffb35c";
+      setTimeout(() => { this.elCount.style.color = ""; }, 600);
       setTimeout(() => { if (!this.done) this.elMsg.textContent = ""; }, 1400);
       if (this.count >= this.total) {
         this.done = true;
@@ -77,12 +83,16 @@ export class SpiceGame {
     let rel = bearing - ch.facing;
     while (rel > Math.PI) rel -= Math.PI * 2;
     while (rel < -Math.PI) rel += Math.PI * 2;
-    const arrow = Math.abs(rel) < 0.35 ? "▲" : rel > 0 ? "▶" : "◀";
-    this.elNav.textContent = arrow + " spice " + Math.round(dist) + " m";
-    this.elCount.textContent = this.count + " / " + this.total;
+    const arrow = Math.abs(rel) < 0.35 ? "▲" : Math.abs(rel) > 2.79 ? "▼" : rel > 0 ? "▶" : "◀";
+    const navTxt = arrow + " spice " + Math.round(dist) + " m";
+    if (navTxt !== this._navTxt) { this._navTxt = navTxt; this.elNav.textContent = navTxt; }
+    const countTxt = this.count + " / " + this.total;
+    if (countTxt !== this._countTxt) { this._countTxt = countTxt; this.elCount.textContent = countTxt; }
     const t = Math.max(0, Math.ceil(this.timeLeft));
-    this.elTime.textContent = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+    const timeTxt = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+    if (timeTxt !== this._timeTxt) { this._timeTxt = timeTxt; this.elTime.textContent = timeTxt; }
+    this.elTime.style.color = t <= 20 && this.started && !this.done ? "#ff7a3c" : "";
     const kmh = Number.isFinite(ch.speed) ? Math.round(ch.speed * 3.6) : 0;
-    this.elSpeed.textContent = String(kmh);
+    if (kmh !== this._kmh) { this._kmh = kmh; this.elSpeed.textContent = String(kmh); }
   }
 }

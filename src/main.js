@@ -264,7 +264,7 @@ async function boot() {
         wake.update(dt, rig.camera.position);
         worm.update(dt, rig.camera.position);
         spice.update(dt);
-        audio.update(character.speed01);
+        audio.update(character.speed01, dt);
         spray.update(dt, rig.camera.position);
         const tVfx = performance.now();
 
@@ -286,6 +286,7 @@ async function boot() {
             (S.showCharacter ? figure.triangles : 0) +
             (wake.mesh.isVisible ? wake.mesh.metadata.triangles : 0) +
             spells.triangles +
+            (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) +
             spray.liveCount * 2;
 
         sample(dtMs);

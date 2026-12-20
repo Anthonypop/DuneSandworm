@@ -38,7 +38,7 @@ export async function done() {
     setTimeout(() => {
         root?.remove();
         hint?.classList.remove("show");
-    }, 6000);
+    }, 18000);
 }
 
 export function fail(message) {

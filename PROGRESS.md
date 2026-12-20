@@ -44,3 +44,40 @@ Headcount: workflow sandworm-round9-100, 100 of 100 employee notes docs/company/
 Execute evidence: node emergence tests pass, build passes, preview serves 200.
 Testing rule update Dec 20 19:55 HKT: all game testing and screenshot gates on Muse cloud computer and browser, never Anthony Windows Chrome. Cloud WebGPU support is the open question; if cloud has no adapter, report plainly and Anthony own playtest is the render proof.
 Round 9 mechanics addendum Dec 20 19:56 HKT: Anthony ordered staged slow appearance mechanics after the round 9 commit 74698a57 had landed, so mechanics ship as one follow-up commit, reported plainly. Stages: sand bulge spray ahead, crown breach curtain, head and mouth rise, full body riding. Emergence rate slowed to 1.25 up, dive 1.9 down. Mouth opens with speed, undulation amplitude grows with speed, body banks into carve lean, breach spray scales through emergence. Cloud testing only.
+
+## Round 10, Dec 21 night swarm, morning commit ready
+
+Anthony order 00:40 HKT: redesign the character with similar physics to a
+Dune outfit, Tripo allowed. Schedule 00:42: swarm until 02:00, push the
+final commit tomorrow morning. Nothing pushed tonight.
+
+Design shipped locally: fitted stillsuit with shader panel seams, chest
+harness with bronze buckle, belt pouches, water tube to the face wrap,
+sand face wrap with spice stripe, hood plus shoulder cape, forearm
+guards, knee pads, boot cuffs, bronze maker hooks in both hands, spice
+scarf. Skeleton, IK feet, Verlet cloth, scarf panel, controller kept.
+About 2,200 added body triangles, zero new draw calls, zero new
+materials, slot 7 hardware reuses the spare palette slot.
+
+Tripo: one generation plus one export, both success, rider reference
+held local at ~/workspace/DuneSandworm/public/models/rider-r10.glb,
+design reference only, licence tier caution for public shipping, zero
+Tripo geometry in game. Credit charge not shown by the API.
+
+Swarm: wave 1 redesign desks 100 of 100, wave 2 whole-game audit 100 of
+100, wave 3 final verification 100 of 100. Notes in docs/company/r10,
+r10b, r10c. Fixes integrated: harness hug, arm capsules, scarf axis and
+rows, seam distance fade, worm crest radius matching geometry, spray
+rate per second, HUD contrast plus timer gate plus behind arrow, Lash
+milkiness, audio 10 Hz plus partial-start guard plus loop seam, HUD
+write cache, worm triangle counter, README.
+
+Verification: build passes, syntax sweep clean, reserved WGSL scan
+clean, crest maths checked numerically, manifest 974 files 9.19 MB
+inside snapshot limits, zero GLB in manifest. Cloud browser has no
+WebGPU, render proof is Anthony playtest screenshot after morning push.
+
+Morning: follow docs/company/r10-morning-push.md exactly. One commit:
+"Round 10: stillsuit rider redesign, same physics, plus worm crest,
+HUD, audio and performance polish". Expected main head before push:
+aead3c7e330dd0b77da992c787bcce33d0b4f071.

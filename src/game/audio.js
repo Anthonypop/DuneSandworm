@@ -1,11 +1,11 @@
 // Procedural audio: wind noise plus worm rumble. Starts on first gesture.
 export class GameAudio {
   constructor() {
-    this.ctx = null; this.muted = false;
+    this.ctx = null; this.muted = false; this._acc -= 0.1;
     const start = () => this._start();
     window.addEventListener("pointerdown", start);
     window.addEventListener("keydown", (e) => {
-      if (e.code === "KeyM") this.setMuted(!this.muted);
+      if (e.code === "KeyM" && !e.repeat) this.setMuted(!this.muted);
       this._start();
     });
   }
@@ -23,11 +23,17 @@ export class GameAudio {
       const len = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
+      const fade = Math.floor(ctx.sampleRate * 0.25);
+      const raw = new Float32Array(len + fade);
       let last = 0;
-      for (let i = 0; i < len; i++) {
+      for (let i = 0; i < len + fade; i++) {
         const white = Math.random() * 2 - 1;
         last = last * 0.98 + white * 0.02;
-        data[i] = last * 8;
+        raw[i] = last * 8;
+      }
+      for (let i = 0; i < len; i++) data[i] = raw[i];
+      for (let i = 0; i < fade; i++) {
+        data[i] = raw[i] * (i / fade) + raw[len + i] * (1 - i / fade);
       }
       const src = ctx.createBufferSource();
       src.buffer = buf; src.loop = true;
@@ -42,14 +48,17 @@ export class GameAudio {
       this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0.05;
       this.rumble.connect(this.rumbleGain).connect(this.master);
       this.rumble.start();
-    } catch (err) { console.warn("[audio]", err); }
+    } catch (err) { this.ctx = null; console.warn("[audio]", err); }
   }
   setMuted(m) {
     this.muted = !!m;
-    if (this.master) this.master.gain.value = this.muted ? 0 : 0.5;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.03);
   }
-  update(speed01) {
-    if (!this.ctx) return;
+  update(speed01, dt) {
+    if (!this.ctx || !this.windGain || !this.rumbleGain) return;
+    this._acc += Number.isFinite(dt) && dt > 0 ? dt : 1 / 60;
+    if (this._acc < 0.1) return;
+    this._acc -= 0.1;
     const s = Number.isFinite(speed01) ? Math.min(Math.max(speed01, 0), 1) : 0;
     const t = this.ctx.currentTime;
     this.windGain.gain.setTargetAtTime(0.08 + s * 0.30, t, 0.2);

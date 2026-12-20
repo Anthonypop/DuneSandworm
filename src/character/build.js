@@ -32,13 +32,14 @@ import {
 } from "./figure.js";
 
 // ------------------------------------------------------------- material slots
-export const M_ROBE = 0;     // deep indigo wool
-export const M_MANTLE = 1;   // lighter blue-grey over-mantle
-export const M_TUNIC = 2;    // pale cream under-layer
-export const M_LEATHER = 3;  // belt and boots
+export const M_ROBE = 0;     // stillsuit body, dark charcoal segmented panels
+export const M_MANTLE = 1;   // desert cloak and hood outer, umber
+export const M_TUNIC = 2;    // sand face wrap and lining
+export const M_LEATHER = 3;  // harness, belt, gloves, boots
 export const M_SKIN = 4;     // face, deep in shade
-export const M_TRIM = 5;     // pale blue banding
-export const M_FUR = 6;      // hood and cuff trim
+export const M_TRIM = 5;     // spice-orange trim and scarf
+export const M_FUR = 6;      // sandy hood rim wrap
+export const M_HARDWARE = 7; // bronze hooks, tubes, buckles
 
 /** Segments around a limb. 14 is smooth at the distances this is seen from. */
 const SEG = 14;
@@ -243,6 +244,22 @@ function limbRings(x0, y0, z0, x1, y1, z1, r0, r1, steps, boneA, boneB, ao, from
     return out;
 }
 
+
+/**
+ * A thin tube along a point path: harness straps, water tube, maker hooks.
+ * Points are [x, y, z, bone]. Radius tapers r0 to r1 along the path.
+ */
+function tube(B, points, r0, r1, matId) {
+    const rings = [];
+    for (let i = 0; i < points.length; i++) {
+        const t = points.length > 1 ? i / (points.length - 1) : 0;
+        const r = r0 + (r1 - r0) * t;
+        rings.push(ring(points[i][0], points[i][1], points[i][2], r, r, 0.55,
+            [points[i][3], 1, 0, 0]));
+    }
+    loft(B, rings, matId, [0, 0, 1], true, true);
+}
+
 // -----------------------------------------------------------------------------
 //  Body
 // -----------------------------------------------------------------------------
@@ -260,15 +277,15 @@ export function buildBody(scene) {
     // ---- torso ------------------------------------------------------------
     const torso = [];
     const TORSO = [
-        [0.88, 0.150, 0.120], [0.98, 0.142, 0.113], [1.06, 0.134, 0.106],
-        [1.14, 0.140, 0.109], [1.22, 0.156, 0.118], [1.30, 0.172, 0.126],
-        [1.38, 0.176, 0.126], [1.44, 0.160, 0.116],
+        [0.88, 0.138, 0.110], [0.98, 0.131, 0.104], [1.06, 0.124, 0.098],
+        [1.14, 0.129, 0.101], [1.22, 0.144, 0.109], [1.30, 0.159, 0.116],
+        [1.38, 0.163, 0.116], [1.44, 0.148, 0.107],
     ];
     for (let i = 0; i < TORSO.length; i++) {
         const [y, rx, rz] = TORSO[i];
         torso.push(ring(0, y, 0, rx, rz, 0.72, spineBones(y)));
     }
-    loft(B, torso, M_TRIM, [0, 0, 1], true, false);
+    loft(B, torso, M_ROBE, [0, 0, 1], true, false);
 
     // ---- belt -------------------------------------------------------------
     const belt = [
@@ -277,6 +294,65 @@ export function buildBody(scene) {
         ring(0, 1.035, 0, 0.152, 0.123, 0.62, spineBones(1.035)),
     ];
     loft(B, belt, M_LEATHER, [0, 0, 1], false, false);
+
+    // ---- chest harness ------------------------------------------------------
+    // Two horizontal bands plus vertical and diagonal straps over the suit.
+    // Straps are thin tubes hugging the torso surface, skinned to spine bones
+    // by height so they bend with the chest exactly as the torso does.
+    for (const [hy, brx, brz] of [[1.315, 0.170, 0.127], [1.185, 0.147, 0.115]]) {
+        const band = [
+            ring(0, hy - 0.022, 0, brx - 0.004, brz - 0.004, 0.60, spineBones(hy)),
+            ring(0, hy, 0, brx, brz, 0.66, spineBones(hy)),
+            ring(0, hy + 0.022, 0, brx - 0.004, brz - 0.004, 0.60, spineBones(hy)),
+        ];
+        loft(B, band, M_LEATHER, [0, 0, 1], false, false);
+    }
+    for (const sx of [-0.072, 0.072]) {
+        tube(B, [
+            [sx, 1.40, 0.107, B_CHEST], [sx, 1.26, 0.105, B_CHEST],
+            [sx, 1.12, 0.089, B_SPINE], [sx, 1.00, 0.091, B_ROOT],
+        ], 0.017, 0.017, M_LEATHER);
+        tube(B, [
+            [sx, 1.40, -0.107, B_CHEST], [sx, 1.26, -0.105, B_CHEST],
+            [sx, 1.12, -0.089, B_SPINE], [sx, 1.00, -0.091, B_ROOT],
+        ], 0.017, 0.017, M_LEATHER);
+    }
+    // Diagonal chest strap, front only, with a bronze buckle block.
+    tube(B, [
+        [-0.105, 1.385, 0.094, B_CHEST], [-0.04, 1.30, 0.122, B_CHEST],
+        [0.04, 1.21, 0.118, B_SPINE], [0.105, 1.13, 0.064, B_SPINE],
+    ], 0.020, 0.020, M_LEATHER);
+    tube(B, [
+        [-0.02, 1.285, 0.130, B_CHEST], [0.02, 1.245, 0.130, B_CHEST],
+    ], 0.026, 0.026, M_HARDWARE);
+
+    // ---- belt pouches -------------------------------------------------------
+    for (const pa of [-0.85, 0.85, 3.14]) {
+        const px = Math.sin(pa) * 0.150, pz = Math.cos(pa) * 0.122;
+        const pouch = [
+            ring(px, 0.905, pz, 0.030, 0.026, 0.50, spineBones(0.95)),
+            ring(px, 0.950, pz, 0.038, 0.032, 0.56, spineBones(0.95)),
+            ring(px, 0.995, pz, 0.036, 0.030, 0.58, spineBones(0.99)),
+        ];
+        loft(B, pouch, M_LEATHER, [0, 0, 1], true, false);
+        const flap = [
+            ring(px, 0.995, pz, 0.039, 0.033, 0.60, spineBones(0.99)),
+            ring(px, 1.020, pz, 0.037, 0.031, 0.60, spineBones(1.02)),
+        ];
+        loft(B, flap, M_TRIM, [0, 0, 1], false, true);
+    }
+
+    // ---- water tube ---------------------------------------------------------
+    // From the chest harness up the right side to the face wrap. Two tube
+    // runs so the upper run rides the head bone and turns with the face.
+    tube(B, [
+        [0.095, 1.30, 0.105, B_CHEST], [0.125, 1.40, 0.085, B_CHEST],
+        [0.118, 1.50, 0.070, B_NECK],
+    ], 0.0085, 0.0085, M_HARDWARE);
+    tube(B, [
+        [0.118, 1.50, 0.070, B_HEAD], [0.095, 1.58, 0.082, B_HEAD],
+        [0.055, 1.615, 0.095, B_HEAD],
+    ], 0.0085, 0.0075, M_HARDWARE);
 
     // ---- neck + head ------------------------------------------------------
     const neck = [
@@ -310,7 +386,12 @@ export function buildBody(scene) {
         ring(0, 1.600, 0.012, 0.094, 0.100, 0.34, [B_HEAD, 1, 0, 0]),
         ring(0, 1.638, 0.008, 0.092, 0.098, 0.30, [B_HEAD, 1, 0, 0]),
     ];
-    loft(B, scarf, M_TRIM, [0, 0, 1], false, false);
+    loft(B, scarf, M_TUNIC, [0, 0, 1], false, false);
+    const wrapStripe = [
+        ring(0, 1.592, 0.012, 0.095, 0.101, 0.36, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.608, 0.012, 0.095, 0.101, 0.36, [B_HEAD, 1, 0, 0]),
+    ];
+    loft(B, wrapStripe, M_TRIM, [0, 0, 1], false, false);
 
     buildHood(B);
 
@@ -323,13 +404,13 @@ export function buildBody(scene) {
 
         const upper = limbRings(
             s * 0.185, 1.400, 0, s * 0.230, 1.123, 0,
-            0.064, 0.050, 4, up, fo, 0.55, 0.72, 1.0
+            0.058, 0.046, 4, up, fo, 0.55, 0.72, 1.0
         );
         loft(B, upper, M_ROBE, [0, 0, 1], true, false);
 
         const fore = limbRings(
             s * 0.230, 1.123, 0, s * 0.243, 0.866, 0.016,
-            0.050, 0.042, 4, fo, hd, 0.62, 0.75, 1.0
+            0.046, 0.040, 4, fo, hd, 0.62, 0.75, 1.0
         );
         loft(B, fore, M_ROBE, [0, 0, 1], false, false);
 
@@ -341,7 +422,26 @@ export function buildBody(scene) {
             ring(s * 0.247, 0.780, 0.032, 0.046, 0.036, 0.52, [hd, 1, 0, 0]),
             ring(s * 0.248, 0.752, 0.038, 0.030, 0.026, 0.50, [hd, 1, 0, 0]),
         ];
+        // Forearm guard: a leather shell over the outer forearm.
+        const guard = limbRings(
+            s * 0.234, 1.040, 0.004, s * 0.242, 0.905, 0.014,
+            0.066, 0.062, 3, fo, hd, 0.60, 0.8, 1.0
+        );
+        loft(B, guard, M_LEATHER, [0, 0, 1], true, true);
+
         loft(B, hand, M_LEATHER, [0, 0, 1], false, true);
+
+        // Maker hook: bronze curve gripped in the hand, tip swept forward.
+        // Skinned wholly to the hand bone so it follows every pose, cast and
+        // surf alike, with zero extra physics.
+        tube(B, [
+            [s * 0.245, 0.845, 0.020, hd], [s * 0.255, 0.720, 0.018, hd],
+            [s * 0.262, 0.610, 0.030, hd], [s * 0.262, 0.545, 0.085, hd],
+            [s * 0.256, 0.545, 0.155, hd], [s * 0.250, 0.600, 0.200, hd],
+        ], 0.0115, 0.0065, M_HARDWARE);
+        tube(B, [
+            [s * 0.245, 0.850, 0.020, hd], [s * 0.250, 0.775, 0.019, hd],
+        ], 0.017, 0.017, M_LEATHER);
     }
 
     // ---- legs and boots ---------------------------------------------------
@@ -353,7 +453,7 @@ export function buildBody(scene) {
 
         const thigh = limbRings(
             s * 0.100, 0.905, 0, s * 0.100, 0.460, 0,
-            0.114, 0.086, 5, th, sh, 0.5, 0.74, 1.0
+            0.104, 0.080, 5, th, sh, 0.5, 0.74, 1.0
         );
         loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
 
@@ -367,6 +467,19 @@ export function buildBody(scene) {
             ring(s * 0.100, 0.100, 0.000, 0.074, 0.078, 0.42, [ft, 1, 0, 0]),
         ];
         loft(B, shin, M_ROBE, [0, 0, 1], false, false);
+
+        // Knee pad shell and a spice cuff ring at the boot top.
+        const knee = [
+            ring(s * 0.100, 0.505, 0.004, 0.094, 0.094, 0.52, [th, 0.35, sh, 0.65]),
+            ring(s * 0.100, 0.455, 0.006, 0.096, 0.096, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.100, 0.405, 0.006, 0.088, 0.088, 0.52, [sh, 1, 0, 0]),
+        ];
+        loft(B, knee, M_LEATHER, [0, 0, 1], true, true);
+        const cuff = [
+            ring(s * 0.100, 0.175, 0.005, 0.083, 0.085, 0.50, [sh, 0.4, ft, 0.6]),
+            ring(s * 0.100, 0.145, 0.004, 0.084, 0.086, 0.50, [sh, 0.25, ft, 0.75]),
+        ];
+        loft(B, cuff, M_TRIM, [0, 0, 1], false, false);
 
         // The boot runs along the foot's own axis, so it swings with the ankle
         // roll rather than being a block bolted to the shin.
@@ -478,7 +591,7 @@ function buildHood(B) {
             const ao = 0.34 + 0.55 * Math.min(1, t * 2.2);
             // UVs in metres: the rim is about a metre round and the sweep from
             // rim to shoulder about 45 cm.
-            row.push(B.vert(px, py, pz, s * 1.02, t * 0.45, M_ROBE, ao, B_HOOD, 1, 0, 0));
+            row.push(B.vert(px, py, pz, s * 1.02, t * 0.45, M_MANTLE, ao, B_HOOD, 1, 0, 0));
         }
         if (prevRow) {
             for (let c = 0; c < HOOD_COLS; c++) {
@@ -536,7 +649,7 @@ export function buildFur(scene) {
         const l2 = Math.hypot(dx, dy, dz) || 1;
         outs[c * 3] = dx / l2; outs[c * 3 + 1] = dy / l2; outs[c * 3 + 2] = dz / l2;
     }
-    emitFurBand(B, cols, bases, outs, 0.024, 0.048, HOOD_SHELLS, B_HOOD, 0.62);
+    emitFurBand(B, cols, bases, outs, 0.022, 0.034, HOOD_SHELLS, B_HOOD, 0.62);
 
     // ---- cuffs ------------------------------------------------------------
     for (let a = 0; a < 2; a++) {
@@ -558,7 +671,7 @@ export function buildFur(scene) {
             cb[c * 3 + 2] = 0.012 + rz * 0.064;
             co[c * 3] = rx; co[c * 3 + 1] = 0; co[c * 3 + 2] = rz;
         }
-        emitFurBand(B, n, cb, co, 0.015, 0.032, CUFF_SHELLS, bone, 0.52);
+        emitFurBand(B, n, cb, co, 0.014, 0.024, CUFF_SHELLS, bone, 0.52);
     }
 
     return finishSkinned(scene, "charFur", B, true);

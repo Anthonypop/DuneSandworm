@@ -1,7 +1,7 @@
 {
   "name": "dunesandworm",
   "version": "1.0.0",
-  "description": "Real-time procedural snow rendering tech demo (Babylon.js / WebGPU)",
+  "description": "SANDWORM: ride a sandworm across procedural dunes. WebGPU, Babylon.js, hand-written WGSL, transformed from Snow Flow by Noniv (MIT).",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,10 +12,11 @@
     "webgpu",
     "babylonjs",
     "wgsl",
-    "snow",
-    "terrain",
+    "sand",
+    "desert",
+    "sandworm",
     "procedural",
-    "graphics"
+    "game"
   ],
   "license": "MIT",
   "dependencies": {

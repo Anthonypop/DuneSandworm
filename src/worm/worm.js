@@ -9,7 +9,7 @@ import { S } from "../core/settings.js";
 import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
-import { buildWormMesh, WORM_LENGTH } from "./wormGeometry.js";
+import { buildWormMesh, WORM_LENGTH, radiusAt } from "./wormGeometry.js";
 
 const STATIONS = 96;
 const WORM_CASCADES = 2;
@@ -41,7 +41,7 @@ export class Sandworm {
     this.prepassMat = null;
     this._time = 0; this._mouth = 0; this._seeded = false; this._warned = false;
     this._emerge = 0; // 0 underground hidden, 1 fully riding. Surf-gated.
-    this._speed01 = 0; this._lean = 0; this.spray = null;
+    this._speed01 = 0; this._lean = 0; this.spray = null; this._sprayAcc = 0;
     this._camPos = new Vector3();
     this._head = new Vector3(0, 0, 0);
     this._history = []; // head path, newest first, [x,y,z]
@@ -188,9 +188,9 @@ export class Sandworm {
       // the sand until its turn comes, head first.
       const groundY = this.terrain.heightAt(x, z);
       if (Number.isFinite(groundY)) {
-        const rad = 2.55 * (1 - Math.min(arc / WORM_LENGTH, 1) * 0.82);
-        const topAbove = arc < 13 ? 1.15 + (0.22 - 1.15) * (arc / 13)
-          : 0.22 + (0.04 - 0.22) * Math.min((arc - 13) / 30, 1);
+        const rad = radiusAt(arc); // true loft radius, crest maths matches geometry
+        const topAbove = arc < 13 ? 1.15 + (0.04 - 1.15) * (arc / 13)
+          : 0.04 + (0.02 - 0.04) * Math.min((arc - 13) / 30, 1);
         y = groundY + topAbove - rad;
         const eRaw = Math.min(Math.max(this._emerge * 1.35 - t * 0.35, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
@@ -261,7 +261,10 @@ export class Sandworm {
     // crown stage throws a curtain along the rising body.
     if (this.spray && this._emerge > 0.08 && this._emerge < 0.92) {
       const fx2 = Math.sin(ch.facing), fz2 = Math.cos(ch.facing);
-      const n = this._emerge < 0.45 ? 3 : 5;
+      // Grains per second, accumulated, so density holds at any refresh rate.
+      this._sprayAcc += (this._emerge < 0.45 ? 180 : 300) * simDt;
+      const n = Math.floor(this._sprayAcc);
+      this._sprayAcc -= n;
       for (let k = 0; k < n; k++) {
         const along = 13 - Math.random() * 16;
         const px2 = ch.position.x + fx2 * along + (Math.random()-0.5) * 3.4;
