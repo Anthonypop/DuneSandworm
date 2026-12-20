@@ -1,5 +1,11 @@
 # Sandworm Progress Log
-Round 5, Dec 20 2026. Company: 101 agents. CEO plus original 30 plus 70 expansion in 7 departments.
+Round 6, Dec 20 2026. Company: 101 agents. CEO plus 100 employees.
 Step 1 exact Snow Flow copy commit 25e6800, screenshot gate PASSED in Anthony Chrome.
-Study session: original 30 teach-back notes r5-01 to r5-30, cross-check wave r5b, expansion notes r5x.
-Root cause ranked in SNOWFLOW_NOTES.md. Step 2 palette diff applied in clean tree, build and push next, gate pending parent screenshot.
+Step 2 sand palette commit 538e17a, screenshot gate PASSED with notes: warm golden sand, desert sky, character centre, click plus W advanced. Watch items: distant ridges and shadowed faces blue-grey teal, sky deep blue, hood tip only after W in one frame, track hard to see in that shot.
+Step 2b palette trim commit cbfb94a: warm ridge, bounce, horizon and deep tints, terrain albedo held. Gate pending parent screenshot.
+NaN guard commit 4ebf2bc: controller never steps with dt 0. Only dt division in tree, now clamped.
+Step 3 UI reskin commit 86ed9a8: SANDWORM title, desert palette vars, boot DOM ids preserved. Gate pending.
+Step 3b commit d9bf293: warm boot gradient, bar track, bar glow, hint colours. Gate pending with Step 3.
+Step 4a stillsuit palette prepared locally in src/character/character.js, UNPUSHED until Step 2b and Step 3 gates pass. Four numeric lines: suit, cloak, spice trim, fur.
+Headcount evidence round 6: workflow sandworm-round6-100, 100 of 100 employees completed, notes docs/company/r6-*.md. CEO integrated and pushed.
+Next: parent screenshot gate for Step 2b plus Step 3, then Step 4a push, Step 5 wake, Step 6 spells, Step 7 worm slices, Step 8 riding, Step 9 spice loop, Step 10 audio, max shaders last.
