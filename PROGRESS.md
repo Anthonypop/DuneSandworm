@@ -31,3 +31,5 @@ Step 7c worm prepass commit 71655e6 pushed, gate pending.
 Step 8 riding pushing: worm head tracks ahead of rider, spine from path history, undulation, mouth opens with speed, NaN guards on every write. Gate pending.
 Step 8 riding commit 55e8b0b pushed, gate pending.
 Step 9 spice loop plus HUD pushing: 12 spice, 120 s, compass arrow plus distance, speed, R restart, DOM only. Gate pending.
+Step 9 spice commit f18d662 pushed, gate pending.
+Step 10 procedural audio pushing: wind noise, worm rumble, speed tracked, M mute, gesture start. Gate pending.
