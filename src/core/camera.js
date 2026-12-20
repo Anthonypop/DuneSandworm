@@ -107,7 +107,7 @@ export class CameraRig {
      * @param {number} lean signed lean amount, -1..1, for banking
      * @param {number} speed01 normalised speed for FOV widening
      */
-    update(dt, targetPos, targetVel, lean, speed01) {
+    update(dt, targetPos, targetVel, lean, speed01, surf01 = 0) {
         // ------------------------------------------------------------- look
         this.yaw += input.lookX;
         this.pitch = Scalar.Clamp(this.pitch + input.lookY, PITCH_MIN, PITCH_MAX);
@@ -168,7 +168,7 @@ export class CameraRig {
         this.up.copyFrom(_up);
 
         _desired.copyFrom(this.pivot);
-        _desired.addInPlace(_tmp.copyFrom(_fwd).scaleInPlace(-this.distance));
+        _desired.addInPlace(_tmp.copyFrom(_fwd).scaleInPlace(-this.distance * (1 + 0.38 * Math.min(Math.max(surf01, 0), 1))));
         _desired.addInPlace(_tmp.copyFrom(_right).scaleInPlace(this.shoulder));
         _desired.addInPlace(_tmp.copyFrom(_up).scaleInPlace(0.22));
 
@@ -188,7 +188,7 @@ export class CameraRig {
                 const y = this.pivot.y + (_desired.y - this.pivot.y) * t;
                 // Clearance eases in along the arm so it does not shove the
                 // camera up merely for being near the player's own feet.
-                const gh = this.groundAt(x, z) + this.groundClearance * (0.35 + 0.65 * t);
+                const gh = this.groundAt(x, z) + (this.groundClearance + 0.9 * Math.min(Math.max(surf01, 0), 1)) * (0.35 + 0.65 * t);
                 const d = gh - y;
                 if (d > need) need = d;
             }
@@ -215,6 +215,8 @@ export class CameraRig {
             this.roll + (shake > 0.0001 ? (noise1(this.shakeTime * 23 + 97) * 2 - 1) * shake * 0.05 : 0)
         );
     }
+
+    reset() { this._first = true; this.groundLift = 0; this.pivotVel.set(0, 0, 0); }
 
     /** Flat camera-space forward on the XZ plane, for movement. Writes to `out`. */
     getFlatForward(out) {

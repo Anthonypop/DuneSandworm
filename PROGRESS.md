@@ -37,3 +37,9 @@ Step 10 audio commit 436508a pushed, gate pending.
 Max shaders pass 1 pushing: worm sun rim, hint reads hold 2 lash. Gate pending.
 Round 8 headcount: workflow sandworm-round8-100, 100 of 100 employee notes in docs/company/r8-*.md. CEO integrated and pushed steps 4b, 7a, 7b, 7c, 8, 9, 10, max shaders 1.
 Next: parent screenshot gate on live link for scarf speed/carve, worm beauty/shadow/prepass, riding, spice HUD, audio check by ear.
+Round 9, Dec 20 2026. Anthony order: worm only appears on right-click surf hold. Workflow: plan, code, execute, ONE commit only.
+Gate failure evidence: worm floated overhead at spawn as flat black slab, camera clipped inside worm and scarf, scarf rigid strip.
+Fix: emergence eased 2.0 up 2.6 down toward surfActive, spine sunk underground per station with head-first wave, mesh hidden at zero, spine top profile head 1.15 m above sand and 0.22 m at rider, hide albedo brightened, belly ambient raised, scarf tail pin rates lowered, camera arm lengthens and lifts while surfing, R restart resets worm and camera, hint reads hold right click ride worm.
+Headcount: workflow sandworm-round9-100, 100 of 100 employee notes docs/company/r9-*.md. CEO coded and integrated.
+Execute evidence: node emergence tests pass, build passes, preview serves 200.
+Testing rule update Dec 20 19:55 HKT: all game testing and screenshot gates on Muse cloud computer and browser, never Anthony Windows Chrome. Cloud WebGPU support is the open question; if cloud has no adapter, report plainly and Anthony own playtest is the render proof.

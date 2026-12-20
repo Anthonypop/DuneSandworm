@@ -1,0 +1,37 @@
+# r9-022 Spine geometry: rider on the back, camera clear
+
+## Verdict
+
+The spine height maths uses a fake radius. The mesh uses a different, larger radius. The back therefore sits roughly 0.3 m higher than the spine code intends, straight through the rider shins, with the head cap too low to read as a head. Fix in the single planned commit: compute spine height from the true geometry profile, raise an exposed back plateau under the rider, lift the rider feet onto that plateau, raise the head segment, and quiet the lateral sway across the rider and camera stations. Surf gating already exists in code and stays as the only visibility path.
+
+## Evidence
+
+- Head distance: `src/worm/worm.js:151-152` places the head target 13 m ahead of the rider along facing. The brief figure of 11 m appears nowhere in current code.
+- Spine height: `src/worm/worm.js:190-193` computes `rad = 2.55 * (1 - arc / 63 * 0.82)`, then `y = groundY + topAbove - rad`, with `topAbove` falling from 1.15 at the mouth to 0.22 at arc 13 and 0.04 by arc 43.
+- True radius: `src/worm/wormGeometry.js:10-13` PROFILE gives 2.55 at arc 0, 2.75 at 1.2, 2.30 at 12, 2.05 at 24, 1.65 at 38, 1.15 at 50. `radiusAt` at `src/worm/wormGeometry.js:14-22` feeds the loft at line 36. The function stays unexported, so `worm.js` invented its own taper.
+- Mismatch size: at arc 13 the spine formula gives rad 2.12 while PROFILE gives about 2.28. Intended top 0.22 above sand becomes actual top about 0.38 above sand. At arc 24: formula 1.75, PROFILE 2.05, error 0.30. At arc 38: formula 1.29, PROFILE 1.65, error 0.36. The whole body rides 0.26 to 0.38 m higher than designed.
+- Rider feet: `src/character/controller.js:135-138` snaps `position.y` to terrain `groundY` with zero worm lift. Feet at sand level plus back top at sand plus 0.38 equals shins inside the tube. The vertex shader `src/shaders/lib/worm.wgsl:30-33` places vertices at centre plus right and up offsets at full local radius, so the PROFILE radius is exactly what renders.
+- Head read: mouth centre sits at ground plus 1.15 minus 2.55, which is 1.40 below sand. Only a 1.15 m cap of a 5.1 m diameter tube clears the surface, 13 m ahead, seen from behind. The mouth rim, funnel, and teeth in `src/worm/wormGeometry.js:57-83` stay buried. That matches the gate report of a flat slab with no head.
+- Camera: `src/core/camera.js:54` distance 6.2, line 171 stretches it by 1.38 while surfing to 8.56 m behind the pivot, line 63 pivot height 1.62. Camera station lands near arc 21.6, where actual back top is about 0.43 above sand. Eye height on flat ground works out near sand plus 3.3 at default pitch 0.17, so the eye clears. The view corridor still crosses the crest at the rider, where the tube swallows the legs, and any carve swings the history path sideways across the arm. Ground clearance at `src/core/camera.js:191` samples terrain only, so the worm crest gets zero clearance allowance.
+- Sway: `src/worm/worm.js:203-205` shifts stations laterally up to 0.55 m with full amplitude from arc 14 onward, plus 0.16 m vertical bob. At the rider station the crest wanders sideways under fixed feet, so the rider stands on a moving slope and the side wall rises into the camera corridor.
+- Surf gating: `src/worm/worm.js:224-228` drives `_emerge` from `ch.surfActive`, line 145 hides the mesh below emerge 0.015, and `src/character/controller.js:120` reads `input.surf` from the right mouse button. Visibility logic already matches the order to appear only while holding surf. The spawn slab points at emergence height and radius error making a half risen tube read as a slab, plus `seedSpine` at `src/worm/worm.js:113` using a third radius formula, 2.6 tapering by 0.75.
+
+## Exact proposed change
+
+1. Export `radiusAt` from `src/worm/wormGeometry.js` and import it in `src/worm/worm.js`. Replace line 190 with `const rad = radiusAt(arc);` and replace the `seedSpine` radius at line 113 with `radiusAt(arc)`. One radius source everywhere.
+2. Head target 13 m to 11 m at `src/worm/worm.js:151-152`. Head reads larger in frame and the rider station becomes arc 11.
+3. Replace the `topAbove` lines 191-192 with a piecewise linear profile through these anchors, arc in metres, height of back top above local sand: 0 to 2.35, 3.5 to 1.60, 7 to 1.05, 9 to 0.88, 15 to 0.88, 20 to 0.72, 34 to 0.45, 50 to 0.18, 63 to 0.02. Mouth centre then sits at sand minus 0.20 with the upper half of the rim and teeth exposed. The flat 0.88 plateau across arc 9 to 15 tolerates arc misalignment during drift, when facing and velocity diverge and the rider station shifts off arc 11.
+4. Rider lift: worm exposes `rideTop = 0.88 * emergeSmooth`, where emergeSmooth reuses the eased station factor `e` already computed at `src/worm/worm.js:194-196` for arc 11. Controller adds the lift at `src/character/controller.js:138`: target height becomes `groundY + lift`, with lift eased by `expDamp` at rate 3.5 toward `rideTop` while surf is held and toward 0 on release. Feet land exactly on the plateau top. Camera pivot follows rider height through `src/core/camera.js:126`, gaining the same 0.88 m, so eye height reaches roughly sand plus 4.2 and the corridor to the feet crosses only the plateau edge at feet level.
+5. Sway window: multiply lateral sway and vertical bob at `src/worm/worm.js:203-205` by a window factor of 0.12 across arc 8 to 22, ramping to 1.0 by arc 30 and toward the head by arc 4. Crest stays under the rider and clear of the camera arm. Tail keeps full undulation.
+6. Camera clearance: raise the surf term at `src/core/camera.js:191` from 0.9 to 1.5. Terrain sampling then covers the 0.72 crest height at the camera station with margin during carves, when the body cuts the corner toward the arm.
+7. Keep emergence sink `(1 - e) * (rad + 2.4)` at line 196 unchanged. With true radius it now buries the tube fully at emerge 0, and the head-first wave order stays.
+
+Expected result on flat sand at full emerge: mouth top 2.35 above sand at 11 m ahead, exposed back 0.88 above sand under the rider, feet on the crest, camera eye about 3.3 m above the crest at the arm end, tail sinking to sand level by arc 50.
+
+## Top risk
+
+Lift synchronisation during emergence and release. The rider lift eases at rate 3.5 while station emergence uses rate 2.0 rising and 2.6 falling at `src/worm/worm.js:225`, so feet can float above or sink into the crest for roughly half a second at each transition, worst on a slope where station sand height and rider sand height differ. Mitigation inside the same commit: drive lift directly from the arc 11 station factor `e` each frame with zero extra easing, and sample the plateau height against rider `groundY`. One shared value keeps feet glued to the crest through the whole rise and sink.
+
+## Test
+
+Playwright screenshot pass at spawn, then holding right-click surf for 1 s, 3 s, and through a hard carve at full speed, plus release and sink. Pass criteria: zero worm pixels at spawn with surf released; at 3 s the mouth rim and teeth visible ahead, rider boots touching the crest with no tube crossing the shins, full legs visible from the default camera; carve frames show no tube crossing the camera near plane and no crest covering the rider; release frames show feet descending with the crest, ending with the worm fully under sand. Numeric check in console: log arc 11 station top minus rider feet height across emergence, target absolute value under 0.03 m at every sampled frame.

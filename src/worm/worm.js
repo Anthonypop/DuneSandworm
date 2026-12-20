@@ -17,9 +17,9 @@ export const WORM_SHADOW = true; // Step 7b
 export const WORM_PREPASS = true; // Step 7c
 const _splits = new Vector4();
 const ALBEDO = new Float32Array([
-  0.055, 0.038, 0.026, 0.86,
-  0.085, 0.052, 0.034, 0.72,
-  0.030, 0.012, 0.010, 0.95,
+  0.170, 0.112, 0.070, 0.86,
+  0.250, 0.158, 0.095, 0.72,
+  0.105, 0.038, 0.028, 0.95,
   0.320, 0.290, 0.240, 0.55,
 ]);
 
@@ -40,6 +40,7 @@ export class Sandworm {
     this._depthMats = [];
     this.prepassMat = null;
     this._time = 0; this._mouth = 0; this._seeded = false; this._warned = false;
+    this._emerge = 0; // 0 underground hidden, 1 fully riding. Surf-gated.
     this._camPos = new Vector3();
     this._head = new Vector3(0, 0, 0);
     this._history = []; // head path, newest first, [x,y,z]
@@ -110,7 +111,7 @@ export class Sandworm {
       let y = this.terrain.heightAt(x, z);
       if (!Number.isFinite(y)) y = ch && Number.isFinite(ch.position.y) ? ch.position.y : 0;
       const radius = 2.6 * (1 - t * 0.75);
-      y += radius * 0.42;
+      y += radius * 0.42 - (radius + 2.4); // seeded underground
       const o = i * 4;
       // row 0
       this._texData[o] = x; this._texData[o + 1] = y; this._texData[o + 2] = z; this._texData[o + 3] = arc;
@@ -141,17 +142,17 @@ export class Sandworm {
       return false;
     }
     this.dataTex.update(this._texData);
-    this.mesh.isVisible = true;
+    this.mesh.isVisible = this._emerge > 0.015;
     return true;
   }
   _headTarget() {
     const ch = this.controller;
     const fx = Math.sin(ch.facing), fz = Math.cos(ch.facing);
-    const x = ch.position.x + fx * 11;
-    const z = ch.position.z + fz * 11;
+    const x = ch.position.x + fx * 13;
+    const z = ch.position.z + fz * 13;
     let y = this.terrain.heightAt(x, z);
     if (!Number.isFinite(y)) y = ch.position.y;
-    return [x, y + 1.05, z, fx, fz];
+    return [x, y + 0.55, z, fx, fz];
   }
   _writeSpine() {
     const hist = this._history;
@@ -181,6 +182,19 @@ export class Sandworm {
         const l = Math.max(Math.sqrt(dx*dx+dz*dz), 1e-6);
         x = b[0] + dx/l * (arc-total); z = b[2] + dz/l * (arc-total); y = b[1];
       }
+      // Centre height from terrain: head top well above sand, body top just
+      // under rider feet, tail low. Emergence wave sinks each station under
+      // the sand until its turn comes, head first.
+      const groundY = this.terrain.heightAt(x, z);
+      if (Number.isFinite(groundY)) {
+        const rad = 2.55 * (1 - Math.min(arc / WORM_LENGTH, 1) * 0.82);
+        const topAbove = arc < 13 ? 1.15 + (0.22 - 1.15) * (arc / 13)
+          : 0.22 + (0.04 - 0.22) * Math.min((arc - 13) / 30, 1);
+        y = groundY + topAbove - rad;
+        const eRaw = Math.min(Math.max(this._emerge * 1.35 - t * 0.35, 0), 1);
+        const e = eRaw * eRaw * (3 - 2 * eRaw);
+        y -= (1 - e) * (rad + 2.4);
+      }
       // undulation, lateral sine travelling down the body
       let dirx = a[0]-b[0], dirz = a[2]-b[2];
       const dl = Math.max(Math.sqrt(dirx*dirx+dirz*dirz), 1e-6);
@@ -207,6 +221,18 @@ export class Sandworm {
     const valid = ch && Number.isFinite(ch.position.x) && Number.isFinite(ch.position.y)
       && Number.isFinite(ch.position.z) && Number.isFinite(ch.facing) && Number.isFinite(ch.speed);
     if (!valid) { this.sync(); return; }
+    const surfWant = ch.surfActive ? 1 : 0;
+    const eRate = surfWant > this._emerge ? 2.0 : 2.6;
+    if (surfWant === 1 && !this._wasSurf) this._history.length = 0; // fresh press, align body to facing
+    this._wasSurf = surfWant === 1;
+    this._emerge += (surfWant - this._emerge) * (1 - Math.exp(-eRate * simDt));
+    if (!Number.isFinite(this._emerge)) this._emerge = 0;
+    this._emerge = Math.min(Math.max(this._emerge, 0), 1);
+    if (this._emerge <= 0.015 && !ch.surfActive) {
+      this.mesh.isVisible = false;
+      this.sync();
+      return;
+    }
     if (!this._seeded) { this.seedSpine(); }
     const [hx, hy, hz] = this._headTarget();
     if (!Number.isFinite(hx) || !Number.isFinite(hy) || !Number.isFinite(hz)) { this.sync(); return; }
@@ -256,12 +282,21 @@ export class Sandworm {
     for (const d of this._depthMats) { d.setFloat("wormCount", STATIONS); d.setFloat("wormTime", this._time); }
     if (this.prepassMat) { this.prepassMat.setFloat("wormCount", STATIONS); this.prepassMat.setFloat("wormTime", this._time); }
   }
+  reset() {
+    this._history.length = 0;
+    this._emerge = 0;
+    this._seeded = false;
+    this.mesh.isVisible = false;
+  }
   async warmUp() {
+    this._emerge = 1; // visible for pipeline compile behind loading screen
     this.seedSpine();
     this._upload();
     this.sync();
     await whenReady(this.material, "worm material", [this.mesh, false]);
     for (const d of this._depthMats) await whenReady(d, d.name, [this.mesh, false]);
     if (this.prepassMat) await whenReady(this.prepassMat, "worm prepass", [this.mesh, false]);
+    this._emerge = 0;
+    this.mesh.isVisible = false;
   }
 }

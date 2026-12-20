@@ -45,6 +45,7 @@ export class SpiceGame {
     this.target.z = ch.position.z + Math.cos(a) * dist;
   }
   restart() {
+    if (this.onRestart) this.onRestart();
     this.count = 0; this.timeLeft = 120; this.done = false;
     this.elMsg.textContent = "";
     this._place(true);

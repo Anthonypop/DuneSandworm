@@ -1,0 +1,36 @@
+# R9-018 Emergence and dive animation design
+
+## Verdict
+
+Keep the current sunk-spine architecture and tune it. The spine already sits below terrain at spawn, rises head first, and sinks tail first on release. Three changes finish the read: faster emergence matched to the surf ease, a wider head-to-tail wave, and breach spray reused from the existing SprayField. No new emitter, shader, or geometry work is needed. All values below land in the single planned commit.
+
+## Evidence
+
+- Spawn state: `src/worm/worm.js:39` starts the mesh invisible, `:43` starts `_emerge` at 0, and `:114` seeds every station at `radius * 0.42 - (radius + 2.4)` relative to terrain height, placing the head top about 1.3 m under the sand. `warmUp` at `:289-299` raises `_emerge` to 1 for pipeline compile and restores 0 plus invisible before play.
+- Gate: `src/core/input.js:21` defines `surf` as RMB held, `:70` sets it on button 2 down, `:74-75` clears it on release, and `:55` plus `:111` clear it on pointer-lock loss and window blur. `src/character/controller.js:120` copies it to `surfActive` each frame.
+- Surf ease: `src/character/controller.js:123` eases `surf` at rate 2.6 entering and 3.4 leaving. Surf reaches 0.5 at 0.27 s and 0.9 at 0.89 s. Exit reaches 0.1 at 0.68 s.
+- Current emergence ease: `src/worm/worm.js:224-228` eases `_emerge` toward the surf gate at rate 1.5 entering and 2.1 leaving. Head station reaches full rise at `_emerge` 0.741, which lands at 0.90 s. Tail reaches 99 percent rise near `_emerge` 0.963, which lands at 2.20 s. The tail creeps long after the rider is fully surfing. Dive keeps the mesh visible until `_emerge` 0.015 at 2.00 s, a full 1.3 s after the surf blend has effectively ended.
+- Wave shape: `src/worm/worm.js:194-196` computes `eRaw = clamp(_emerge * 1.35 - t * 0.35)`, smoothsteps it, and sinks each station by `(1 - e) * (rad + 2.4)`. Head starts rising immediately. Tail starts at `_emerge` 0.259, or 0.20 s. The whole 63 m body (`src/worm/wormGeometry.js:6`) is in motion within a fifth of a second, so the wave reads as a whole-body lift with a slight lag.
+- Sink depth: head radius is 2.55 m at arc 0 and peaks at 2.75 m at arc 1.2 (`src/worm/wormGeometry.js:10-13`). Riding height at `src/worm/worm.js:190-193` puts the head top 1.15 m above ground and the arc-13 station, under the rider feet, 0.22 m above ground. Full sink drops the head top to 3.8 m below ground and the tail top to about 2.8 m below ground. The vertical undulation at `:205` adds at most 0.16 m after the sink, well inside that margin. Sunk stations stay hidden on slopes and in shadow and prepass depth, since terrain sits between sun, camera, and spine.
+- Head placement: `src/worm/worm.js:148-156` targets the head 13 m ahead of the rider facing, so the breach happens in view ahead of the rider and the body passes under the feet.
+- Spray reuse path: `src/vfx/particles.js:50` pools 5120 grains, `:160-182` exposes world-space `emit(x, y, z, vx, vy, vz, size, life, kind, drag)`, and `:232-238` settles grains on terrain. `src/vfx/surfWake.js:449-610` already drives two populations through it, a slow curtain (size 0.055 to 0.14, life 0.34 to 0.74 s, drag 4.5) and ballistic throw (size 0.02 to 0.10, life 0.7 to 2.2 s, drag 0.7 to 1.8). The worm currently receives no spray reference: constructor signature at `src/worm/worm.js:27` and construction at `src/main.js:157`. Spray exists by then (`src/main.js:140`), and worm update runs before spray update (`src/main.js:264-267`), so grains emitted during worm update upload in the same frame.
+
+## Exact proposed change
+
+1. Timing, `src/worm/worm.js:225`: change rates from `1.5 / 2.1` to `2.0 / 2.8`. Emergence then trails the surf ease (2.6 / 3.4) by a fixed feel margin. Head breach, the moment the head top crosses ground level, lands near 0.27 s, matching surf 0.5. Dive visibility ends near 1.50 s, with the head top crossing below ground near 0.32 s.
+2. Wave width, `src/worm/worm.js:194`: change `this._emerge * 1.35 - t * 0.35` to `this._emerge * 1.6 - t * 0.6`. Head reaches full rise at `_emerge` 0.625 (0.49 s). Tail starts rising at `_emerge` 0.375 (0.24 s) and reaches 90 percent rise near `_emerge` 0.94 (1.40 s). The breach front visibly travels the 63 m body over about one second. Dive keeps the same formula, so the tail slips under first and the head, 13 m ahead in view, disappears last. That reverse order reads clearly and keeps the rider station supported longest.
+3. Sink depth: keep `(rad + 2.4)` at `src/worm/worm.js:196` and the seed offset at `:114` unchanged. Margin already exceeds undulation plus slope error.
+4. Breach spray: pass `spray` as a sixth constructor argument at `src/main.js:157` and store it in `src/worm/worm.js:27-29`. In `_writeSpine`, after computing `e` per station, emit only while a station crosses the sand line: condition `e > 0.45 && e < 0.98` and `i % 3 === 0`, with a per-frame cap of 60 grains and a fractional accumulator like `_plumeOwed` in surfWake. Rate: 26 grains per station-second scaled by `Math.abs(e - prevE[i]) / simDt`, stored in a `Float32Array(STATIONS)` allocated in the constructor. Emission point: station x/z plus lateral offset `rx * side * rad * 0.8` with random side, y at `groundY + 0.1`. Velocity: lateral `rx * side * (0.8 + rand * 1.6)`, up `1.4 + rand * 2.6`, plus rider velocity times 0.25. Grain values copied from the surfWake throw population: 72 percent curtain at size `0.06 + rand * 0.08`, life `0.35 + rand * 0.4`, kind 0, drag 4.5; remainder throw at size `0.03 + rand * 0.06`, life `0.8 + rand * 1.1`, kind 1 for 18 percent, drag `0.9 + rand * 0.8`. Total budget across a full emergence stays near 700 grains, inside the 5120 pool alongside the wake plume. The same crossing condition fires on dive, giving a settling ring as each station submerges.
+5. Visibility gate: keep `0.015` at `src/worm/worm.js:145` and `:229`. With rate 2.8 the gate closes at 1.50 s on dive while the spine is already fully sunk, so the mesh pop stays underground.
+
+## Top risk
+
+Spray starvation of the wake plume during simultaneous breach and hard carve. The pool drops emissions silently when full (`src/vfx/particles.js:165-170`), so the failure mode is a thin plume for one second. The 60-per-frame cap and the roughly 700-grain budget keep breach demand near 14 percent of the pool. Secondary risk: head breach at 0.27 s may feel abrupt at low speed, since emergence timing ignores rider speed. Tune rate 2.0 down toward 1.8 if playtest shows a pop.
+
+## Test
+
+1. Spawn, touch nothing for 10 s: no worm visible, no worm shadow on the sand, camera orbit clean.
+2. Hold RMB from standstill, record at 60 fps: head top breaks sand near 0.27 s, arc-13 station reaches full riding height near 0.6 s, tail fully up near 1.4 s, spray ring tracks the breach front head to tail.
+3. Release RMB at full speed: tail submerges first, head top drops below sand near 0.32 s, mesh invisible by 1.5 s, rider settles onto sand with spray at each submerging station.
+4. Tap RMB for 0.2 s repeatedly: partial rise and sink with no pop, no stuck visible mesh, no NaN warning in console.
+5. Hold RMB while steering hard on a steep dune face: sunk stations stay hidden on the uphill side, spray count stays capped, wake plume stays dense.
