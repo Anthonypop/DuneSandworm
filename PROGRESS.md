@@ -13,3 +13,7 @@ Round 7, Dec 20 2026. Step 2b plus Step 3 screenshot gate PASSED in Anthony Chro
 Step 4a stillsuit palette pushing now, gate pending parent screenshot.
 Step 5 wake/trench recolour pushing, gate pending. Step 4a commit c0f3038.
 Step 6 spells rename/recolour pushing, gate pending. Step 5 commit eb53fd1. Names: Crescent Surge, Spice Lash, Spice Blow, Spice Shards, Dust Devil.
+Step 6 commit 5040c4a pushed, gate pending parent screenshot (cast 1 to 5, hint fit, amber clipping watch).
+Step 4b scarf panel prepared locally in src/character/cloth.js, build passes, UNPUSHED until 4a/5/6 gate passes. One file, fifth cloth panel, spice trim slot, dt guard.
+Round 7 headcount: workflow sandworm-round7-100, 100 of 100 employees completed, notes docs/company/r7-*.md covering 4b, 5, 6, 7a, 7b, 7c, 8, 9, 10, max shaders. CEO integrated steps 4a, 5, 6 and prepared 4b.
+Next: parent screenshot gate on live link, then push 4b, then worm slices 7a beauty, 7b shadow, 7c prepass, riding, spice loop, audio, max shaders.
