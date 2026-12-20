@@ -36,7 +36,7 @@ import {
     B_UPPER_R, B_FORE_R, B_HAND_R, B_NECK, B_SHIN_L, B_SHIN_R,
     B_THIGH_L, B_THIGH_R, B_FOOT_L, B_FOOT_R,
 } from "./figure.js";
-import { M_ROBE, M_MANTLE } from "./build.js";
+import { M_ROBE, M_MANTLE, M_TRIM } from "./build.js";
 
 /** Which body capsules a panel is allowed to collide against. */
 const C_TORSO = 1;
@@ -320,8 +320,44 @@ function makeSleeve(side) {
     return p;
 }
 
+function makeScarf() {
+    const p = new ClothPanel({
+        name: "scarf", cols: 12, rows: 14, matId: M_TRIM,
+        renderCols: 24, renderRows: 42,
+        weaveU: 0.46, weaveV: 1.05,
+        aoTop: 0.70, aoBottom: 0.55,
+        collide: C_TORSO, groundRows: 0,
+    });
+    const RATE = [Infinity, 40, 14, 6, 3, 1.8, 1.3, 1.0, 0.85, 0.75, 0.65, 0.6, 0.55, 0.5];
+    const ROWS = [
+        [1.520, -0.100, 0.085, 0.022], [1.495, -0.185, 0.098, 0.024],
+        [1.440, -0.235, 0.102, 0.025], [1.370, -0.265, 0.102, 0.025],
+        [1.290, -0.283, 0.100, 0.024], [1.205, -0.292, 0.098, 0.024],
+        [1.120, -0.296, 0.095, 0.023], [1.035, -0.298, 0.092, 0.022],
+        [0.950, -0.300, 0.088, 0.021], [0.870, -0.298, 0.083, 0.020],
+        [0.790, -0.295, 0.077, 0.018], [0.715, -0.290, 0.069, 0.016],
+        [0.645, -0.285, 0.058, 0.014], [0.580, -0.280, 0.040, 0.010],
+    ];
+    for (let j = 0; j < p.rows; j++) {
+        const v = j / (p.rows - 1);
+        const [cy, cz, hw, ht] = ROWS[j];
+        const cx = 0.014 * Math.sin(v * 7.0);
+        for (let i = 0; i < p.cols; i++) {
+            const a = (i / p.cols) * Math.PI * 2;
+            const o = (j * p.cols + i) * 3;
+            p.bindPos[o] = cx + Math.sin(a) * hw;
+            p.bindPos[o + 1] = cy + Math.cos(a) * ht;
+            p.bindPos[o + 2] = cz;
+            p.bone[j * p.cols + i] = j < 2 ? B_NECK : B_CHEST;
+            p.pinRate[j * p.cols + i] = RATE[j];
+        }
+    }
+    p.finalise();
+    return p;
+}
+
 export function makePanels() {
-    return [makeRobe(), makeMantle(), makeSleeve(0), makeSleeve(1)];
+    return [makeRobe(), makeMantle(), makeSleeve(0), makeSleeve(1), makeScarf()];
 }
 
 // -----------------------------------------------------------------------------
@@ -363,6 +399,7 @@ export class ClothSolver {
      * @param {import("./controller.js").CharacterController} ch
      */
     update(dt, fig, ch) {
+        if (!(dt > 0)) return;
         // Two sub-steps at 30 Hz and below. Verlet with hard pins is stable but
         // a long step lets the hem overshoot through the legs before the
         // collision pass sees it.

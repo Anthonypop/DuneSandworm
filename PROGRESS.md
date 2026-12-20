@@ -17,3 +17,6 @@ Step 6 commit 5040c4a pushed, gate pending parent screenshot (cast 1 to 5, hint 
 Step 4b scarf panel prepared locally in src/character/cloth.js, build passes, UNPUSHED until 4a/5/6 gate passes. One file, fifth cloth panel, spice trim slot, dt guard.
 Round 7 headcount: workflow sandworm-round7-100, 100 of 100 employees completed, notes docs/company/r7-*.md covering 4b, 5, 6, 7a, 7b, 7c, 8, 9, 10, max shaders. CEO integrated steps 4a, 5, 6 and prepared 4b.
 Next: parent screenshot gate on live link, then push 4b, then worm slices 7a beauty, 7b shadow, 7c prepass, riding, spice loop, audio, max shaders.
+Round 8, Dec 20 2026. Steps 4a, 5, 6 screenshot gate PASSED in Anthony Chrome 19:19-19:22 HKT: dark stillsuit, burnt-orange sash, warm trench, hint exact, Surge/Blow/Shards/Devil amber with no hard clipping, no black scene. Watch: Lash barely visible in stills, spray wall unverified, Blow core nearest clipping.
+Step 4b scarf streaming panel pushing now, build passes, gate pending parent screenshot (speed plus carve, tail twist/collapse watch).
+Round 8 headcount: workflow sandworm-round8-100 launched, 100 employees across 4b gate, lash, worm 7a/7b/7c, riding, spice, audio, max shaders, QA.
