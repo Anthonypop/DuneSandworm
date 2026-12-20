@@ -9,3 +9,5 @@ Step 3b commit d9bf293: warm boot gradient, bar track, bar glow, hint colours. G
 Step 4a stillsuit palette prepared locally in src/character/character.js, UNPUSHED until Step 2b and Step 3 gates pass. Four numeric lines: suit, cloak, spice trim, fur.
 Headcount evidence round 6: workflow sandworm-round6-100, 100 of 100 employees completed, notes docs/company/r6-*.md. CEO integrated and pushed.
 Next: parent screenshot gate for Step 2b plus Step 3, then Step 4a push, Step 5 wake, Step 6 spells, Step 7 worm slices, Step 8 riding, Step 9 spice loop, Step 10 audio, max shaders last.
+Round 7, Dec 20 2026. Step 2b plus Step 3 screenshot gate PASSED in Anthony Chrome 19:01 HKT: SANDWORM title, sand dunes golden ridges, hooded character, deep footprint track, no black scene. Hint text minor watch item.
+Step 4a stillsuit palette pushing now, gate pending parent screenshot.

@@ -57,12 +57,12 @@ const CHAR_CASCADES = 2;
  */
 const PALETTE = [
     // rgb, roughness
-    [0.030, 0.048, 0.125, 0.80], // 0 robe, deep indigo
-    [0.075, 0.105, 0.185, 0.74], // 1 mantle, blue-grey
+    [0.028, 0.024, 0.020, 0.82], // 0 robe, deep indigo
+    [0.075, 0.052, 0.034, 0.78], // 1 mantle, blue-grey
     [0.230, 0.225, 0.205, 0.82], // 2 collar lining, warm pale
     [0.048, 0.033, 0.024, 0.60], // 3 leather
     [0.135, 0.095, 0.072, 0.85], // 4 skin, deep in shade
-    [0.120, 0.195, 0.310, 0.70], // 5 trim / scarf, pale blue
+    [0.420, 0.130, 0.025, 0.72], // 5 trim / scarf, pale blue
     [0.700, 0.720, 0.760, 0.85], // 6 fur (unused by the fabric shader)
     [0.100, 0.100, 0.100, 0.80], // 7 spare
 ];
@@ -90,7 +90,7 @@ const PARAMS = [
 // ------------------------------------------------------- module-scope scratch
 const _droop = new Vector3();
 const _screen = new Vector2();
-const _furCol = new Color3(0.74, 0.755, 0.795);
+const _furCol = new Color3(0.45, 0.34, 0.20);
 
 export class Character {
     /**
