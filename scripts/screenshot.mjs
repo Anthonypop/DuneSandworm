@@ -8,8 +8,10 @@
  *
  * Usage:
  *   npm run build
+ *   node scripts/screenshot.mjs --dry-run
  *   node scripts/screenshot.mjs
- *   node scripts/screenshot.mjs --port 4174 --ride-ms 8000 --boot-ms 90000
+ *   node scripts/screenshot.mjs --port 4174 --ride-ms 8000 --boost-ms 8000 --boot-ms 90000
+ *   node scripts/screenshot.mjs --help
  *
  * The harness serves dist itself with vite preview on the chosen port
  * (default 4174, so a CEO preview on 4173 stays untouched). If something
@@ -28,18 +30,23 @@
  *   27-gate-ride.png     ?shot=1 auto ride POV after several seconds
  *   27-gate-ability.png  Digit1 ability fired during the ride
  *   27-gate-breach.png   Space breach, mid arc
+ *   27-gate-boost.png    ?shot=boost auto ride with sprint held by the game
  *   27-gate-fallback.png nogpu screen, only when WebGPU fails to start
  *
+ * The boost gate reloads the page with ?shot=boost. The game reads the
+ * shot param once at boot in src/main.js, so a reload is required.
  * Console messages, page exceptions and the WebGPU adapter probe print as
- * JSON at the end. Exit code 0 means the ride gate was reached. Exit code
- * 1 means title or fallback was captured and the ride gate was not.
+ * JSON at the end. Exit code 0 means ride and boost gates were reached.
+ * Exit code 1 means title or fallback was captured and a ride gate was
+ * missed. Exit code 2 means the harness itself failed. --dry-run checks
+ * Node, Chrome, dist and preview assumptions, then exits before launch.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -53,6 +60,7 @@ const BASE = (process.env.SHOT_BASE || `http://127.0.0.1:${PORT}`).replace(/\/$/
 const OUT = resolve(ROOT, arg("--out", "screenshots"));
 const PREFIX = arg("--prefix", "27");
 const RIDE_MS = Number(arg("--ride-ms", "8000"));
+const BOOST_MS = Number(arg("--boost-ms", "8000"));
 const BOOT_MS = Number(arg("--boot-ms", "90000"));
 const CHROME = process.env.CHROME || "/opt/meta-chromium/chrome";
 const TRANSPORT = arg("--transport", process.env.SHOT_TRANSPORT || "auto");
@@ -117,6 +125,65 @@ function killGroup(child) {
 }
 const log = (...a) => console.log("[shot]", ...a);
 
+const HELP = `SANDWORM screenshot gates
+  node scripts/screenshot.mjs [--port 4174] [--ride-ms 8000]
+      [--boost-ms 8000] [--boot-ms 90000] [--prefix 27]
+      [--out screenshots] [--transport auto|http|intercept|file]
+  node scripts/screenshot.mjs --dry-run   preflight only, no launch
+Env: CHROME, SHOT_BASE, SHOT_PORT, SHOT_TRANSPORT,
+     SHOT_DROP_FLAGS, SHOT_CHROME_FLAGS
+Gates: title, ride (?shot=1), ability, breach, boost (?shot=boost),
+       fallback and gpu evidence when WebGPU fails to start.
+Exit: 0 ride and boost reached, 1 a ride gate missed, 2 harness error.`;
+
+/** Preflight for gate day. Catches stale dist and parallel build mess. */
+function preflight() {
+    const checks = [];
+    const add = (name, ok, detail) => checks.push({ name, ok, detail });
+    add("node", typeof WebSocket === "function" && typeof fetch === "function",
+        `${process.version}, WebSocket ${typeof WebSocket}, fetch ${typeof fetch}`);
+    let chromeOk = false;
+    try { accessSync(CHROME, constants.X_OK); chromeOk = true; } catch { /* reported below */ }
+    add("chrome", chromeOk, CHROME + (chromeOk ? "" : " missing or not executable, set CHROME=/path/to/chrome"));
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    add("preview script", pkg.scripts?.preview === "vite preview",
+        `package.json preview = ${pkg.scripts?.preview || "missing"}`);
+    add("vite bin", existsSync(join(ROOT, "node_modules", ".bin", "vite")),
+        "node_modules/.bin/vite, run npm install when missing");
+    const needsDist = !(TRANSPORT === "http" && process.env.SHOT_BASE);
+    const distIndex = join(ROOT, "dist", "index.html");
+    add("dist", !needsDist || existsSync(distIndex),
+        needsDist ? distIndex + (existsSync(distIndex) ? "" : " missing, run one clean npm run build first")
+                  : "skipped, SHOT_BASE with --transport http serves the game");
+    let indexChunks = [];
+    try {
+        indexChunks = readdirSync(join(ROOT, "dist", "assets"))
+            .filter((f) => /^index-[^/]+\.js$/.test(f));
+    } catch { /* dist check above already reports the gap */ }
+    add("single index chunk", !needsDist || indexChunks.length === 1,
+        !needsDist ? "skipped, remote SHOT_BASE"
+            : indexChunks.length === 1 ? indexChunks[0]
+            : `${indexChunks.length} index chunks in dist/assets (${indexChunks.join(", ") || "none"}). Parallel builds pollute dist. CEO gate: remove dist, run one build, rerun.`);
+    for (const [name, value] of [["port", PORT], ["ride-ms", RIDE_MS], ["boost-ms", BOOST_MS], ["boot-ms", BOOT_MS]]) {
+        add(name, Number.isFinite(value) && value > 0, String(value));
+    }
+    add("transport", ["auto", "http", "intercept", "file"].includes(TRANSPORT), TRANSPORT);
+    return checks;
+}
+if (args.includes("--help") || args.includes("-h")) {
+    console.log(HELP);
+    process.exit(0);
+}
+if (args.includes("--dry-run")) {
+    const checks = preflight();
+    console.log(JSON.stringify({
+        dryRun: true, base: BASE, chrome: CHROME, out: OUT, prefix: PREFIX,
+        rideMs: RIDE_MS, boostMs: BOOST_MS, bootMs: BOOT_MS,
+        transport: TRANSPORT, viewport: [WIDTH, HEIGHT], checks,
+    }, null, 2));
+    process.exit(checks.every((c) => c.ok) ? 0 : 2);
+}
+
 async function httpStatus(url) {
     try {
         const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
@@ -126,14 +193,36 @@ async function httpStatus(url) {
     }
 }
 
+/** A 200 alone proves little. The page must carry the game markers. */
+async function httpProbe(url) {
+    try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+        const body = await res.text();
+        return {
+            status: res.status,
+            isSandworm: body.includes("SANDWORM") && /id=["']boot["']/.test(body),
+        };
+    } catch {
+        return { status: 0, isSandworm: false };
+    }
+}
+
 async function startPreview() {
     if (process.env.SHOT_BASE) {
+        const probe = await httpProbe(BASE + "/");
+        if (probe.status !== 200 || !probe.isSandworm) {
+            throw new Error(`SHOT_BASE ${BASE} probe failed: status ${probe.status}, sandworm markers ${probe.isSandworm}. Check the URL serves this game.`);
+        }
         log("using SHOT_BASE", BASE);
         return null;
     }
-    if ((await httpStatus(BASE + "/")) === 200) {
-        log("reusing server already on", BASE);
+    const existing = await httpProbe(BASE + "/");
+    if (existing.status === 200 && existing.isSandworm) {
+        log("reusing SANDWORM server already on", BASE);
         return null;
+    }
+    if (existing.status !== 0) {
+        throw new Error(`Port ${PORT} already answers HTTP ${existing.status} with other content. Pick a free port, example --port 4175.`);
     }
     const child = spawn(
         "npm",
@@ -146,8 +235,9 @@ async function startPreview() {
     child.stdout.on("data", (d) => { tail = (tail + d).slice(-2000); });
     child.stderr.on("data", (d) => { tail = (tail + d).slice(-2000); });
     for (let i = 0; i < 100; i++) {
-        if ((await httpStatus(BASE + "/")) === 200) {
-            log("preview serving 200 on", BASE);
+        const probe = await httpProbe(BASE + "/");
+        if (probe.status === 200 && probe.isSandworm) {
+            log("preview serving SANDWORM 200 on", BASE);
             return child;
         }
         if (child.exitCode !== null) break;
@@ -244,7 +334,7 @@ const STATE_EXPR = `(() => {
         nogpu: vis("nogpu"),
         hint: vis("hint"),
         canvas: (() => { const c = document.getElementById("view"); return c ? [c.width, c.height] : null; })(),
-        character: sw ? {
+        character: sw?.character ? {
             x: +sw.character.position.x.toFixed(1),
             y: +sw.character.position.y.toFixed(1),
             z: +sw.character.position.z.toFixed(1),
@@ -252,9 +342,10 @@ const STATE_EXPR = `(() => {
             speedKmh: +(sw.character.speed * 3.6).toFixed(1),
             airborne: !!sw.character.airborne,
             breach01: +(sw.character.breach01 || 0).toFixed(3),
+            boost01: +(sw.character.boost01 || 0).toFixed(3),
         } : null,
-        spice: sw ? sw.objectives.spice : null,
-        perf: sw ? { gpuMs: sw.perfStats.gpuMs, triangles: sw.perfStats.triangles } : null,
+        spice: sw?.objectives?.spice ?? null,
+        perf: sw?.perfStats ? { gpuMs: sw.perfStats.gpuMs, triangles: sw.perfStats.triangles } : null,
     };
 })()`;
 
@@ -297,7 +388,12 @@ async function main() {
         base: BASE, chrome: CHROME, flags: CHROME_FLAGS,
         viewport: [WIDTH, HEIGHT], shots: [], console: [], exceptions: [],
         adapter: null, states: {}, rideGateReached: false,
+        boostGateReached: false, preflight: preflight(),
     };
+    const failed = summary.preflight.filter((c) => !c.ok);
+    if (failed.length) {
+        throw new Error("preflight failed: " + failed.map((c) => `${c.name}: ${c.detail}`).join("; "));
+    }
     let preview = null;
     let chrome = null;
     let profileDir = null;
@@ -387,8 +483,10 @@ async function main() {
         const MIME = {
             ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
             ".json": "application/json", ".map": "application/json",
-            ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml",
+            ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+            ".webp": "image/webp", ".avif": "image/avif", ".svg": "image/svg+xml",
             ".ico": "image/x-icon", ".wasm": "application/wasm",
+            ".woff": "font/woff", ".woff2": "font/woff2",
             ".glb": "model/gltf-binary", ".txt": "text/plain",
         };
         let interceptOn = false;
@@ -408,9 +506,12 @@ async function main() {
                         const distPrefix = resolve(ROOT, "dist").slice(1) + "/";
                         if (rel.startsWith(distPrefix)) rel = rel.slice(distPrefix.length);
                         if (rel === "" || rel.endsWith("/")) rel += "index.html";
-                        if (/^assets\/index-[^/]+\.js$/.test(rel)) await bundleHold;
+                        // Hold every JS asset. Chunk names can change in a
+                        // shader pass, and the title screen needs HTML and
+                        // CSS only. Release happens right after the shot.
+                        if (/^assets\/[^/]+\.js$/.test(rel)) await bundleHold;
                         const file = resolve(ROOT, "dist", rel);
-                        if (!file.startsWith(resolve(ROOT, "dist"))) throw new Error("path escape");
+                        if (!file.startsWith(resolve(ROOT, "dist") + sep)) throw new Error("path escape");
                         const body = await readFile(file);
                         const ext = file.slice(file.lastIndexOf("."));
                         await S("Fetch.fulfillRequest", {
@@ -536,6 +637,23 @@ async function main() {
                 await key("keyUp", "Space", " ", 32);
                 await sleep(1500);
                 await state("after-breach");
+
+                // Gate: boost. ?shot=boost holds moveZ and sprint in the
+                // game loop. A reload applies the param, since main.js
+                // reads it once at boot. Compare speed and boost01 in
+                // the boost state against the ride state.
+                await S("Page.navigate", { url: pageOrigin + "/?shot=boost" });
+                const boosting = await waitFor("boost-wait", (st) => st.hasSandworm, BOOT_MS);
+                if (!boosting?.hasSandworm) {
+                    await shot("boost-fallback");
+                    await state("boost-fallback");
+                } else {
+                    summary.boostGateReached = true;
+                    log(`auto boosting for ${BOOST_MS}ms`);
+                    await sleep(BOOST_MS);
+                    await state("boost");
+                    await shot("boost");
+                }
             }
         }
         cdp.close();
@@ -545,7 +663,7 @@ async function main() {
         if (profileDir) await rm(profileDir, { recursive: true, force: true }).catch(() => {});
     }
     console.log(JSON.stringify(summary, null, 2));
-    process.exit(summary.rideGateReached ? 0 : 1);
+    process.exit(summary.rideGateReached && summary.boostGateReached ? 0 : 1);
 }
 
 main().catch((err) => {

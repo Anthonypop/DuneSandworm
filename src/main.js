@@ -43,10 +43,19 @@ import { Objectives } from "./game/objectives.js";
 import { Props } from "./game/props.js";
 import { GameAudio } from "./game/audio.js";
 import { TouchControls } from "./game/touch.js";
+import { DebugPanel } from "./game/debug.js";
 
 // Dev screenshot mode: ?shot=1 auto-rides for repeatable POV captures.
 // It stays out of the player UI and changes nothing without the param.
-const SHOT = new URLSearchParams(location.search).get("shot");
+const PARAMS = new URLSearchParams(location.search);
+const SHOT = PARAMS.get("shot");
+// Debug hunt for the black scene, Dec 20 2026. ?debug=1 shows the debug
+// panel. ?safe=1 also forces original Snow Flow sun, exposure and post
+// values and hides the new worm, props and objectives, so one click on
+// Anthony machine isolates whether the frame dies in the original engine
+// path or in our additions. F2 toggles the panel any time.
+const DEBUG = PARAMS.get("debug") === "1" || PARAMS.get("safe") === "1";
+const SAFE = PARAMS.get("safe") === "1";
 
 // ------------------------------------------------------- module-scope scratch
 const _vel = new Vector3();
@@ -56,6 +65,21 @@ async function boot() {
 
     // Quality pick from the title screen, applied before anything builds.
     applyPreset(window.__SANDWORM_QUALITY || "medium");
+
+    if (SAFE) {
+        // Original Snow Flow values, copied from the reference repo
+        // settings.js. Sand colours stay. Everything else goes home.
+        Object.assign(S, {
+            sunAzimuth: 118, sunElevation: 13.0, sunIntensity: 4.2,
+            sunTempWarm: 1.0, ambientIntensity: 1.0, ambientBlue: 1.0,
+            fogDensity: 0.0072, fogHeightFalloff: 0.045, fogStart: 24,
+            aerialStrength: 1.0, exposure: 0.105, contrast: 1.14,
+            bloomStrength: 0.22, grainStrength: 0.022,
+            sharpenStrength: 0.55, taa: true, ssr: false, dof: false,
+            bloom: true, grain: true, sharpen: true,
+            showLightShafts: true, shaftStrength: 0.30,
+        });
+    }
 
     if (!navigator.gpu) {
         loading.fail("WebGPU is not available in this browser.");
@@ -198,6 +222,29 @@ async function boot() {
     canvas.addEventListener("click", () => audio.start());
     hud.showMessage("Collect 12 spice blooms", 4);
 
+    // Debug panel plus system toggles for the black scene hunt. Safe mode
+    // starts with the new systems hidden, matching the toggle state.
+    const postSaved = {};
+    const debugPanel = new DebugPanel((name, on) => {
+        if (name === "post") {
+            const keys = ["taa", "bloom", "grain", "sharpen", "showLightShafts", "dof", "ssr"];
+            if (!on) for (const k of keys) { postSaved[k] = S[k]; S[k] = false; }
+            else for (const k of keys) if (k in postSaved) S[k] = postSaved[k];
+        } else if (name === "sky") sky.mesh.isVisible = on;
+        else if (name === "terrain") terrain.mesh.isVisible = on;
+        else if (name === "worm") worm.setVisible(on);
+        else if (name === "props") {
+            props.setVisible(on);
+            for (const m of scene.meshes) {
+                if (m.name.startsWith("spice") || m.name.startsWith("bloom")) m.isVisible = on;
+            }
+        } else if (name === "deform") S.deformDepth = on ? 1.0 : 0.0;
+    }, DEBUG);
+    if (SAFE) {
+        debugPanel.setToggle("worm", false);
+        debugPanel.setToggle("props", false);
+    }
+
     // ------------------------------------------------------------- warm-up
     // Everything that can compile, compiles here — behind the loading screen.
     await loading.phase("warming up the graphics", 0.78);
@@ -239,6 +286,11 @@ async function boot() {
     // ------------------------------------------------------------- run loop
     let prev = performance.now();
     let time = 0;
+    // The ride and the timer wait for the first click. Before that the
+    // scene renders behind the title and the rider stands still, so the
+    // clock never burns while the player reads the controls.
+    let started = !!SHOT;
+    canvas.addEventListener("click", () => { started = true; });
 
     engine.runRenderLoop(() => {
         const now = performance.now();
@@ -267,7 +319,8 @@ async function boot() {
         // of it — the overlay labels them `cpu` for that reason.
         const tFrame = performance.now();
 
-        character.update(dt, rig);
+        const gameDt = started ? dt : 0;
+        character.update(gameDt, rig);
         terrain.heightfield.clampToPlayArea(character.position);
         if (character.landedPulse) { audio.land(); rig.addTrauma(0.55); }
         // Rider feet stand on the worm back, grounded and through the breach.
@@ -303,7 +356,7 @@ async function boot() {
         // cascade matrices rather than last frame's.
         figure.sync(rig.camera.position);
         worm.update(dt, character, terrain);
-        const objectiveEvent = objectives.update(dt, character);
+        const objectiveEvent = objectives.update(gameDt, character);
         if (objectiveEvent === "collected") {
             audio.chime();
             hud.showMessage("Spice " + objectives.spice + " of " + objectives.spiceGoal, 2);
@@ -323,6 +376,17 @@ async function boot() {
         });
         compass.update(character.facing, objectives.nearestBearing, objectives.nearestDistance);
         audio.update(dt, character.speed01, character.airborne);
+        debugPanel.update(dtMs / 1000, {
+            speedKmh: character.speed * 3.6,
+            camX: rig.camera.position.x, camY: rig.camera.position.y,
+            camZ: rig.camera.position.z,
+            riderX: character.position.x, riderY: character.position.y,
+            riderZ: character.position.z,
+            groundY: terrain.heightAt(character.position.x, character.position.z),
+            sunElevation: S.sunElevation, sunIntensity: S.sunIntensity,
+            exposure: S.exposure, tonemap: S.tonemap,
+            preset: S.preset, safe: SAFE,
+        });
         // Before the spray: the wake decides where its own lip is, and the
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);

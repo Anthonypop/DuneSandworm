@@ -38,9 +38,13 @@
  * flutter, bending and damping values: the scarf answers the wind hardest,
  * the sleeves least.
  *
- * Stability at speed comes from four places: substeps that shrink as the
+ * Stability at speed comes from five places: substeps that shrink as the
  * apparent wind rises, the soft drag cap, a per-particle velocity clamp,
- * and diagonal shear constraints that stop a panel diamonding under load.
+ * diagonal shear constraints that stop a panel diamonding under load, and
+ * constraint iterations that step up with wind speed so a streaming scarf
+ * holds its length through a breach landing. Flutter amplitude saturates
+ * softly for the same reason: past full stream, extra speed should read
+ * as a tauter ribbon with faster ripples, and tip whip stays bounded.
  *
  * Allocation: none per frame. All state is typed arrays sized at construction.
  */
@@ -251,7 +255,7 @@ function makeMantle() {
         weaveU: 1.45, weaveV: 0.88,
         aoTop: 0.85, aoBottom: 0.50,
         collide: C_TORSO | C_ARM_L | C_ARM_R,
-        drag: 1.3, flutter: 0.8, bend: 0.18, damp: 0.915, lift: 0.5,
+        drag: 1.3, flutter: 0.8, bend: 0.18, damp: 0.915, lift: 0.55,
     });
 
     const RATE = [Infinity, 40, 14, 5, 2.2, 1.1, 0.65, 0.45, 0.34, 0.28];
@@ -387,11 +391,15 @@ function makeSleeve(side) {
 function makeScarf() {
     const p = new ClothPanel({
         name: "scarf", cols: 12, rows: 16, matId: M_TRIM,
-        renderCols: 28, renderRows: 56,
-        weaveU: 0.50, weaveV: 1.90,
-        aoTop: 0.90, aoBottom: 0.55,
+        // Render rows 72: the vertex weave ribs need about four vertices
+        // per rib along the length or they shimmer at speed.
+        renderCols: 28, renderRows: 72,
+        // Weave U matches the flattened ring perimeter, so thread scale
+        // stays physical across the ribbon face.
+        weaveU: 0.44, weaveV: 1.90,
+        aoTop: 0.90, aoBottom: 0.60,
         collide: C_TORSO, groundRows: 0,
-        drag: 1.55, flutter: 1.15, bend: 0.12, damp: 0.94, lift: 1.0,
+        drag: 1.55, flutter: 1.15, bend: 0.12, damp: 0.945, lift: 1.15,
     });
 
     const RATE = [
@@ -421,8 +429,12 @@ function makeScarf() {
         ty /= tl; tz /= tl;
         const ny = -tz, nz = ty;
 
-        // Width tapers toward the tip. Thickness stays small everywhere.
-        const rx = 0.105 - 0.020 * v - 0.040 * v * v;
+        // Width tapers toward the tip, with a gentle sail flare through
+        // the middle third. The extra area there is what the wind grabs,
+        // so the ribbon streams as a sheet and the tip stays a point.
+        // Thickness stays small everywhere.
+        const rx = (0.105 - 0.020 * v - 0.040 * v * v)
+                 * (1 + 0.10 * Math.sin(Math.PI * v));
         const rz = 0.016 - 0.006 * v;
 
         for (let i = 0; i < p.cols; i++) {
@@ -481,6 +493,7 @@ export class ClothSolver {
         this._wind = new Float32Array(3);
         this._acc = new Float32Array(3);
         this._wmag = 0;
+        this._iterations = ITERATIONS;
         this._t = 0;
     }
 
@@ -511,11 +524,20 @@ export class ClothSolver {
         // Capping the total step at 1/30 keeps a frame rate dip reading as
         // brief slow cloth, which beats an explosion every time.
         let h = Math.min(dt, 1 / 30);
-        const targetH = wmag > 24 ? 1 / 120 : wmag > 14 ? 1 / 90 : 1 / 60;
+        const targetH = wmag > 34 ? 1 / 150
+                      : wmag > 24 ? 1 / 120
+                      : wmag > 14 ? 1 / 90 : 1 / 60;
         let steps = Math.ceil(h / targetH);
+        const maxSteps = wmag > 34 ? 5 : 4;
         if (steps < 1) steps = 1;
-        if (steps > 4) steps = 4;
+        if (steps > maxSteps) steps = maxSteps;
         h /= steps;
+
+        // Iterations step up with wind. The panels are tiny, so two extra
+        // relaxation passes at full stream cost almost nothing and buy
+        // back the length the drag term tries to stretch out of the scarf.
+        this._iterations = wmag > 26 ? ITERATIONS + 2
+                         : wmag > 16 ? ITERATIONS + 1 : ITERATIONS;
 
         for (let s = 0; s < steps; s++) {
             for (let i = 0; i < this.panels.length; i++) {
@@ -559,8 +581,10 @@ export class ClothSolver {
         // Flutter grows with wind and toward the free edge. Phase advances
         // down the panel, so each gust travels along the cloth as a wave
         // with a frequency that rises with speed.
-        const flutterAmp = p.flutter * Math.min(wmag, 34) * 0.24;
-        const flutterFreq = 5 + wmag * 0.55;
+        // Soft saturation through tanh: near-linear at riding speed,
+        // bounded through a breach gust, so the tip never whips.
+        const flutterAmp = p.flutter * 34 * Math.tanh(wmag / 34) * 0.24;
+        const flutterFreq = 5 + Math.min(wmag, 36) * 0.55;
         const liftAcc = p.lift * Math.min(wmag, 34) * Math.min(wmag, 34) * 0.0022;
 
         const damp = Math.pow(p.damp, h * 60);
@@ -613,7 +637,7 @@ export class ClothSolver {
         }
 
         // ---- constraints ---------------------------------------------------
-        for (let it = 0; it < ITERATIONS; it++) {
+        for (let it = 0; it < this._iterations; it++) {
             this._anchors(p, h);
             this._distance(p, it);
         }
@@ -637,7 +661,7 @@ export class ClothSolver {
             if (rate <= 0) continue;
             // Divided by the iteration count, so the total pull over one
             // step equals the rate the table asks for.
-            const w = (1 - Math.exp(-rate * h)) / ITERATIONS;
+            const w = (1 - Math.exp(-rate * h)) / this._iterations;
             pos[o] += (target[o] - pos[o]) * w;
             pos[o + 1] += (target[o + 1] - pos[o + 1]) * w;
             pos[o + 2] += (target[o + 2] - pos[o + 2]) * w;
@@ -655,7 +679,7 @@ export class ClothSolver {
         // Bending is solved softly and only on the later iterations. Solved
         // hard it fights the distance constraints and the garment goes stiff.
         // The scarf bends easiest, the robe holds its pleats hardest.
-        const bendK = iteration >= ITERATIONS - 3 ? p.bend : 0;
+        const bendK = iteration >= this._iterations - 3 ? p.bend : 0;
 
         for (let j = 0; j < rows; j++) {
             for (let i = 0; i < cols; i++) {

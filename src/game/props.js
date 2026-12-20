@@ -24,10 +24,19 @@
  * update() allocates nothing: plain number maths, preallocated pool
  * entries, and in-place position, rotation, and scaling writes.
  *
- * Materials are flat StandardMaterial colours with lighting disabled.
+ * Materials are StandardMaterial colours with lighting disabled.
  * The scene carries no stock Babylon lights, since every other system
- * shades itself, so emissive colour is what shows on screen. Diffuse
- * colour holds the same value, ready for a future lit pass.
+ * shades itself, so emissive colour is what shows on screen. Shading
+ * depth comes from vertex colours baked into each source mesh at
+ * construction: sky-facing facets brighten and warm, undersides cool
+ * and darken, rock layers step through strata tints, marker stones
+ * carry a pale cap and a spice-orange band, and spice patches fade
+ * from a hot core through a soft halo rim. Vertex colour multiplies
+ * emissive colour in the stock shader, so the baked shading rides
+ * through instancing at zero per-frame cost. Baked terms key off the
+ * local up axis and facet normals, so random instance yaw keeps the
+ * shading believable from every approach angle. Diffuse colour holds
+ * the same base value, ready for a future lit pass.
  */
 
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -76,14 +85,101 @@ function flatMaterial(scene, name, r, g, b) {
     return mat;
 }
 
-function makeRock(scene, name, mat, type, sizeX, sizeY, sizeZ) {
-    const mesh = MeshBuilder.CreatePolyhedron(name, {
-        type: type,
-        sizeX: sizeX,
-        sizeY: sizeY,
-        sizeZ: sizeZ,
-        flat: true,
-    }, scene);
+/**
+ * Bake per-vertex colour multipliers into a mesh. tintFn receives the
+ * local position and normal plus an out array it fills with r, g, b, a
+ * multipliers. Values above 1 brighten past the material colour.
+ */
+function bakeTint(mesh, tintFn) {
+    const pos = mesh.getVerticesData("position");
+    const nor = mesh.getVerticesData("normal");
+    const count = pos.length / 3;
+    const colors = new Float32Array(count * 4);
+    const out = [1, 1, 1, 1];
+    for (let i = 0; i < count; i++) {
+        out[0] = 1; out[1] = 1; out[2] = 1; out[3] = 1;
+        tintFn(
+            pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2],
+            nor ? nor[i * 3] : 0, nor ? nor[i * 3 + 1] : 1, nor ? nor[i * 3 + 2] : 0,
+            out
+        );
+        colors[i * 4] = out[0];
+        colors[i * 4 + 1] = out[1];
+        colors[i * 4 + 2] = out[2];
+        colors[i * 4 + 3] = out[3];
+    }
+    mesh.setVerticesData("color", colors, false, 4);
+    return mesh;
+}
+
+/** Deterministic facet jitter from the facet normal, in [-1, 1]. */
+function facetJitter(nx, ny, nz) {
+    const s = Math.sin(nx * 12.9898 + ny * 78.233 + nz * 37.719) * 43758.5453;
+    return (s - Math.floor(s)) * 2 - 1;
+}
+
+/**
+ * Shared baked shading: sky-facing surfaces lift toward 1.08, ground
+ * facing surfaces sink toward the floor, and the tint warms as the
+ * surface turns up toward the sunlit sky. Writes into out, scaled by
+ * the caller supplied base tint.
+ */
+function skyShade(out, ny, floor, baseR, baseG, baseB) {
+    const sky = 0.5 + 0.5 * ny;
+    const light = floor + (1.08 - floor) * Math.pow(sky, 1.35);
+    out[0] = baseR * light * (0.9 + 0.2 * sky);
+    out[1] = baseG * light * (0.95 + 0.09 * sky);
+    out[2] = baseB * light * (1.1 - 0.22 * sky);
+}
+
+/** Alternating strata bands along local y, with a dark seam line. */
+function strataShade(y, bandHeight) {
+    const t = y / bandHeight;
+    const band = Math.floor(t);
+    const frac = t - band;
+    let m = band % 2 === 0 ? 1.05 : 0.89;
+    if (frac < 0.14) m *= 0.78 + (frac / 0.14) * 0.22;
+    return m;
+}
+
+/**
+ * Mesa rock: three flattened polyhedron layers stacked with small
+ * offsets, each layer carrying its own strata tint from a cool dark
+ * base through a mid band to a warm sun-bleached cap. The ledges read
+ * as sedimentary strata in silhouette and in colour.
+ */
+function makeRock(scene, name, mat, type, sizeX, sizeY, sizeZ, phase) {
+    const layers = [
+        { y: -0.44, s: 1.0, tint: [0.7, 0.66, 0.68] },
+        { y: 0.0, s: 0.82, tint: [1.0, 0.95, 0.88] },
+        { y: 0.42, s: 0.6, tint: [1.24, 1.12, 0.94] },
+    ];
+    const parts = [];
+    for (let i = 0; i < layers.length; i++) {
+        const layer = layers[i];
+        const part = MeshBuilder.CreatePolyhedron(name + "Layer" + i, {
+            type: type,
+            sizeX: sizeX * layer.s,
+            sizeY: sizeY * 0.54,
+            sizeZ: sizeZ * layer.s,
+            flat: true,
+        }, scene);
+        part.position.set(
+            Math.sin(phase + i * 2.1) * sizeX * 0.14,
+            layer.y * sizeY,
+            Math.cos(phase + i * 1.7) * sizeZ * 0.14
+        );
+        part.rotation.y = phase + i * 0.65;
+        const tint = layer.tint;
+        bakeTint(part, (x, y, z, nx, ny, nz, out) => {
+            skyShade(out, ny, 0.42, tint[0], tint[1], tint[2]);
+            const j = 1 + facetJitter(nx, ny, nz) * 0.09;
+            out[0] *= j; out[1] *= j; out[2] *= j;
+        });
+        parts.push(part);
+    }
+    const mesh = Mesh.MergeMeshes(parts, true, false, undefined, false, false);
+    mesh.name = name;
     mesh.material = mat;
     return mesh;
 }
@@ -149,48 +245,178 @@ function makeTree(scene, name, mat, leanX, leanZ, trunkHeight, branches) {
     const mesh = Mesh.MergeMeshes(parts, true, false, undefined, false, false);
     mesh.name = name;
     mesh.material = mat;
+    // Dry wood gradient: dark shaded base, pale sun-dried tips, with
+    // branch undersides sinking cooler than the sky-facing tops.
+    const span = trunkHeight + 0.9;
+    bakeTint(mesh, (x, y, z, nx, ny, nz, out) => {
+        let h = (y + 0.3) / span;
+        if (h < 0) h = 0; else if (h > 1) h = 1;
+        skyShade(
+            out, ny, 0.62,
+            0.6 + 0.58 * h,
+            0.57 + 0.5 * h,
+            0.6 + 0.34 * h
+        );
+    });
     return mesh;
 }
 
+/**
+ * Marker stone tint roles, shared by both marker shapes. The pale cap
+ * and the spice-orange band give the eye two bright landmarks at
+ * distance, the dark plinth anchors the base against bright sand, and
+ * strata bands texture the shaft between them.
+ */
+function markerPartTint(role) {
+    return (x, y, z, nx, ny, nz, out) => {
+        if (role === "cap") {
+            skyShade(out, ny, 0.55, 1.28, 1.18, 0.98);
+        } else if (role === "band") {
+            // Multiplier tuned against the pale sandstone material so
+            // the product lands on saturated spice orange.
+            skyShade(out, ny, 0.72, 1.6, 0.74, 0.2);
+        } else if (role === "base") {
+            skyShade(out, ny, 0.45, 0.52, 0.48, 0.47);
+        } else {
+            skyShade(out, ny, 0.5, 1, 1, 1);
+            const s = strataShade(y, 0.46);
+            const j = 1 + facetJitter(nx, ny, nz) * 0.05;
+            out[0] *= s * j; out[1] *= s * j; out[2] *= s * j;
+        }
+    };
+}
+
 function makeMarkerPillar(scene, name, mat) {
-    // Tapered five-sided pillar, 2.3 tall, centre at local origin.
-    const mesh = MeshBuilder.CreateCylinder(name, {
+    // Tapered five-sided pillar with cap stone, spice band, and dark
+    // plinth, merged into one mesh. Centre near local origin.
+    const shaft = MeshBuilder.CreateCylinder(name + "Shaft", {
         height: 2.3,
         diameterTop: 0.52,
         diameterBottom: 0.95,
         tessellation: 5,
     }, scene);
-    mesh.material = mat;
-    return mesh;
-}
-
-function makeMarkerSlab(scene, name, mat) {
-    // Standing slab on a low foot stone, merged into one mesh.
-    const slab = MeshBuilder.CreateBox(name + "Slab", {
-        width: 0.95, height: 2.6, depth: 0.42,
+    bakeTint(shaft, markerPartTint("shaft"));
+    const cap = MeshBuilder.CreateCylinder(name + "Cap", {
+        height: 0.3,
+        diameterTop: 0.8,
+        diameterBottom: 0.6,
+        tessellation: 5,
     }, scene);
-    slab.position.y = 0.25;
-    const foot = MeshBuilder.CreateBox(name + "Foot", {
-        width: 1.35, height: 0.5, depth: 0.85,
+    cap.position.y = 1.3;
+    bakeTint(cap, markerPartTint("cap"));
+    const band = MeshBuilder.CreateCylinder(name + "Band", {
+        height: 0.24,
+        diameterTop: 0.62,
+        diameterBottom: 0.68,
+        tessellation: 5,
     }, scene);
-    foot.position.y = -1.05;
-    const mesh = Mesh.MergeMeshes([slab, foot], true, false, undefined, false, false);
+    band.position.y = 0.9;
+    bakeTint(band, markerPartTint("band"));
+    const plinth = MeshBuilder.CreateCylinder(name + "Plinth", {
+        height: 0.36,
+        diameterTop: 1.24,
+        diameterBottom: 1.42,
+        tessellation: 5,
+    }, scene);
+    plinth.position.y = -1.04;
+    bakeTint(plinth, markerPartTint("base"));
+    const mesh = Mesh.MergeMeshes(
+        [shaft, cap, band, plinth], true, false, undefined, false, false
+    );
     mesh.name = name;
     mesh.material = mat;
     return mesh;
 }
 
-function makeSpicePatch(scene, name, mat) {
-    // Flat disc of radius 1 in local space, baked to lie in the XZ plane.
+function makeMarkerSlab(scene, name, mat) {
+    // Standing slab with cap stone, spice band, and dark foot stone,
+    // merged into one mesh.
+    const slab = MeshBuilder.CreateBox(name + "Slab", {
+        width: 0.95, height: 2.6, depth: 0.42,
+    }, scene);
+    slab.position.y = 0.25;
+    bakeTint(slab, markerPartTint("shaft"));
+    const cap = MeshBuilder.CreateBox(name + "Cap", {
+        width: 1.22, height: 0.26, depth: 0.6,
+    }, scene);
+    cap.position.y = 1.66;
+    bakeTint(cap, markerPartTint("cap"));
+    const band = MeshBuilder.CreateBox(name + "Band", {
+        width: 1.04, height: 0.26, depth: 0.52,
+    }, scene);
+    band.position.y = 1.06;
+    bakeTint(band, markerPartTint("band"));
+    const foot = MeshBuilder.CreateBox(name + "Foot", {
+        width: 1.35, height: 0.5, depth: 0.85,
+    }, scene);
+    foot.position.y = -1.05;
+    bakeTint(foot, markerPartTint("base"));
+    const mesh = Mesh.MergeMeshes(
+        [slab, cap, band, foot], true, false, undefined, false, false
+    );
+    mesh.name = name;
+    mesh.material = mat;
+    return mesh;
+}
+
+function makeSpiceDisc(scene, name, radius, tessellation, y, core, rim) {
+    // Flat disc baked to lie in the XZ plane, vertex colour fading
+    // from the core tint at the centre to the rim tint at the edge.
+    // core and rim are [r, g, b, a] multipliers.
     const mesh = MeshBuilder.CreateDisc(name, {
-        radius: 1,
-        tessellation: 18,
+        radius: radius,
+        tessellation: tessellation,
         sideOrientation: Mesh.DOUBLESIDE,
     }, scene);
     mesh.rotation.x = -Math.PI / 2;
     mesh.bakeCurrentTransformIntoVertices();
     mesh.rotation.x = 0;
+    mesh.position.y = y;
+    bakeTint(mesh, (x, yy, z, nx, ny, nz, out) => {
+        let t = Math.sqrt(x * x + z * z) / radius;
+        if (t > 1) t = 1;
+        out[0] = core[0] + (rim[0] - core[0]) * t;
+        out[1] = core[1] + (rim[1] - core[1]) * t;
+        out[2] = core[2] + (rim[2] - core[2]) * t;
+        out[3] = core[3] + (rim[3] - core[3]) * t;
+    });
+    return mesh;
+}
+
+function makeSpicePatch(scene, name, mat) {
+    // Radius 1 in local space: a wide halo disc fading to a clear rim,
+    // a raised hot core disc, and six tiny spice grains catching the
+    // light. Merged into one mesh, vertex alpha carries the falloff.
+    const parts = [
+        makeSpiceDisc(scene, name + "Halo", 1, 20, 0,
+            [1.12, 1.02, 0.88, 0.92], [0.52, 0.4, 0.3, 0]),
+        makeSpiceDisc(scene, name + "Core", 0.48, 14, 0.035,
+            [1.5, 1.28, 0.96, 1], [1.02, 0.86, 0.62, 0.5]),
+    ];
+    const grains = [
+        [0.2, 0.1, 0.09], [-0.34, 0.26, 0.07], [0.44, -0.3, 0.06],
+        [-0.16, -0.48, 0.08], [0.62, 0.34, 0.055], [-0.66, -0.12, 0.06],
+    ];
+    for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        const grain = MeshBuilder.CreatePolyhedron(name + "Grain" + i, {
+            type: 1,
+            sizeX: g[2],
+            sizeY: g[2] * 0.55,
+            sizeZ: g[2],
+            flat: true,
+        }, scene);
+        grain.position.set(g[0], 0.045, g[1]);
+        grain.rotation.y = i * 1.13;
+        bakeTint(grain, (x, y, z, nx, ny, nz, out) => {
+            skyShade(out, ny, 0.8, 1.65, 1.34, 0.92);
+        });
+        parts.push(grain);
+    }
+    const mesh = Mesh.MergeMeshes(parts, true, false, undefined, false, false);
+    mesh.name = name;
     mesh.material = mat;
+    mesh.hasVertexAlpha = true;
     return mesh;
 }
 
@@ -214,15 +440,18 @@ export class Props {
         this._seededAroundRider = false;
         this._visible = true;
 
-        // Palette: dark rock, dead wood, pale sandstone, spice orange.
+        // Palette with wider value spread: deep basalt, red-brown
+        // strata rock, warm grey rock, dark and pale dead wood, and
+        // two pale sandstones bright against the dune face. Baked
+        // vertex shading widens the range further on every prop.
         this._materials = [
-            flatMaterial(scene, "propRockDark", 0.21, 0.16, 0.12),
-            flatMaterial(scene, "propRockBrown", 0.32, 0.23, 0.16),
-            flatMaterial(scene, "propRockGrey", 0.26, 0.23, 0.2),
-            flatMaterial(scene, "propTreeWood", 0.3, 0.21, 0.14),
-            flatMaterial(scene, "propTreePale", 0.38, 0.29, 0.19),
-            flatMaterial(scene, "propMarkerStone", 0.58, 0.44, 0.29),
-            flatMaterial(scene, "propMarkerPale", 0.66, 0.52, 0.35),
+            flatMaterial(scene, "propRockDark", 0.17, 0.13, 0.11),
+            flatMaterial(scene, "propRockBrown", 0.4, 0.25, 0.15),
+            flatMaterial(scene, "propRockGrey", 0.31, 0.28, 0.25),
+            flatMaterial(scene, "propTreeWood", 0.27, 0.19, 0.13),
+            flatMaterial(scene, "propTreePale", 0.45, 0.34, 0.22),
+            flatMaterial(scene, "propMarkerStone", 0.64, 0.49, 0.32),
+            flatMaterial(scene, "propMarkerPale", 0.72, 0.57, 0.38),
         ];
         // Three spice materials so patches pulse in three phases.
         this._spiceMaterials = [];
@@ -238,9 +467,9 @@ export class Props {
         // lift: local y offset per unit of scaleY, so the prop sits
         // sunk into the dune by the right amount for its shape.
         const sources = [
-            { kind: KIND_ROCK, lift: 0.42, mesh: makeRock(scene, "propRockA", this._materials[0], 2, 1.05, 0.8, 0.9) },
-            { kind: KIND_ROCK, lift: 0.4, mesh: makeRock(scene, "propRockB", this._materials[1], 3, 0.9, 0.72, 1.1) },
-            { kind: KIND_ROCK, lift: 0.45, mesh: makeRock(scene, "propRockC", this._materials[2], 1, 1.15, 0.85, 0.8) },
+            { kind: KIND_ROCK, lift: 0.52, mesh: makeRock(scene, "propRockA", this._materials[0], 2, 1.05, 0.8, 0.9, 0.4) },
+            { kind: KIND_ROCK, lift: 0.5, mesh: makeRock(scene, "propRockB", this._materials[1], 3, 0.9, 0.72, 1.1, 2.2) },
+            { kind: KIND_ROCK, lift: 0.55, mesh: makeRock(scene, "propRockC", this._materials[2], 1, 1.15, 0.85, 0.8, 4.1) },
             {
                 kind: KIND_TREE, lift: -0.05,
                 mesh: makeTree(scene, "propTreeA", this._materials[3], 0.07, 0.03, 4.4, [
@@ -294,6 +523,7 @@ export class Props {
                 : variant.mesh.createInstance(variant.mesh.name + "Inst" + i);
             mesh.isPickable = false;
             mesh.receiveShadows = false;
+            if (kind === KIND_SPICE) mesh.hasVertexAlpha = true;
             // Terrain draws in group 1. Spice blends over it from group 2,
             // alongside the spray and water systems.
             mesh.renderingGroupId = kind === KIND_SPICE ? 2 : 1;
@@ -396,10 +626,12 @@ export class Props {
             );
             mesh.position.set(x, groundY + entry.lift * s, z);
         } else if (kind === KIND_MARKER) {
-            const s = 0.85 + this._rand() * 0.6;
+            // Taller and nearer upright than round 1, so cap and spice
+            // band read as landmarks from a long way off.
+            const s = 0.95 + this._rand() * 0.65;
             mesh.scaling.set(s, s, s);
             mesh.rotation.set(
-                (this._rand() - 0.5) * 0.16, yaw, (this._rand() - 0.5) * 0.16
+                (this._rand() - 0.5) * 0.1, yaw, (this._rand() - 0.5) * 0.1
             );
             mesh.position.set(x, groundY + entry.lift * s, z);
         } else {
@@ -428,10 +660,17 @@ export class Props {
         const step = dt > 0 ? (dt < 0.1 ? dt : 0.1) : 0;
         this._time += step;
 
-        // Spice glow pulse, three phases. Writes into existing colours.
+        // Spice glow pulse, three phases. Peak emissive pushes past
+        // 1.3 in red so the hot core crosses the bloom threshold,
+        // alpha breathes with the same phase, and the colour warms
+        // toward amber at the crest. Writes into existing colours.
         for (let i = 0; i < 3; i++) {
-            const k = 0.82 + 0.38 * (0.5 + 0.5 * Math.sin(this._time * 2.1 + i * 2.09));
-            this._spiceMaterials[i].emissiveColor.set(0.95 * k, 0.4 * k, 0.07 * k);
+            const pulse = 0.5 + 0.5 * Math.sin(this._time * 2.1 + i * 2.09);
+            const k = 0.86 + 0.44 * pulse;
+            this._spiceMaterials[i].emissiveColor.set(
+                1.02 * k, (0.4 + 0.05 * pulse) * k, 0.075 * k
+            );
+            this._spiceMaterials[i].alpha = 0.8 + 0.14 * pulse;
         }
 
         if (!controller || !controller.position) return;

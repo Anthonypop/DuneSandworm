@@ -175,8 +175,15 @@ fn terrainFine(p: vec2f, w: f32, exposure: f32, amp: f32) -> vec3f {
     let m4 = windMat(w + wl.x * 0.5, 2.9, 1.0, 0.42);
     let rip = noised(m4 * p);
     let ripAmp = 0.024 * amp * mix(1.0, 0.45, exposure);
-    h += rip.x * ripAmp;
-    d += (rip.yz * m4) * ripAmp;
+    // Sand ripples carry a sharp crest and a soft trough. A sign-preserving
+    // square term on the height sharpens the crest line, and the derivative
+    // picks up the matching chain-rule factor, so normals tighten on the
+    // crest and relax in the trough. The filtered twin below applies the
+    // identical shaping; the two must stay the same surface.
+    let ripShape = rip.x + 0.35 * rip.x * abs(rip.x);
+    let ripSlope = 1.0 + 0.7 * abs(rip.x);
+    h += ripShape * ripAmp;
+    d += (rip.yz * m4) * (ripAmp * ripSlope);
 
     // --- grain -------------------------------------------------------------
     // Sub-centimetre. Too small to displace geometry usefully, but it keeps the
@@ -229,8 +236,11 @@ fn terrainFineFiltered(p: vec2f, w: f32, exposure: f32, amp: f32, fp: f32) -> ve
         let m4 = windMat(w + wl.x * 0.5, 2.9, 1.0, 0.42);
         let rip = noised(m4 * p);
         let a = 0.024 * amp * mix(1.0, 0.45, exposure) * fadeR;
-        h += rip.x * a;
-        d += (rip.yz * m4) * a;
+        // Identical crest sharpening to terrainFine, chain rule included.
+        let ripShape = rip.x + 0.35 * rip.x * abs(rip.x);
+        let ripSlope = 1.0 + 0.7 * abs(rip.x);
+        h += ripShape * a;
+        d += (rip.yz * m4) * (a * ripSlope);
     }
 
     // Grain: wavelength ~0.115 m.

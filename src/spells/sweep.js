@@ -18,9 +18,10 @@
  * mark and the wave cannot disagree, the same rule the plume follows in the
  * trench wake.
  *
- * Colour note: the sheet body itself is shaded by the shared strand shader
- * (src/shaders/water.fragment.wgsl, Employee 15). This file owns the crest
- * light colour and the sand density value passed to setParams.
+ * Colour note: the sheet body is shaded by the shared strand shader
+ * (src/shaders/water.fragment.wgsl). Round 2 gave the sweep streaked face
+ * grain plus a flickering spice seam on the crest lip there, gated on tall
+ * radius plus high sand load. This file owns the crest light and density.
  */
 
 import { PROFILE_SHEET } from "./waterBody.js";
@@ -34,14 +35,14 @@ export const SPELL_LABEL = "Sand Sweep";
  * The shared strand shader owns the sheet body colour; this light is what
  * throws the orange glow onto the channel walls and berms.
  */
-const SAND_LIGHT = [1.0, 0.55, 0.22];
+const SAND_LIGHT = [1.0, 0.48, 0.16];
 
 /**
  * Sand density for the shared strand shader (its milkiness slot). High, so
- * the crescent reads as opaque thrown sand with a spice tint at the crest.
- * The shader blends toward its sand albedo as this rises toward 1.
+ * the crescent reads as opaque matte thrown sand, and the shader sand-sheet
+ * gate (tall radius, high load) opens fully for face grain and crest seam.
  */
-const SAND_DENSITY = 0.8;
+const SAND_DENSITY = 0.86;
 
 /** Spine samples across the crescent. */
 const COLS = 48;
@@ -187,8 +188,10 @@ export class Sweep {
             // indistinguishable from the dune field. It has to hook over its own
             // face to read as a wave at all.
             const curl = 0.48 + 0.47 * bell(u) * (0.45 + 0.55 * rise);
-            // Pale dust along the whole leading edge, heaviest at the centre.
-            const dust = 0.30 + 0.45 * bell(u);
+            // Pale dust along the whole leading edge, heaviest at the centre,
+            // with a shimmer travelling along the arc as grains spill over.
+            const dust = clamp01(0.30 + 0.45 * bell(u)
+                + 0.14 * bell(u) * Math.sin(this.t * 9.0 - u * 14.0));
 
             water.column(
                 s, c, x, y, z, amp,
@@ -205,9 +208,11 @@ export class Sweep {
 
         // Spice-orange light rides the middle of the crest, low, so it grazes
         // the channel it is cutting rather than lighting it from above.
+        const crestFlicker = 0.88 + 0.12 * Math.sin(this.t * 7.0);
         ctx.lights.add(
             px, py + height * 0.55, pz,
-            9.5, SAND_LIGHT[0], SAND_LIGHT[1], SAND_LIGHT[2], 13.0 * env
+            11.0, SAND_LIGHT[0], SAND_LIGHT[1], SAND_LIGHT[2],
+            15.0 * env * crestFlicker
         );
 
         this._plough(travelled, env);

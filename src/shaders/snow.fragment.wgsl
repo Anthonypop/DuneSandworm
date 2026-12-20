@@ -174,6 +174,140 @@ fn detailNormal(
     return n;
 }
 
+// ---------------------------------------------------------------------------
+// Round 2 sand detail, local to this material. Every helper here is analytic
+// or hash based, adds zero texture fetches, and fades out by pixel footprint
+// before its feature size drops under a few pixels.
+// ---------------------------------------------------------------------------
+
+struct RippleField {
+    grad: vec2f,
+    crest: f32,
+    trough: f32,
+}
+
+/// Asymmetric wind ripples as a heightfield gradient, two octaves.
+///
+/// Real sand ripples have a gentle stoss face and a steep lee face, with a
+/// sharp crest between them. A plain sine reads as corduroy. The second
+/// harmonic skews the profile so the crest sharpens and the lee slope
+/// steepens, which is the shape raking desert light picks out. Phase warp
+/// from one low-frequency noise call makes crest lines wander and break up
+/// instead of running ruler straight across the whole dune field. The same
+/// noise value modulates amplitude in patches, since ripple fields form in
+/// patches and die out in patches.
+///
+/// Wavelengths are 0.36 m and 0.135 m. Each octave fades by footprint well
+/// before aliasing starts, so the mid-distance keeps the macro dune form
+/// clean and the near field gets the grain-scale relief.
+fn sandRipples(
+    p: vec2f, windAngle: f32, exposure: f32, amp: f32, footprint: f32
+) -> RippleField {
+    var result: RippleField;
+    result.grad = vec2f(0.0);
+    result.crest = 0.0;
+    result.trough = 0.0;
+
+    let fadeP = 1.0 - smoothstep(0.045, 0.20, footprint);
+    let fadeS = 1.0 - smoothstep(0.014, 0.055, footprint);
+    if (fadeP <= 0.001 && fadeS <= 0.001) { return result; }
+
+    // Sheltered sand holds the crispest ripples. Scoured crests keep a
+    // weaker set, since the wind there moves too fast to sort grains.
+    let strength = amp * mix(1.0, 0.5, exposure);
+    let warpN = noise2(p * 0.09 + vec2f(13.7, 4.2));
+    let patchAmp = 0.62 + 0.38 * (warpN * 0.5 + 0.5);
+    let warp = warpN * 2.4;
+
+    // Primary ripple train, wavevector across the wind.
+    let dir = vec2f(cos(windAngle), sin(windAngle));
+    let kP = 17.45; // 2 pi / 0.36 m
+    let tP = dot(p, dir) * kP + warp;
+    let slopeP = cos(tP) - 0.42 * cos(2.0 * tP + 0.9);
+    result.grad += dir * slopeP * (0.0062 * kP) * strength * patchAmp * fadeP;
+
+    // Crest and trough factors ride the same phase, so albedo and sparkle
+    // can key off the exact spots the normal says are crests.
+    let prof = sin(tP) - 0.21 * sin(2.0 * tP + 0.9);
+    result.crest = pow(clamp(prof * 0.72 + 0.28, 0.0, 1.0), 3.0) * fadeP * patchAmp;
+    result.trough = pow(clamp(-prof * 0.72 + 0.28, 0.0, 1.0), 2.0) * fadeP * patchAmp;
+
+    // Secondary train, finer and veered off the primary direction, the way
+    // a shifting boundary layer lays a second ripple set across the first.
+    if (fadeS > 0.001) {
+        let aS = windAngle + 0.38;
+        let dirS = vec2f(cos(aS), sin(aS));
+        let kS = 46.5; // 2 pi / 0.135 m
+        let tS = dot(p, dirS) * kS - warp * 1.7 + 2.1;
+        let slopeS = cos(tS) - 0.35 * cos(2.0 * tS + 0.6);
+        result.grad += dirS * slopeS * (0.0017 * kS) * strength * patchAmp * fadeS;
+    }
+
+    return result;
+}
+
+/// One octave of loose grain facets, tinted per grain.
+///
+/// Returns sparkle already multiplied by a warm grain tint: pale quartz
+/// grains run cream, iron-stained grains run amber, and a rare deep amber
+/// grain catches the eye. Blue stays the weakest channel in every tint, so
+/// the sparkle field stays warm at any sun angle. The caller gates this on
+/// grazing view angle and footprint, so the hash work only runs where the
+/// sparkle can actually be seen.
+fn sandGrainGlint(
+    p: vec2f, cell: f32, seed: vec2f,
+    N: vec3f, H: vec3f, T: vec3f, B: vec3f, sharpness: f32
+) -> vec3f {
+    let id = floor(p / cell) + seed;
+    let r = hash22(id);
+    let r2 = hash22(id + vec2f(27.17, 11.43));
+    if (r2.x > 0.52) { return vec3f(0.0); }
+
+    let centre = (floor(p / cell) + 0.5 + (r - 0.5) * 0.74) * cell;
+    let d = length(p - centre) / (cell * 0.20);
+    let disc = clamp(1.0 - d * d, 0.0, 1.0);
+    if (disc <= 0.0) { return vec3f(0.0); }
+
+    let ang = r.y * 6.28318530718;
+    let tilt = 0.10 + r2.y * 0.44;
+    let facet = normalize(N + (T * cos(ang) + B * sin(ang)) * tilt);
+    let nh = clamp(dot(facet, H), 0.0, 1.0);
+    let sparkle = disc * pow(nh, sharpness);
+
+    var tint = mix(vec3f(1.0, 0.76, 0.44), vec3f(1.0, 0.92, 0.74), r.x);
+    if (r.y > 0.86) { tint = vec3f(1.0, 0.54, 0.21); }
+    return tint * sparkle;
+}
+
+/// Spice flecks embedded in packed trench sand.
+///
+/// Returns (fleck mask, sun sparkle). Roughly one cell in five holds a
+/// fleck. The mask drives a faint orange emission, so flecks read even in
+/// shadowed trench walls, and the sparkle term fires when a fleck facet
+/// lines up with the half vector, giving the trench floor a glitter that
+/// moves as the rider moves. Two cell sizes at the call site cover near
+/// and mid distance, each footprint faded before it can alias.
+fn spiceFleck(
+    p: vec2f, cell: f32, seed: vec2f,
+    N: vec3f, H: vec3f, T: vec3f, B: vec3f
+) -> vec2f {
+    let id = floor(p / cell) + seed;
+    let r = hash22(id);
+    if (r.x > 0.20) { return vec2f(0.0); }
+
+    let centre = (floor(p / cell) + 0.5 + (r - 0.5) * 0.7) * cell;
+    let d = length(p - centre) / (cell * 0.17);
+    let mask = clamp(1.0 - d * d, 0.0, 1.0);
+    if (mask <= 0.0) { return vec2f(0.0); }
+
+    let r2 = hash22(id + vec2f(9.31, 23.77));
+    let ang = r2.x * 6.28318530718;
+    let tilt = 0.06 + r2.y * 0.26;
+    let facet = normalize(N + (T * cos(ang) + B * sin(ang)) * tilt);
+    let nh = clamp(dot(facet, H), 0.0, 1.0);
+    return vec2f(mask * mask, mask * pow(nh, 260.0));
+}
+
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
     let world = input.vWorld;
@@ -266,6 +400,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         grad += vec2f(sx, sz) / (2.0 * step) * uniforms.deformDepthScale * dWeight;
     }
 
+    // ------------------------------------------------------------ ripples
+    // Asymmetric wind ripples join the slope sum here, after deformation,
+    // because packed trench sand and fused sand hold no ripple train: the
+    // worm irons its own trail smooth. Crest and trough factors are kept
+    // for albedo, translucency and sparkle further down.
+    var rippleCrest = 0.0;
+    var rippleTrough = 0.0;
+    let rippleDamp = (1.0 - compression * 0.85)
+                   * (1.0 - iceAmount * 0.9)
+                   * (1.0 - rockMask * 0.7);
+    if (rippleDamp > 0.02 && footprint < 0.22) {
+        let rip = sandRipples(
+            world.xz, uniforms.windAngle, exposure,
+            uniforms.sastrugiAmp, footprint
+        );
+        grad += rip.grad * rippleDamp;
+        rippleCrest = rip.crest * rippleDamp;
+        rippleTrough = rip.trough * rippleDamp;
+    }
+
     var N = normalFromGradient(grad);
 
     // The surface the *depth pass* rendered: macro landform, the analytic fine
@@ -323,10 +477,39 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // Broad tonal patchiness, so a whole dune field never reads as one flat
     // colour. Two scales: dune-to-dune drift and a finer grain mottling.
-    let patch = noise2(world.xz * 0.045) * 0.5 + 0.5;
+    let patchMask = noise2(world.xz * 0.045) * 0.5 + 0.5;
     let mottle = noise2(world.xz * 0.6) * 0.5 + 0.5;
-    albedo = mix(albedo, vec3f(0.56, 0.36, 0.18), patch * 0.45);
+    albedo = mix(albedo, vec3f(0.56, 0.36, 0.18), patchMask * 0.45);
     albedo *= 0.94 + mottle * 0.12;
+
+    // Warm depth from the fine relief itself. Raised sand catches pale,
+    // sun-bleached grains on top. Hollows collect heavier iron-stained
+    // grains and read deeper amber. Keying albedo off the same height the
+    // normal came from keeps colour and shape in agreement at every scale,
+    // and the eye reads that agreement as depth.
+    let fineLift = clamp(fine.x * 2.4, -1.0, 1.0);
+    albedo *= 1.0 + fineLift * 0.045;
+    albedo = mix(albedo, albedo * vec3f(1.03, 0.87, 0.72),
+                 clamp(-fineLift, 0.0, 1.0) * 0.45);
+
+    // Ripple crests carry the palest, most polished grains, so they lighten
+    // and smooth a touch. Troughs hold the coarse dark grains the wind
+    // dropped, so they deepen toward amber. This pair is what makes the
+    // ripple train read even when the sun sits high and normals go quiet.
+    albedo = mix(albedo, vec3f(0.70, 0.52, 0.31), rippleCrest * 0.26);
+    albedo = mix(albedo, vec3f(0.50, 0.32, 0.16), rippleTrough * 0.20);
+    roughness = mix(roughness, 0.78, rippleCrest * 0.45);
+
+    // Grain speckle at arm's length. One hash per pixel, gated to the
+    // footprint range where a 1 cm cell still resolves, so close sand shows
+    // individual pale and dark grains instead of a smooth wash.
+    let speckleFade = 1.0 - smoothstep(0.004, 0.016, footprint);
+    if (speckleFade > 0.001) {
+        let grain = hash21(floor(world.xz * 95.0));
+        albedo *= 1.0 + (grain - 0.5) * 0.13 * speckleFade;
+        albedo = mix(albedo, albedo * vec3f(1.04, 0.90, 0.74),
+                     step(0.82, grain) * 0.35 * speckleFade);
+    }
 
     // Compressed trench sand, packed hard by the worm passing: darker, redder,
     // and tinted spice orange. The deeper and harder packed the trench, the
@@ -335,6 +518,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     albedo = mix(albedo, spiceTint, compression * 0.8);
     roughness = mix(roughness, 0.68, compression);
     thickness = mix(thickness, 0.35, compression);
+
+    // The trench floor itself goes deeper amber with depth, the way wet
+    // packed earth darkens below the dry crust. Depth times compression
+    // keeps this on the floor and off the loose berm shoulders.
+    let trenchDeep = clamp(deformDepth * 1.6, 0.0, 1.0) * compression;
+    albedo = mix(albedo, vec3f(0.47, 0.23, 0.085), trenchDeep * 0.45);
 
     // Fused glassy sand where an ability has scorched the surface (the old
     // ice channel): smooth amber, genuinely reflective.
@@ -417,6 +606,18 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // is what makes shadowed sand go flat and grey.
     direct += sss * albedo * mix(0.42, 1.0, shadow);
 
+    // Crest translucency. Looking toward the sun across a ripple field, the
+    // thin crest lines glow as light pushes through the top layer of
+    // grains. Keyed to ripple crest and fine-relief lift, gated hard by
+    // view direction, so it costs a few multiplies and only shows in the
+    // one viewing setup where real sand does this.
+    let towardSun = pow(clamp(dot(V, -L), 0.0, 1.0), 5.0);
+    let crestGlow = towardSun
+                  * (rippleCrest * 0.65 + clamp(fine.x * 2.0, 0.0, 1.0) * 0.35)
+                  * thickness * (1.0 - rockExposed);
+    direct += sunRadiance * vec3f(0.85, 0.48, 0.20) * crestGlow
+            * uniforms.sssStrength * 0.09 * mix(0.35, 1.0, shadow);
+
     // --- direct specular ---------------------------------------------------
     if (NdotL > 0.0) {
         let H = normalize(V + L);
@@ -439,6 +640,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let bounceUp = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR)
                 * uniforms.ambientIntensity * 0.55 * bounceUp * albedo;
+
+    // Trench walls bounce warm light onto the trench floor. Packed spice
+    // sand is the most saturated surface in the scene, so its bounce runs
+    // deep orange and lifts the floor out of flat shadow while keeping the
+    // warm cast the hollow tint applies later.
+    irradiance += vec3f(0.55, 0.30, 0.13) * trenchDeep
+                * uniforms.ambientIntensity * 0.22;
 
     var ambient = albedo * INV_PI * irradiance;
 
@@ -475,13 +683,52 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // a glint is a specular highlight from a single grain facet that the
     // shading normal does not represent. Packed trench sand and fused sand
     // hold fewer loose grains, so both damp the sparkle.
+    // Shared half vector and tangent frame for the glint and spice fleck
+    // work below. Built once, used by both.
+    let glintH = normalize(V + L);
+    let glintUp = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0),
+                         abs(N.y) > 0.95);
+    let glintT = normalize(cross(glintUp, N));
+    let glintB = cross(N, glintT);
+    // Cubic grazing factor: near zero looking down, near one looking
+    // across the sand. This single curve gates every extra sparkle cost.
+    let graze3 = pow(1.0 - NdotV, 3.0);
+
     if (uniforms.glintIntensity > 0.001 && rockExposed < 0.5) {
         let g = snowGlints(
             world.xz, N, V, L, footprint,
             uniforms.glintIntensity, uniforms.glintGrazing
         );
+        // The shared glint field earns a grazing boost here: looking across
+        // a dune face into the sun is where real sand turns to glitter, and
+        // the boost keeps that moment ahead of the flat noon look.
         color += sunRadiance * vec3f(1.0, 0.82, 0.55) * g * shadow
-               * (1.0 - iceAmount * 0.6) * (1.0 - compression * 0.5) * 0.7;
+               * (1.0 - iceAmount * 0.6) * (1.0 - compression * 0.5)
+               * 0.7 * (0.8 + 1.15 * graze3);
+
+        // Finer tinted grain facets on top, gated to grazing views and
+        // near footprints, so the hash work vanishes in top-down and
+        // distant views. Ripple crests sparkle hardest, since polished
+        // crest grains present the cleanest facets.
+        if (graze3 > 0.015 && footprint < 0.09 && shadow > 0.01) {
+            var grains = vec3f(0.0);
+            let fadeNear = 1.0 - smoothstep(0.008, 0.035, footprint);
+            if (fadeNear > 0.001) {
+                grains += sandGrainGlint(world.xz, 0.022, vec2f(41.3, 7.9),
+                                         N, glintH, glintT, glintB, 520.0)
+                        * fadeNear;
+            }
+            let fadeMid = 1.0 - smoothstep(0.03, 0.09, footprint);
+            if (fadeMid > 0.001) {
+                grains += sandGrainGlint(world.xz, 0.06, vec2f(3.7, 29.1),
+                                         N, glintH, glintT, glintB, 700.0)
+                        * fadeMid * 1.25;
+            }
+            color += sunRadiance * grains * shadow * uniforms.glintIntensity
+                   * graze3 * (1.0 - iceAmount * 0.6)
+                   * (1.0 - compression * 0.45)
+                   * (0.75 + rippleCrest * 0.9) * 1.6;
+        }
     }
 
     // --- spice glow in the trench --------------------------------------------
@@ -490,6 +737,32 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // tint does the main work, this just lifts the deepest packed areas.
     let spiceGlow = compression * compression * clamp(deformDepth * 2.0 + 0.35, 0.0, 1.0);
     color += vec3f(0.66, 0.32, 0.10) * spiceGlow * 0.045 * (1.0 - rockExposed);
+
+    // Spice flecks in the packed trench: discrete orange grains with their
+    // own faint emission and a sun sparkle, laid over the broad glow above.
+    // Gated by compression, so flecks live only where the worm packed the
+    // sand, and footprint faded in two octaves, so the trench glitters up
+    // close and settles into the broad glow at distance. The whole block
+    // skips on open dune, which is most pixels on most frames.
+    if (compression > 0.18 && rockExposed < 0.6 && footprint < 0.30) {
+        var fleck = vec2f(0.0);
+        let fleckNearFade = 1.0 - smoothstep(0.03, 0.10, footprint);
+        if (fleckNearFade > 0.001) {
+            fleck += spiceFleck(world.xz, 0.05, vec2f(17.3, 5.1),
+                                N, glintH, glintT, glintB) * fleckNearFade;
+        }
+        let fleckFarFade = 1.0 - smoothstep(0.10, 0.30, footprint);
+        if (fleckFarFade > 0.001) {
+            fleck += spiceFleck(world.xz, 0.14, vec2f(8.9, 31.7),
+                                N, glintH, glintT, glintB) * fleckFarFade * 0.7;
+        }
+        let fleckStrength = compression * compression * (1.0 - rockExposed);
+        // Fleck body: faint emission, visible in shadowed trench walls.
+        color += vec3f(1.0, 0.42, 0.10) * fleck.x * fleckStrength * 0.07;
+        // Fleck sparkle: sun-driven, shadow gated, the moving glitter.
+        color += vec3f(1.0, 0.50, 0.16) * fleck.y * fleckStrength
+               * shadow * 0.9;
+    }
 
     // ---- occlusion, applied last and to everything -------------------------
     //

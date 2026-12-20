@@ -117,10 +117,17 @@ export class PostChain {
 
         /**
          * 0..1, written each frame by the ride state. Drives the radial smear,
-         * the blown sand strands and a deeper vignette in the display
-         * transform.
+         * the blown sand strands, the chromatic edge and a deeper vignette in
+         * the display transform.
          */
         this.speedStreak = 0;
+
+        /**
+         * The eased value actually sent to the composite. Fast attack, slow
+         * release, so speed effects swell in with a breach and settle out
+         * after landing instead of popping frame to frame.
+         */
+        this._streakShown = 0;
 
         /** Eased focal distance, metres. Tracks the spring arm. */
         this.focusDist = 6.2;
@@ -168,7 +175,8 @@ export class PostChain {
             Constants.TEXTURETYPE_HALF_FLOAT);
         this.composite = this._pass("snowTonemap", 1.0,
             ["exposure", "contrast", "mode", "grainAmount", "time", "vignette",
-             "speedStreak", "bloomAmount", "shaftAmount", "warmGrade"],
+             "speedStreak", "bloomAmount", "shaftAmount", "warmGrade",
+             "aspect", "invRes"],
             ["bloomNear", "bloomFar", "shaftsTex"], Constants.TEXTURETYPE_HALF_FLOAT);
         this.sharpen = this._pass("snowSharpen", 1.0, ["invRes", "amount"], [],
             // The last stage before the swapchain, and the only one working on
@@ -304,10 +312,13 @@ export class PostChain {
         };
 
         this.bloomC.onApply = (e) => {
-            // Spread wider than one texel: this is the level that has to read as
-            // haze in the air rather than as a ring around the sun.
+            // Spread wider than one texel: this is the level that has to read
+            // as haze in the air rather than as a ring around the sun. The
+            // kernel reaches two steps each way, so 1.7 texels per step puts
+            // the halo edge near 3.4 coarse texels out, wider and softer
+            // than the round 1 tent at the same total energy.
             const t = _texelOf(this.bloomB, _tmpTexel);
-            e.setFloat2("srcTexel", t.x * 2.0, t.y * 2.0);
+            e.setFloat2("srcTexel", t.x * 1.7, t.y * 1.7);
         };
 
         this.dof.onApply = (e) => {
@@ -338,8 +349,12 @@ export class PostChain {
             e.setFloat("warmGrade", S.sunTempWarm ?? 1);
             e.setFloat(
                 "speedStreak",
-                S.windStreaks ? this.speedStreak * S.streakStrength : 0
+                S.windStreaks ? this._streakShown * S.streakStrength : 0
             );
+            e.setFloat(
+                "aspect", this.engine.getRenderWidth() / this.engine.getRenderHeight()
+            );
+            e.setVector2("invRes", this._invRes);
             e.setFloat("bloomAmount", S.bloom ? S.bloomStrength : 0);
             e.setFloat("shaftAmount", S.showLightShafts ? 1 : 0);
             e.setTextureFromPostProcessOutput("bloomNear", this.bloomA);
@@ -368,6 +383,12 @@ export class PostChain {
     update(dt, streak, focus) {
         this.time += dt;
         if (streak !== undefined) this.speedStreak = streak;
+        // Ease the shown streak: attack near 10/s so a breach swells the
+        // speed effects in over a tenth of a second, release near 3.5/s so
+        // they settle gently after landing. Frame-rate independent form.
+        const rate = this.speedStreak > this._streakShown ? 10 : 3.5;
+        this._streakShown += (this.speedStreak - this._streakShown)
+            * (1 - Math.exp(-rate * Math.max(dt, 0)));
         if (focus !== undefined) {
             // Eased: a focal plane that snaps when the spring arm re-lengthens is
             // the one thing a restrained depth of field can still make obvious.
@@ -402,17 +423,19 @@ export class PostChain {
 
         // ---- bloom knee ----------------------------------------------------
         // Threshold in exposed units, so it does not move when the exposure
-        // slider does. The prefilter now applies exposure before the knee,
-        // which the composite always assumed. Lit sand sits well under
-        // middle grey once exposed, bright horizon haze reaches higher, and
-        // the sun disc and grain sparkle sit far above both. A threshold of
-        // 0.80 with a wide 0.45 knee keeps dune faces clean, lets the horizon
-        // glow softly, and leaves the sun and sparkle to bloom hard. Spice
-        // colours scale the knee down inside the prefilter shader, so spice
-        // glows from about 0.35 exposed while sand at the same brightness
-        // stays clean. Tune against a live frame once spice markers land.
-        const th = 0.80;
-        const knee = 0.45;
+        // slider does. The prefilter applies exposure before the knee, which
+        // the composite always assumed. Estimates from the shading maths at
+        // default settings: lit sand exposes near 0.6 in red, sun-facing
+        // crests near 0.75, horizon haze and the sun disc far above 1. A
+        // threshold of 0.95 with a 0.40 knee starts the soft ramp at 0.55,
+        // so dune faces contribute almost nothing, crests glow a whisper,
+        // and true highlights bloom hard. Spice is handled by colour inside
+        // the prefilter shader: its emissive exposes near 0.15 in red, far
+        // below any brightness threshold that keeps sand clean, so the
+        // spice gate scales the knee down to 0.12 and adds gain. Retune
+        // against a live frame on Anthony desktop Chrome.
+        const th = 0.95;
+        const knee = 0.40;
         this._bloomCurve.x = th;
         this._bloomCurve.y = th - knee;
         this._bloomCurve.z = knee * 2;

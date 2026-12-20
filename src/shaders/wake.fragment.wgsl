@@ -30,6 +30,7 @@ varying vAge: f32;
 varying vAmp: f32;
 varying vCurl: f32;
 varying vViewDist: f32;
+varying vSide: f32;
 
 var skyLUT: texture_2d<f32>;
 var skyLUTSampler: sampler;
@@ -139,8 +140,74 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let crestSand = vec3f(0.80, 0.62, 0.38);
     var albedo = mix(baseSand, crestSand, smoothstep(0.05, 0.95, q));
     albedo = mix(albedo, albedo * vec3f(1.10, 0.92, 0.78), (1.0 - smoothstep(0.0, 0.45, q)) * 0.35);
-    albedo *= 1.0 + input.vAge * 0.06;
-    let roughness = 0.94;
+    // Age dries and pales the wall toward loose surface sand, and pulls a
+    // little saturation out as the fresh churn colour settles.
+    albedo = mix(albedo, vec3f(0.78, 0.64, 0.44), input.vAge * 0.16);
+
+    // Thrown strata. Each pass of the body lays a layer, so the face shows
+    // faint banding up its height, warped by the grain field so the bands
+    // wander the way real layers do. Subtle on purpose: a hint of bedding,
+    // held well under the value where it reads as stripes.
+    let strataWarp = noise2(gp * 1.4) * 1.6;
+    let strata = sin((q * 13.0 + strataWarp) * 3.14159265);
+    albedo *= 1.0 + strata * 0.035 * smoothstep(0.08, 0.45, q);
+
+    // Avalanche streaks, sampled from the same lane field the geometry
+    // carves with. Lane floors darken where sand has run and packed. Lane
+    // edges catch a pale levee line, taken from the field gradient along
+    // the spine with one extra sample. Contrast grows with age, since
+    // lanes deepen the longer the wall stands.
+    let chan = wakeChannel(input.vAlong, q, input.vSide);
+    let chanEdge = wakeChannel(input.vAlong + 0.07, q, input.vSide);
+    let laneMask = smoothstep(0.10, 0.70, chan);
+    let laneBell = 4.0 * q * (1.0 - q);
+    albedo *= 1.0 - laneMask * laneBell * (0.05 + 0.10 * input.vAge);
+    let levee = clamp(abs(chanEdge - chan) * 6.0, 0.0, 1.0) * laneBell;
+    albedo *= 1.0 + levee * 0.05;
+
+    // Flowing sand inside the lanes. Fine grain scrolling down the face,
+    // strongest while the wall is young and still shedding, easing as it
+    // settles. One noise sample, masked hard to the lanes, so the flow
+    // reads as sand running in channels. Faded by footprint with the
+    // coarse grain, so distant walls stay calm.
+    let flowFade = 1.0 - smoothstep(0.06, 0.40, footprint);
+    var flowGlow = 0.0;
+    if (flowFade > 0.002 && laneMask > 0.02) {
+        let run = noise2(vec2f(
+            input.vAlong * 16.0 + input.vSide * 9.0,
+            q * 5.0 + uniforms.wakeTime * 1.9
+        ));
+        flowGlow = laneMask * laneBell * flowFade
+                 * (1.0 - input.vAge * 0.65)
+                 * smoothstep(0.05, 0.65, run);
+    }
+
+    // Spice flecks in the trench floor. The body churns spice up out of
+    // the deep sand and it settles low on the wall, thickest at the foot,
+    // thinning up the face. Sparse hash cells on the oblique grain plane,
+    // roundish grains with a soft edge, faded by footprint so they hold
+    // their size on screen instead of aliasing into noise. The mask feeds
+    // an emissive term after occlusion, further down.
+    let spiceBand = (1.0 - smoothstep(0.02, 0.42, q))
+                  * mix(0.35, 1.0, select(0.0, 1.0, inside));
+    let spiceFade = 1.0 - smoothstep(0.015, 0.10, footprint);
+    var spiceMask = 0.0;
+    if (spiceBand > 0.002 && spiceFade > 0.002) {
+        let cell = gp * 34.0 + input.vSide * 13.7;
+        let cellId = floor(cell);
+        let pick = hash21(cellId);
+        if (pick > 0.955) {
+            let grainPos = fract(cell) - 0.5;
+            let grain = 1.0 - smoothstep(0.10, 0.34, length(grainPos));
+            // Each grain twinkles on its own phase as the sun catches it.
+            let twinkle = 0.65 + 0.35 * sin(uniforms.wakeTime * 2.4 + pick * 61.0);
+            spiceMask = grain * spiceBand * spiceFade * twinkle;
+        }
+    }
+    // Flecked sand tints orange even where the glow term stays faint.
+    albedo = mix(albedo, vec3f(0.85, 0.42, 0.12), spiceMask * 0.55);
+
+    let roughness = mix(0.94, 0.88, smoothstep(0.80, 1.0, q));
     let f0 = vec3f(0.030);
 
     // Thick at the base, thinner at the crest. A sand wall is metres of mass,
@@ -170,7 +237,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Only the inside face, and nothing else. Open faces stay at full
     // brightness so the wall matches the dune it was thrown out of.
     let barrel = select(0.0, smoothstep(0.05, 0.75, q) * (0.45 + 0.55 * input.vCurl), inside);
-    let occ = mix(1.0, 0.38, barrel);
+    // Trench floor contact. The foot of the inside face stands against the
+    // trench floor and the body track, so sky access dies toward the base.
+    // This term grounds the wall in the trench. Without it the foot floats
+    // at full brightness over dark compressed sand.
+    let floorOcc = select(0.0, (1.0 - smoothstep(0.0, 0.30, q)) * 0.55, inside);
+    let occ = mix(1.0, 0.38, barrel) * (1.0 - floorOcc);
 
     let diff = wrapDiffuse(NdotL, 0.30);
     let directTerm = albedo * INV_PI * sun * diff * shadow;
@@ -227,6 +299,34 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let caveTint = mix(vec3f(1.0), vec3f(1.05, 0.82, 0.62), (1.0 - occ) * 0.95);
     color *= occ * caveTint;
 
+    // Berm crest highlight. The lip is the driest, loosest sand on the
+    // wall and it catches light three ways at once: a pale sunlit band
+    // where the face rolls over the top, a warm fresnel rim at grazing
+    // view angles, and transmitted glow when the sun sits behind the
+    // crest. All three ride one crest band, so the lip reads as a bright
+    // drawn line running the length of the trench, strongest fresh and
+    // softening as scallops chew the edge with age.
+    let crestBand = smoothstep(0.78, 0.97, q);
+    let crestFresh = 1.0 - input.vAge * 0.45;
+    let crestSun = crestBand * clamp(NdotL, 0.0, 1.0) * shadow;
+    let crestRim = crestBand * pow(1.0 - NdotV, 3.0) * mix(0.25, 1.0, shadow);
+    let crestBack = crestBand * pow(clamp(dot(V, -L) * 0.5 + 0.5, 0.0, 1.0), 4.0)
+                  * mix(0.20, 1.0, shadow);
+    color += sun * albedo * (crestSun * 0.032 + crestRim * 0.051) * crestFresh;
+    color += sun * vec3f(1.0, 0.55, 0.24) * crestBack * crestFresh
+           * uniforms.sssStrength * 0.05;
+
+    // Running sand catches the sun brighter than packed face, so the flow
+    // term adds a pale warm lift inside the lanes.
+    color += sun * albedo * flowGlow * 0.10 * mix(0.30, 1.0, shadow);
+
+    // Spice glow. Added after occlusion so flecks keep a faint ember read
+    // in the shaded trench foot, scaled down where the wall shadow falls.
+    // Kept small: spice should sparkle at the edge of attention and let
+    // the bloom pass find only the brightest grains.
+    color += vec3f(1.0, 0.38, 0.06) * spiceMask
+           * (0.22 + 0.55 * clamp(NdotL, 0.0, 1.0) * shadow);
+
     if (uniforms.glintIntensity > 0.001) {
         let g = snowGlints(
             world.xz, N, V, L, footprint,
@@ -267,7 +367,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // 10: which side of the sheet the eye is on. Red = inside face,
         // green = the open outer face. The two walls are mirror images, so
         // this is the view that says whether they agree.
-        else { color = select(vec3f(0.0, 9.0, 0.0), vec3f(9.0, 0.0, 0.0), inside); }
+        else if (dbg < 10.5) { color = select(vec3f(0.0, 9.0, 0.0), vec3f(9.0, 0.0, 0.0), inside); }
+        // 11: spice fleck mask. 12: avalanche lane mask with flow glow.
+        else if (dbg < 11.5) { color = vec3f(9.0, 3.4, 0.5) * spiceMask; }
+        else { color = vec3f(laneMask * laneBell * 6.0 + flowGlow * 6.0); }
     }
 
     fragmentOutputs.color = vec4f(color, 1.0);

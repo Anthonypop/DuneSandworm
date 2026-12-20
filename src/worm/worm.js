@@ -294,7 +294,7 @@ export class Sandworm {
                     "shadowTexel", "shadowSoftness", "shadowBias",
                     "fogDensity", "fogHeightFalloff", "fogStart",
                     "aerialStrength", "ambientIntensity",
-                    "wormMouthGlow", "wormTint",
+                    "wormMouthGlow", "wormTint", "wormTime",
                 ],
                 samplers: ["skyLUT", "cascade0", "cascade1", "cascade2"],
                 shaderLanguage: ShaderLanguage.WGSL,
@@ -1009,6 +1009,7 @@ export class Sandworm {
         this.mouthGlow = clamp01(0.12 + 0.88 * this._breachLift);
         m.setFloat("wormMouthGlow", this.mouthGlow);
         m.setVector3("wormTint", this._tint);
+        m.setFloat("wormTime", this._clock);
     }
 
     /**

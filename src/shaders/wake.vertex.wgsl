@@ -35,6 +35,9 @@ varying vAge: f32;
 varying vAmp: f32;
 varying vCurl: f32;
 varying vViewDist: f32;
+/// Which wall, -1 or +1. The fragment streak and spice fields key off it,
+/// so the two walls carry different lanes and different flecks.
+varying vSide: f32;
 
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
@@ -82,5 +85,6 @@ fn main(input: VertexInputs) -> FragmentInputs {
     vertexOutputs.vAmp = sc.x;
     vertexOutputs.vCurl = sc.y;
     vertexOutputs.vViewDist = distance(P, uniforms.cameraPos);
+    vertexOutputs.vSide = side;
     vertexOutputs.position = uniforms.viewProjection * vec4f(P, 1.0);
 }

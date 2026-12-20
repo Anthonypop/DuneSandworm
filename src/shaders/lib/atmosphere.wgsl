@@ -32,6 +32,15 @@ const BETA_R: vec3f = vec3f(5.8e-6, 13.5e-6, 33.1e-6);
 // long path through it comes out amber.
 const BETA_M: vec3f = vec3f(38e-6, 34e-6, 28e-6);
 const MIE_G: f32 = 0.80;
+// Round 2 dust sheet: a second, lower aerosol layer under the main Mie
+// layer. Wind lifts coarse sand into the first few hundred metres, and that
+// sheet is what gives a desert horizon its stacked warm bands. Coarser
+// grains scatter harder forward and absorb more blue, hence the steeper
+// warm falloff across channels. Bake-time only, so the extra march sums
+// cost nothing per frame.
+const H_DUST: f32 = 650.0;
+const BETA_DUST: vec3f = vec3f(26e-6, 19e-6, 11e-6);
+const DUST_G: f32 = 0.86;
 
 /// Strength of the isotropic multiple-scattering approximation, relative to
 /// single-scattered Rayleigh. Tuned so the diffuse sky irradiance lands near
@@ -114,6 +123,7 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     let mu = dot(rayDir, sunDir);
     let pr = phaseRayleigh(mu);
     let pm = phaseMie(mu, MIE_G);
+    let pmDust = phaseMie(mu, DUST_G);
 
     var sumR = vec3f(0.0);
     var sumM = vec3f(0.0);
@@ -121,8 +131,11 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     /// See the note where they are spent, below the loop.
     var shadR = vec3f(0.0);
     var shadM = vec3f(0.0);
+    var sumD = vec3f(0.0);
+    var shadD = vec3f(0.0);
     var odR = 0.0; // accumulated optical depth along the view ray
     var odM = 0.0;
+    var odD = 0.0;
 
     var tPrev = 0.0;
     for (var i = 0; i < STEPS; i++) {
@@ -134,14 +147,17 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
 
         let dR = exp(-h / H_RAYLEIGH) * stepLen;
         let dM = exp(-h / H_MIE) * stepLen;
+        let dD = exp(-h / H_DUST) * stepLen;
         odR += dR;
         odM += dM;
+        odD += dD;
 
         // Optical depth from this sample toward the sun.
         let lightDist = raySphereFar(p, sunDir, ATMOS_R);
         let lStep = lightDist / f32(LIGHT_STEPS);
         var lR = 0.0;
         var lM = 0.0;
+        var lD = 0.0;
         var occluded = false;
 
         for (var j = 0; j < LIGHT_STEPS; j++) {
@@ -150,6 +166,7 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
             if (lh < 0.0) { occluded = true; break; }
             lR += exp(-lh / H_RAYLEIGH) * lStep;
             lM += exp(-lh / H_MIE) * lStep;
+            lD += exp(-lh / H_DUST) * lStep;
         }
 
         if (occluded) {
@@ -157,19 +174,24 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
             // it receives no direct sun - but it is still inside a lit
             // atmosphere, and multiply-scattered light reaches it. Attenuate
             // along the *view* path only and keep it for the isotropic pass.
-            let attenV = exp(-(BETA_R * odR + BETA_M * 1.1 * odM));
+            let attenV = exp(-(BETA_R * odR + BETA_M * 1.1 * odM
+                             + BETA_DUST * 1.1 * odD));
             shadR += attenV * dR;
             shadM += attenV * dM;
+            shadD += attenV * dD;
             continue;
         }
 
-        let tau = BETA_R * (odR + lR) + BETA_M * 1.1 * (odM + lM);
+        let tau = BETA_R * (odR + lR) + BETA_M * 1.1 * (odM + lM)
+                + BETA_DUST * 1.1 * (odD + lD);
         let atten = exp(-tau);
         sumR += atten * dR;
         sumM += atten * dM;
+        sumD += atten * dD;
     }
 
-    var col = sunIntensity * (sumR * BETA_R * pr + sumM * BETA_M * pm);
+    var col = sunIntensity * (sumR * BETA_R * pr + sumM * BETA_M * pm
+                            + sumD * BETA_DUST * pmDust);
 
     // --- multiple scattering ------------------------------------------------
     // Single scattering alone underestimates a clear sky by roughly a factor of
@@ -203,6 +225,7 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     col += sunIntensity * (
               (sumR + shadR * SHADOW_FILL) * BETA_R * MS_BOOST
             + (sumM + shadM * SHADOW_FILL) * BETA_M * 0.65
+            + (sumD + shadD * SHADOW_FILL) * BETA_DUST * 0.50
           ) * msPhase;
 
     // Below the horizon the "sky" is sand. `groundBounce` is the radiance
@@ -275,7 +298,16 @@ fn nishitaSky(rayDir: vec3f, sunDir: vec3f, sunIntensity: f32, groundBounce: vec
     // the disc stay in the sky material, added after this LUT.
     let dustGlow = pow(max(mu, 0.0), 4.0)
         * (1.0 - smoothstep(0.0, 0.45, abs(rayDir.y)));
-    col += vec3f(1.0, 0.60, 0.32) * sunIntensity * 0.018 * dustGlow;
+    // Two extra lobes give the horizon depth: a tighter amber core hugging
+    // the sun azimuth low down, plus a faint warm floor all the way round
+    // so the anti-sun horizon still reads as dust. The floor stays small;
+    // the sky material adds the animated veils on top of this bake.
+    let lowBand = exp(-max(rayDir.y, 0.0) * 6.0)
+        * smoothstep(-0.03, 0.02, rayDir.y);
+    let glowCore = pow(max(mu, 0.0), 10.0) * lowBand;
+    col += vec3f(1.0, 0.60, 0.32) * sunIntensity
+        * (0.018 * dustGlow + 0.010 * glowCore);
+    col += vec3f(0.96, 0.68, 0.44) * sunIntensity * 0.0025 * lowBand;
 
     return col;
 }
@@ -346,9 +378,9 @@ fn aerialTransmittance(
 fn aerialNearSky(tex: texture_2d<f32>, samp: sampler, viewDir: vec3f) -> vec3f {
     // Tilt is smaller than the clean-air version: a short desert path fills
     // with the low warm dust band, so the lookup stays closer to eye level.
-    let d = normalize(viewDir + vec3f(0.0, 0.30, 0.0));
+    let d = normalize(viewDir + vec3f(0.0, 0.26, 0.0));
     return textureSampleLevel(tex, samp, dirToLatLong(d), 3.0).rgb
-        * vec3f(1.04, 0.99, 0.92);
+        * vec3f(1.07, 0.99, 0.88);
 }
 
 /// The inscatter colour for a path of a given total extinction.
@@ -390,8 +422,12 @@ fn aerialInscatterSky(
     let exact = textureSampleLevel(tex, samp, dirToLatLong(normalize(viewDir)), 0.0).rgb;
 
     let mu = dot(viewDir, sunDir);
-    let fwd = phaseMie(mu, 0.62) * 5.5;
-    let near = aerialNearSky(tex, samp, viewDir) + sunColor * fwd * 0.16;
+    // Two forward lobes: the tight one for clean air, a broad one for the
+    // dust sheet. The broad lobe is what warms haze seen side-on to the
+    // sun, where the tight lobe has already died. Both live inside `near`,
+    // so full extinction still converges on the exact sky sample.
+    let fwd = phaseMie(mu, 0.62) * 5.5 + phaseMie(mu, 0.30) * 1.2;
+    let near = aerialNearSky(tex, samp, viewDir) + sunColor * fwd * 0.15;
 
     // Ramps across roughly 100 m to 700 m on the current fog settings: the near
     // field keeps the cool dome and the warm sun-facing haze it is tuned for, and

@@ -66,6 +66,10 @@ export class Sky {
         this.sh = new Float32Array(36);
 
         this._dirty = true;
+        this._lastSunScale = -1;
+        this._lastSunTempWarm = -1;
+        /** Dust veil strength for the sky material, 1 at default fog. */
+        this.dustAmount = 1;
 
         // ------------------------------------------------------------- LUTs
         this.lut = new ProceduralTexture(
@@ -133,6 +137,7 @@ export class Sky {
                     "fogHeightFalloff",
                     "fogStart",
                     "aerialStrength",
+                    "dustAmount",
                 ],
                 samplers: ["skyLUT"],
                 shaderLanguage: ShaderLanguage.WGSL,
@@ -167,6 +172,22 @@ export class Sky {
         }
 
         this.sunScale = S.sunIntensity * SUN_SCALE_BASE;
+
+        // Intensity and warmth feed the bake, so a slider move there needs
+        // a rebake the same way a sun move does. Small thresholds keep a
+        // drag from rebaking on every pixel of travel.
+        if (
+            Math.abs(this.sunScale - this._lastSunScale) > 0.02 ||
+            Math.abs(S.sunTempWarm - this._lastSunTempWarm) > 0.002
+        ) {
+            this._lastSunScale = this.sunScale;
+            this._lastSunTempWarm = S.sunTempWarm;
+            this._dirty = true;
+        }
+
+        // Veils follow the fog slider: thicker ground haze, thicker sky
+        // dust. Clamped so the extremes stay tasteful.
+        this.dustAmount = clamp(S.fogDensity / 0.0088, 0.25, 1.6);
 
         // Direct sunlight reddens as it grazes: the lower the sun, the longer
         // the path through the atmosphere and the more of the blue end is
@@ -374,6 +395,7 @@ export class Sky {
         m.setFloat("fogHeightFalloff", S.fogHeightFalloff);
         m.setFloat("fogStart", S.fogStart);
         m.setFloat("aerialStrength", S.aerialStrength);
+        m.setFloat("dustAmount", this.dustAmount);
     }
 
     dispose() {

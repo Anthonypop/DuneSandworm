@@ -29,6 +29,9 @@ uniform fogDensity: f32;
 uniform fogHeightFalloff: f32;
 uniform fogStart: f32;
 uniform aerialStrength: f32;
+/// Dust veil strength, driven by the fog density setting in sky.js so the
+/// horizon veils and the ground haze thicken together. 1 at defaults.
+uniform dustAmount: f32;
 
 /// Shade a point on the far range.
 ///
@@ -135,6 +138,35 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let uv = dirToLatLong(dir);
 
     var col = textureSampleLevel(skyLUT, skyLUTSampler, uv, 0.0).rgb;
+    let mu = dot(dir, uniforms.sunDir);
+
+    // -------------------------------------------------------- dust veils
+    // Slow strata of lifted dust drifting across the low sky. The bake
+    // carries the smooth gradient; these add the moving texture that sells
+    // depth between the far range and the eye. One 3-octave fBm, gated to
+    // the low band, so the upper sky pays nothing. Veils thicken toward
+    // the sun azimuth where forward scatter lights them, and thin away
+    // from it where they read as pale mauve sheets.
+    if (dir.y > -0.02 && dir.y < 0.38 && uniforms.dustAmount > 0.01) {
+        // Direction-based coords stay continuous all the way round; an
+        // azimuth angle would seam where it wraps.
+        var vp = vec2f(dir.x * 2.6 + dir.z * 1.3,
+                       dir.y * 16.0 + dir.x * 0.8);
+        vp += uniforms.windDir * uniforms.time * 0.006;
+        vp.x += uniforms.time * 0.004;
+        let vn = fbmd(vp, 3, 2.13, 0.55).x;
+        let strata = smoothstep(-0.05, 0.55, vn);
+        let band = exp(-max(dir.y, 0.0) * 6.5)
+            * smoothstep(-0.02, 0.03, dir.y);
+        let sunSide = 0.30 + 0.70 * pow(max(mu, 0.0), 2.0);
+        let veil = strata * band * sunSide
+            * clamp(uniforms.dustAmount, 0.0, 1.6);
+        let veilWarm = vec3f(1.05, 0.70, 0.42);
+        let veilCool = vec3f(0.62, 0.54, 0.50);
+        let veilCol = mix(veilCool, veilWarm, pow(max(mu, 0.0), 2.0))
+            * (0.30 + uniforms.sunIntensity * 0.030);
+        col = mix(col, veilCol, veil * 0.30);
+    }
 
     // ------------------------------------------------------- far-field range
     // Above the band the march's ceiling test rejects immediately, so the upper
@@ -150,10 +182,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // dunes occlude it exactly where they actually stand. A ray at -0.05 from eye
     // height meets the ground inside eighty metres, so there is nowhere it can
     // escape the terrain and show a base.
+    var ridgeHit = false;
     if (uniforms.ridgeAmp > 1.0 && dir.y < 0.230 && dir.y > -0.050) {
         let hit = ridgeMarch(uniforms.cameraPosition, dir, uniforms.ridgeAmp);
         if (hit.hit) {
             col = shadeRidge(hit, dir);
+            ridgeHit = true;
         }
     }
 
@@ -161,17 +195,39 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // ~0.53 degrees across, with limb darkening. The glow around it is the
     // aureole: forward-scattered light in the first few degrees, which at this
     // sun elevation is a large part of why the horizon reads warm.
-    let mu = dot(dir, uniforms.sunDir);
     // Dust swells the apparent disc and dims it: a bigger, softer sun with a
     // broad amber aureole, the signature of a low sun through desert air.
-    let discCos = cos(0.0060);
-    if (mu > discCos) {
-        let r = sqrt(max(0.0, 1.0 - mu * mu)) / 0.0060;
+    // The disc edge is a smooth rolloff across the outer fifth, so the rim
+    // melts into the aureole the way a dust-dimmed sun does. A ridge in
+    // front hides the disc itself; the aureole stays at reduced strength
+    // because the dust between eye and ridge still scatters.
+    let discCos = cos(0.0068);
+    if (mu > discCos && !ridgeHit) {
+        let r = sqrt(max(0.0, 1.0 - mu * mu)) / 0.0068;
         let limb = pow(max(0.0, 1.0 - r * r * 0.72), 0.42);
-        col += uniforms.sunColor * uniforms.sunIntensity * 34.0 * limb;
+        let edge = 1.0 - smoothstep(0.78, 1.0, r);
+        // Warm rim: the disc edge reddens where the path through dust is
+        // longest, centre stays pale gold.
+        let discCol = mix(uniforms.sunColor,
+                          vec3f(1.0, 0.52, 0.24), smoothstep(0.45, 1.0, r) * 0.55);
+        col += discCol * uniforms.sunIntensity * 34.0 * limb * edge;
     }
-    let aureole = pow(max(0.0, mu), 700.0) * 4.5 + pow(max(0.0, mu), 24.0) * 0.55;
-    col += uniforms.sunColor * uniforms.sunIntensity * aureole * 0.55;
+    // Layered aureole: tight core, inner glow, mid halo, and a broad dust
+    // halo that hugs the horizon band. Each layer is one pow; the sum is
+    // what bloom picks up as sun glow, so peak values stay near the old
+    // two-lobe total and the grade keeps its balance.
+    let muPos = max(0.0, mu);
+    let horizonHalo = pow(muPos, 6.0)
+        * exp(-max(dir.y, 0.0) * 3.5)
+        * clamp(uniforms.dustAmount, 0.0, 1.6);
+    let aureole = pow(muPos, 1400.0) * 3.2
+                + pow(muPos, 350.0) * 1.6
+                + pow(muPos, 60.0) * 0.42
+                + pow(muPos, 14.0) * 0.16
+                + horizonHalo * 0.22;
+    let aureoleGain = select(1.0, 0.35, ridgeHit);
+    col += uniforms.sunColor * uniforms.sunIntensity * aureole * 0.55
+        * aureoleGain;
 
     // ------------------------------------------------------------- cirrus
     // Thin, high, wind-aligned. Restrained on purpose: the reference skies are

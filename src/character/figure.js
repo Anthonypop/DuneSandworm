@@ -276,7 +276,7 @@ export class Figure {
         const pitchWant =
             0.10 * run
             + 0.012 * clamp(fwdAcc, -9, 22)
-            + surf * (0.20 + 0.10 * ch.speed01);
+            + surf * (0.17 + 0.08 * ch.speed01);
         this.pitch = damp(this.pitch, pitchWant, 7, h);
 
         const rollWant = ch.lean * (0.16 + 0.34 * surf)
@@ -292,7 +292,7 @@ export class Figure {
         this.bob = damp(this.bob, bobWant, 18, h);
 
         // Crouch: a little at running speed, deep knees on the worm.
-        const crouch = 0.035 * run + surf * (0.16 + 0.06 * ch.speed01);
+        const crouch = 0.035 * run + surf * (0.14 + 0.05 * ch.speed01);
         this.hipY = damp(this.hipY, HIP_HEIGHT - crouch, 9, h);
 
         // The figure settles into the sand it stands on. Boots on worm hide
@@ -470,8 +470,10 @@ export class Figure {
             for (let f = 0; f < 2; f++) {
                 // Wide straddle for balance on a moving ridge, leading foot
                 // ahead, trailing foot back, like standing on a living deck.
-                const lateral = f === 0 ? -0.21 : 0.21;
-                const along = f === 0 ? 0.16 : -0.16;
+                // The extra width also opens the leg silhouette against the
+                // sand, so the stance reads at gameplay distance.
+                const lateral = f === 0 ? -0.24 : 0.24;
+                const along = f === 0 ? 0.18 : -0.18;
                 const sx = ch.position.x + fwdX * along + rgtX * lateral;
                 const sz = ch.position.z + fwdZ * along + rgtZ * lateral;
                 const sy = this.terrain.heightAt(sx, sz) + this.rootOffsetY - this.sink;
@@ -606,10 +608,10 @@ export class Figure {
                 // Hands hang low beside the worm flanks, maker hooks pointing
                 // down at the segments. Through a carve the trailing hand
                 // lifts and the leading hand presses in, steering the animal.
-                const rise = -0.18 + carve * sgn * 0.18;
-                const sx = _sh[0] + rX * (sgn * 0.30) + fX * 0.30 + uX * rise;
-                const sy = _sh[1] + rY * (sgn * 0.30) + fY * 0.30 + uY * rise;
-                const sz = _sh[2] + rZ * (sgn * 0.30) + fZ * 0.30 + uZ * rise;
+                const rise = -0.18 + carve * sgn * 0.24;
+                const sx = _sh[0] + rX * (sgn * 0.34) + fX * 0.30 + uX * rise;
+                const sy = _sh[1] + rY * (sgn * 0.34) + fY * 0.30 + uY * rise;
+                const sz = _sh[2] + rZ * (sgn * 0.34) + fZ * 0.30 + uZ * rise;
                 tx += (sx - tx) * surf;
                 ty += (sy - ty) * surf;
                 tz += (sz - tz) * surf;

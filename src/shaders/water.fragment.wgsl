@@ -147,6 +147,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         N = normalize(N + (T * g3.y + B * g3.z) * 0.030 * fineFade);
     }
 
+    // ---- spell identity gates ---------------------------------------------
+    // One shader serves five abilities, so identity keys off signals every
+    // caller already sends. Radius plus sand load separate the two Round 2
+    // spells cleanly and leave the rest near zero:
+    //   Spice Ribbon  thin tube (radius near 0.2 m), low sand load
+    //   Sand Sweep    tall sheet (radius is crest height, metres), high load
+    //   Spice Bloom   fat tube, mid load: both gates stay small
+    //   Sand Vortex   thin tube, very high load: spice gate closes
+    let thinTube = 1.0 - smoothstep(0.16, 0.42, input.vRadius);
+    let spiceLoad = 1.0 - smoothstep(0.58, 0.86, input.vMilk);
+    let ribbonGlow = thinTube * spiceLoad;
+    let sandSheet = smoothstep(0.45, 0.75, input.vMilk)
+                  * smoothstep(0.35, 0.95, input.vRadius);
+
     let NdotV = clamp(dot(N, V), 1e-4, 1.0);
     let NdotL = dot(N, L);
     let noiseRot = ign(input.position.xy) * 6.28318530718;
@@ -235,6 +249,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
                * uniforms.ambientIntensity;
         sandBody += snowSubsurface(N, L, V, sun, 0.45, uniforms.sssStrength * 0.8, 1.2)
                * sandAlbedo * mix(0.35, 1.0, shadow);
+        // Sand Sweep face grain. Streaks run down the sheet face (vQ climbs
+        // base to crest on the sheet profile) and drift crestward with time,
+        // so the crescent reads as thrown grains sliding over each other.
+        // The base sits darker where the sheet meets its own channel.
+        if (sandSheet > 0.003) {
+            let streak = noise2(vec2f(input.vU * 96.0,
+                                      input.vQ * 5.0 - t * 2.4)) * 0.5 + 0.5;
+            let grain = noise2(fp * 34.0 + vec2f(t * 0.9, -t * 1.7)) * 0.5 + 0.5;
+            let faceShade = mix(0.70, 1.06, smoothstep(0.0, 0.5, input.vQ));
+            sandBody *= mix(1.0,
+                faceShade * (0.84 + 0.30 * streak) * (0.90 + 0.20 * grain),
+                sandSheet);
+        }
         color = mix(color, sandBody, input.vMilk * 0.85);
     }
 
@@ -272,7 +299,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // looking like moulded plastic, opaque and polished. A mass of sand
     // grains in air has no specular surface at all.
     let F = min(fresnelSchlick(NdotV, vec3f(0.038, 0.030, 0.020)), vec3f(0.58));
-    let skyRefl = textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(mirror), 0.7).rgb;
+    var skyRefl = textureSampleLevel(skyLUT, skyLUTSampler, dirToLatLong(mirror), 0.7).rgb;
+    // Warm the reflection on the ribbon and the sweep. Raw sky reflection
+    // carries blue into the rim; spice and thrown sand bounce warm light.
+    skyRefl = mix(skyRefl, skyRefl * vec3f(1.18, 0.80, 0.48),
+                  max(ribbonGlow, sandSheet) * 0.75);
     color = mix(color, skyRefl, F * (1.0 - foam * 0.7) * (1.0 - input.vMilk * 0.88));
 
     // Sun glint. A tight warm lobe: the highlight that runs along the top of
@@ -307,6 +338,38 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             vec3f(0.038, 0.030, 0.020), 0.12, 0.55,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         );
+    }
+
+    // ---- spice emissive: ribbon core and sweep crest seam ------------------
+    // Spice Ribbon carries its own light. A bright core sits face-on, a hot
+    // rim wraps the silhouette, and a pulse travels tailward along vU (u is
+    // distance behind the tip) over a slow breathing swell. The head burns
+    // brightest. Colour stays saturated orange with red far above blue, so
+    // the bloom prefilter spice gate picks it up at modest radiance.
+    if (ribbonGlow > 0.003) {
+        let wave = 0.5 + 0.5 * sin(input.vU * 34.0 - t * 10.0
+                                 + sin(input.vU * 9.0 - t * 3.0) * 1.2);
+        let pulse = wave * wave * wave;
+        let breath = 0.84 + 0.16 * sin(t * 3.4);
+        let head = 1.0 - smoothstep(0.0, 0.20, input.vU);
+        let core = pow(NdotV, 1.6);
+        let rim = pow(1.0 - NdotV, 2.0);
+        let glowAmt = (2.0 * core + 3.4 * pulse * core
+                     + 2.6 * head + 1.3 * rim) * breath;
+        color += vec3f(1.0, 0.30, 0.035) * glowAmt * ribbonGlow
+               * input.vAlpha;
+        // Pale gold heart inside the orange, strongest at the pulse crest.
+        color += vec3f(1.0, 0.62, 0.18) * (pulse * core * 1.1 + head * 0.7)
+               * ribbonGlow * input.vAlpha;
+    }
+    // Sand Sweep keeps a thin spice seam along its crest lip (vQ near 1 on
+    // the sheet), flickering as grains spill over. Matte sand everywhere
+    // else is the contrast that sets the sweep apart from the ribbon.
+    if (sandSheet > 0.003) {
+        let crest = smoothstep(0.70, 0.98, input.vQ);
+        let spill = 0.65 + 0.35 * sin(t * 7.0 + input.vU * 46.0);
+        color += vec3f(1.0, 0.40, 0.07) * crest * spill * 1.7
+               * sandSheet * input.vAlpha;
     }
 
     // ---- opacity -----------------------------------------------------------

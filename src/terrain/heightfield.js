@@ -18,11 +18,15 @@
  * Reading back the exact bake makes disagreement structurally impossible.
  *
  * Landform scale lives in heightBake.fragment.wgsl: a 205 m transverse dune
- * train with steep lee slip faces, mesa outcrops, and a stretched long roll
- * underneath. Every layer bakes into heightTex, so heightAt tracks the drawn
- * surface by construction. The 0.5 m texel resolves a 43 m slip face run with
- * about 86 texels. The 1 m CPU mirror smooths sharp crests by a few
- * centimetres, well inside the worm body radius.
+ * train with planar lee slip faces at the repose angle, sharp crest breaks,
+ * strata benched mesa outcrops, and a stretched long roll underneath. Every
+ * layer bakes into heightTex, so heightAt tracks the drawn surface by
+ * construction. The 0.5 m texel resolves a 49 m slip face run with about
+ * 98 texels, and the planar sheet holds one slope across most of them, so
+ * the aux normals shade the face as a single tone. The 1 m CPU mirror
+ * rounds the crest break by roughly 10 cm, well inside the worm body
+ * radius. Slip face tongues and crest scallop stay under half a metre and
+ * ride through the same mirror.
  */
 
 import { ProceduralTexture } from "@babylonjs/core/Materials/Textures/Procedurals/proceduralTexture";
@@ -56,9 +60,10 @@ export class Heightfield {
         /** Mean baked height, filled in by `_readback`. */
         this.meanHeight = 0;
         /**
-         * Steepest slope in the CPU mirror, rise over run. Slip faces sit
-         * near 0.62. Rock flanks run steeper in small patches. Movement and
-         * camera tuning can read this as a measured bound.
+         * Steepest slope in the CPU mirror, rise over run. Planar slip
+         * faces sit near 0.59 in the erg core before the long roll adds
+         * its share. Mesa strata risers run steeper in small patches.
+         * Movement and camera tuning can read this as a measured bound.
          */
         this.maxSlope = 0;
 

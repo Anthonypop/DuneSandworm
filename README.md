@@ -6,20 +6,22 @@ collect spice blooms with sand and spice abilities.
 
 **Play:** [SANDWORM on Vercel](https://dunesandworm.vercel.app)
 
+Click the game once to lock the mouse and start riding. Press Esc to
+release the mouse.
 
 ## Objective
 
-Collect 12 spice blooms before time runs out. Follow the compass to the
-next bloom, ride through it to collect it, and keep your speed up on the
+Collect 12 spice blooms in 120 seconds. Follow the compass to the next
+bloom, ride through it to collect it, and keep your speed up on the
 slopes. Press R to restart a run.
 
 ## Controls
 
 | Key | Action |
 |---|---|
-| W | Boost |
-| S | Brake |
-| A / D | Steer left / right |
+| W or Up arrow | Boost |
+| S or Down arrow | Brake |
+| A / D or Left / Right arrow | Steer left / right |
 | Mouse | Look |
 | Mouse wheel | Zoom |
 | Shift | Sprint |
@@ -29,13 +31,36 @@ slopes. Press R to restart a run.
 | 3 | Spice Bloom |
 | 4 | Crystal Shards |
 | 5 | Sand Vortex |
-| F1 | Settings |
+| F1 or ` | Settings |
 | M | Mute |
 | R | Restart |
 
+On touch screens, on-screen buttons steer, boost, brake, and breach.
+One ability button casts abilities 1 to 5 in turn. Desktop with a
+keyboard and mouse gives the full ride.
+
+## Version 2: max shaders
+
+Version 2 is a shader pass across the whole desert:
+
+- Dunes with sharper crest lines, slip faces, ripple detail, grain
+  glints, and spice flecks in the trench
+- Warm sand bounce, fresnel rim light, dust haze, and sun glow
+- A worm with ring segment shading, dust coating, mouth sheen, and
+  teeth translucency
+- A rider with stillsuit weave detail and a scarf lit from behind by
+  the sun
+- Lit sand spray, shaded trench walls, and glowing spice abilities,
+  amber crystals, and vortex dust
+- A warm filmic grade with spice bloom, vignette, and grain
+
+Costly effects scale with the quality preset. Medium stays the default
+and aims to run well on a mid range GPU. High turns the detail up.
+
 ## Quality presets
 
-Pick a preset on the title screen. Medium is the default.
+Pick a preset on the title screen. Medium is the default. Your pick is
+saved for the next load.
 
 | Preset | Best for |
 |---|---|

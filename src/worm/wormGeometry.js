@@ -32,7 +32,11 @@
  * it. uv.y runs 0..1 around the body starting at the top of the back.
  *
  * The `aux` vec2 follows the character convention: (material id, baked
- * occlusion). Material ids are exported below.
+ * occlusion). Material ids are exported below. Round 2 deepened the
+ * groove occlusion on the hide and the depth occlusion down the throat
+ * funnel, and the vertex shader deepens both further per frame. The
+ * relief curve and breathing constants live in WORM_RELIEF and
+ * wormPlateRelief below, mirrored in worm.vertex.wgsl.
  *
  * Build time only. This module imports nothing, so it loads in plain node
  * for checks and counts.
@@ -51,6 +55,32 @@ export const WORM_DEFAULTS = Object.freeze({
     maxRadius: 2.65,   // metres, at the widest ring behind the head
     ringPitch: 1.35,   // metres per ring plate along the body
 });
+
+/**
+ * Round 2 relief and breathing constants, shared with worm.vertex.wgsl.
+ * The shader displaces along the normal by these fractions of the local
+ * radius, so baked geometry and shader relief stay in the same family.
+ * Keep the numbers in step when either side changes.
+ */
+export const WORM_RELIEF = Object.freeze({
+    reliefAmp: 0.030,    // plate relief, fraction of local radius
+    breatheAmp: 0.011,   // breathing swell, fraction of local radius
+    breatheRate: 0.9,    // radians per second, about a seven second cycle
+    breatheWave: 0.35,   // radians per metre of arc, head toward tail
+    flareAmp: 0.008,     // breach flare near the head, fraction of radius
+});
+
+/**
+ * Ring plate relief profile at a phase inside one plate, 0 at the groove
+ * and 1 at the rear edge. Returns roughly -0.40 at the groove and +0.60
+ * at the crest. worm.vertex.wgsl evaluates the same curve per vertex, so
+ * the groove the fragment shader darkens is the groove the surface dips
+ * into. Multiply by WORM_RELIEF.reliefAmp and the local radius for metres.
+ */
+export function wormPlateRelief(phase) {
+    const p = phase - Math.floor(phase);
+    return Math.pow(p, 1.7) - 0.40;
+}
 
 /**
  * Vertex attributes in upload order, for the CEO wiring the mesh.
@@ -107,13 +137,13 @@ const MOUTH_PROFILE = [
     [1.03, 0.22, WORM_MAT_LIP, 0.98],
     [1.01, 0.48, WORM_MAT_LIP, 1.00],
     [0.94, 0.62, WORM_MAT_LIP, 0.92],
-    [0.85, 0.48, WORM_MAT_MOUTH, 0.72],
-    [0.76, 0.10, WORM_MAT_MOUTH, 0.58],
-    [0.66, -0.55, WORM_MAT_MOUTH, 0.46],
-    [0.54, -1.35, WORM_MAT_MOUTH, 0.36],
-    [0.41, -2.25, WORM_MAT_MOUTH, 0.27],
-    [0.28, -3.15, WORM_MAT_MOUTH, 0.19],
-    [0.15, -3.95, WORM_MAT_MOUTH, 0.12],
+    [0.85, 0.48, WORM_MAT_MOUTH, 0.62],
+    [0.76, 0.10, WORM_MAT_MOUTH, 0.44],
+    [0.66, -0.55, WORM_MAT_MOUTH, 0.32],
+    [0.54, -1.35, WORM_MAT_MOUTH, 0.23],
+    [0.41, -2.25, WORM_MAT_MOUTH, 0.16],
+    [0.28, -3.15, WORM_MAT_MOUTH, 0.11],
+    [0.15, -3.95, WORM_MAT_MOUTH, 0.07],
 ];
 
 /**
@@ -257,16 +287,20 @@ function buildBody(B, rows, around, length, maxRadius, ringPitch) {
         // Ring plates: radius grows toward the rear edge of each plate, then
         // drops into a groove at the next plate boundary. The modulation
         // fades at the rim so the lip joins cleanly, and fades at the tail
-        // where plates would turn into noise on a thin tube.
+        // where plates would turn into noise on a thin tube. The profile
+        // curve is wormPlateRelief, the same curve the vertex shader adds
+        // on top, so baked plates and shader relief rise together.
         const plateAmp = 0.065
             * smoothstep01(t / 0.03)
             * (1 - smoothstep01((t - 0.90) / 0.08));
-        const plate = 1 + plateAmp * (Math.pow(phase, 2) - 0.45);
+        const plate = 1 + plateAmp * wormPlateRelief(phase);
         const jitter = 1 + (hash1(ringIndex * 7.13) - 0.5) * 0.03;
         const r = wormRadiusAt(t, maxRadius) * plate * jitter;
 
-        // Grooves sit in shade. The belly sits in shade too.
-        const grooveAo = 0.80 + 0.20 * Math.pow(phase, 0.6);
+        // Grooves sit in shade. The belly sits in shade too. Round 2
+        // deepened the groove floor so segment relief reads in ambient
+        // light as well as in silhouette.
+        const grooveAo = 0.74 + 0.26 * Math.pow(phase, 0.6);
 
         const row = [];
         for (let s = 0; s <= around; s++) {
@@ -342,7 +376,7 @@ function buildMouth(B, around, length, ringPitch, rimRadius, k) {
     const cap = B.vert(
         0, 0, capZ,
         capZ / ringPitch, 0.5,
-        WORM_MAT_MOUTH, 0.06,
+        WORM_MAT_MOUTH, 0.04,
         clamp01(-capZ / length), -capZ, 0, 0
     );
     for (let s = 0; s < around; s++) {
@@ -423,7 +457,7 @@ function buildTooth(B, cfg) {
         const pz = rootZ + tz * c + uz * sn;
         baseRow.push(B.vert(
             px, py, pz, u, v,
-            WORM_MAT_TEETH, 0.45,
+            WORM_MAT_TEETH, 0.38,
             spineT, arc, angle, Math.hypot(px, py)
         ));
     }

@@ -4,6 +4,10 @@
 // and every corner is placed here from the particle data texture. That keeps the
 // vertex buffer static and the per-frame traffic down to eight floats per live
 // grain.
+//
+// Kind rides in the state row: 0 fine dust, 1 coarse grain, 2 ambient mote.
+// Dust and grains spin as they fly. Motes hold still and pulse gently, the
+// way a speck catching the light brightens and dims while it drifts.
 
 attribute position: vec3f;
 
@@ -28,16 +32,30 @@ fn main(input: VertexInputs) -> FragmentInputs {
     let a = textureLoad(sprayTex, vec2i(i, 0), 0);
     let b = textureLoad(sprayTex, vec2i(i, 1), 0);
 
+    let grain01 = clamp(b.z, 0.0, 1.0);
+    let mote = step(1.5, b.z);
+
     // A dead grain has size zero, which collapses all four corners onto one
     // point. The rasteriser then produces no fragments at all, which is a
     // cheaper way to skip a particle than any branch would be.
-    let radius = a.w;
+    let centreDist = distance(a.xyz, uniforms.cameraPos);
+
+    // Angular size clamp. A dust puff drifting through the camera plane
+    // would otherwise fill the screen with one flat disc for a frame.
+    // Capping radius as a share of view distance keeps the curtain
+    // enveloping when the camera rides inside it, with the disc edge
+    // staying a shape instead of a wall. Motes are tiny already and keep
+    // their true size, with a slow pulse hashed off the seed.
+    let clampShare = mix(0.30, 0.18, grain01);
+    var radius = min(a.w, max(0.02, centreDist * clampShare));
+    let pulse = 1.0 + 0.30 * sin(b.x * 37.0 + b.y * 43.0);
+    radius = mix(radius, a.w * pulse, mote);
 
     // Spin, hashed off the seed, so a burst is not four hundred identical
     // discs. Rotating the corner rather than the texture keeps the billboard
     // square-free. Dust turns slowly as it hangs and disperses. Coarse
-    // grains tumble faster on their arc. Kind is b.z: 0 dust, 1 grain.
-    let spin = mix(1.1, 3.2, b.z);
+    // grains tumble faster on their arc. Motes barely turn at all.
+    let spin = mix(mix(1.1, 3.2, grain01), 0.15, mote);
     let ang = b.y * 6.28318530718 + b.x * (b.y - 0.5) * spin;
     let cs = cos(ang);
     let sn = sin(ang);

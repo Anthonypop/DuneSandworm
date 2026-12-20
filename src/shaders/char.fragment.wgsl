@@ -163,14 +163,44 @@ fn cotangentFrame(N: vec3f, dp1: vec3f, dp2: vec3f, duv1: vec2f, duv2: vec2f) ->
 /// character.js, keep the two in sync or drop this override.
 fn stillsuitAlbedo(slot: i32) -> vec3f {
     switch (slot) {
-        case 0: { return vec3f(0.022, 0.018, 0.016); }  // stillsuit body
-        case 1: { return vec3f(0.045, 0.032, 0.022); }  // cloak, dark umber
-        case 2: { return vec3f(0.160, 0.115, 0.070); }  // sand cloth layer
-        case 3: { return vec3f(0.035, 0.022, 0.014); }  // leather
+        case 0: { return vec3f(0.020, 0.016, 0.014); }  // stillsuit body
+        case 1: { return vec3f(0.052, 0.037, 0.025); }  // cloak, dark umber
+        case 2: { return vec3f(0.130, 0.092, 0.055); }  // sand cloth layer
+        case 3: { return vec3f(0.048, 0.031, 0.020); }  // leather
         case 4: { return vec3f(0.110, 0.065, 0.045); }  // skin in shade
-        case 5: { return vec3f(0.460, 0.135, 0.020); }  // spice orange trim
-        case 6: { return vec3f(0.280, 0.200, 0.120); }  // sandy hood trim
-        default: { return vec3f(0.300, 0.250, 0.180); } // maker hook bone
+        case 5: { return vec3f(0.560, 0.145, 0.018); }  // spice orange trim
+        case 6: { return vec3f(0.220, 0.155, 0.092); }  // sandy hood trim
+        default: { return vec3f(0.380, 0.315, 0.225); } // maker hook bone
+    }
+}
+
+/// Panel strength per slot: how much quilted panel contrast the material
+/// carries. Cloth slots get the full treatment. Skin and hook bone stay
+/// smooth, leather sits between.
+fn panelAmt(slot: i32) -> f32 {
+    switch (slot) {
+        case 0: { return 1.0; }
+        case 1: { return 0.85; }
+        case 2: { return 0.9; }
+        case 3: { return 0.45; }
+        case 5: { return 0.7; }
+        case 6: { return 0.35; }
+        default: { return 0.0; }
+    }
+}
+
+/// Warm rim strength per slot. Dark cloth gets the strongest edge so the
+/// silhouette separates from bright sand. Skin stays quiet.
+fn rimAmt(slot: i32) -> f32 {
+    switch (slot) {
+        case 0: { return 1.0; }
+        case 1: { return 0.9; }
+        case 2: { return 0.7; }
+        case 3: { return 0.8; }
+        case 4: { return 0.35; }
+        case 5: { return 1.2; }
+        case 6: { return 0.6; }
+        default: { return 0.7; }
     }
 }
 
@@ -221,6 +251,46 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         cavity = mix(1.0, w.z, weaveFade * 0.8);
     }
 
+    // Quilted panels at roughly five centimetres. The fine weave above fades
+    // out well before gameplay distance, so this coarser layer carries the
+    // textile read at range: alternating panel tone, a dark seam, a lighter
+    // crown where each panel bulges, and stitch dashes inside the seam.
+    // UVs arrive in metres, so the cell size is physical on every part.
+    // One fwidth drives the fade, keeping seams clean as panels shrink
+    // toward a pixel.
+    let pAmt = panelAmt(slot);
+    var panelCavity = 1.0;
+    var stitch = 0.0;
+    if (pAmt > 0.001) {
+        let cell = input.vUV * vec2f(16.0, 20.0);
+        let fw = max(fwidth(cell.x), fwidth(cell.y));
+        let panelFade = 1.0 - smoothstep(0.35, 0.9, fw);
+        if (panelFade > 0.001) {
+            let g = abs(fract(cell) - 0.5);
+            let seamDist = 0.5 - max(g.x, g.y);
+            let seamW = max(fw * 0.9, 0.035);
+            let seam = 1.0 - smoothstep(0.0, seamW, seamDist);
+            let parity = step(0.5, fract((floor(cell.x) + floor(cell.y)) * 0.5));
+            let tone = mix(0.87, 1.15, parity);
+            let crown = smoothstep(0.0, 0.5, seamDist);
+            albedo *= mix(1.0, tone * (0.82 + 0.28 * crown), panelFade * pAmt);
+            albedo *= 1.0 - seam * 0.45 * panelFade * pAmt;
+            panelCavity = 1.0 - seam * 0.35 * panelFade * pAmt;
+            roughness = clamp(roughness + seam * 0.08 * panelFade, 0.05, 1.0);
+            let stitchLine = 1.0 - smoothstep(0.0, max(fw, 0.02), abs(seamDist - 0.075));
+            let dash = step(0.45, fract((cell.x + cell.y) * 3.0));
+            stitch = stitchLine * dash * panelFade * pAmt;
+        }
+
+        // Coarse twill ribs, four threads per period on the diagonal. This
+        // layer survives at distances where single threads fall under a
+        // pixel, then fades on the same footprint logic.
+        let twillFade = 1.0 - smoothstep(0.25, 0.7, uvFoot * 0.354);
+        let twill = sin((wuv.x + wuv.y) * 1.5707963);
+        albedo *= 1.0 + twill * 0.05 * twillFade * pAmt;
+        roughness = clamp(roughness + twill * 0.03 * twillFade * pAmt, 0.05, 1.0);
+    }
+
     // Slub: real yarn is not uniform, and a little variation in the base tone
     // does more for "this is a woven thing" than another specular term. Runs at
     // centimetre scale, an order of magnitude coarser than the weave, so unlike
@@ -233,14 +303,27 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // up by the same slub noise, so shoulders and hood crown read dusty
     // while vertical surfaces stay dark. Spice trim keeps most of its fire.
     let dustFace = smoothstep(0.15, 0.9, geoN.y);
-    let dustAmt = select(0.38, 0.14, slot == 5);
+    // The suit body and the spice trim keep their dark and saturated reads
+    // against sand. The cloak collects the most dust, which separates it
+    // from the suit at the shoulders.
+    var dustAmt = 0.30;
+    if (slot == 0) { dustAmt = 0.20; }
+    if (slot == 1) { dustAmt = 0.38; }
+    if (slot == 5) { dustAmt = 0.10; }
+    if (slot == 7) { dustAmt = 0.05; }
     albedo = mix(albedo, vec3f(0.320, 0.225, 0.125),
                  dustFace * (0.30 + 0.45 * slub) * dustAmt);
+
+    // Spice thread stitches on dark cloth, dark thread on the spice trim.
+    // Applied after dust so the stitch line stays readable.
+    let stitchCol = select(vec3f(0.050, 0.020, 0.010),
+                           vec3f(0.500, 0.160, 0.030), slot != 5);
+    albedo = mix(albedo, stitchCol, stitch * 0.6);
 
     // Baked at the vertex, times the weave cavity. No screen-space occlusion:
     // it is a two-metre silhouette against forty metres of snow, and the pass
     // does not pay for itself on this content.
-    var ao = input.vAux.y * cavity;
+    var ao = input.vAux.y * cavity * panelCavity;
 
     // ------------------------------------------------------------- lighting
     let NdotL = dot(N, L);
@@ -347,6 +430,24 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             world, N, V, albedo, vec3f(0.035), roughness, 0.35,
             uniforms.spellLightPos, uniforms.spellLightCol, uniforms.spellLightCount
         ) * ao;
+    }
+
+    // Warm silhouette rim. The rider is a dark figure against bright sand,
+    // and the edge is where that read is won or lost. A spice tinted rim,
+    // strongest when the sun sits behind the figure, draws the outline
+    // without lifting the whole garment. The cubic falloff keeps it on the
+    // edge pixels alone.
+    let rimEdge = pow(1.0 - NdotV, 3.0);
+    let backlit = clamp(0.5 - 0.5 * dot(V, L), 0.0, 1.0);
+    color += sun * vec3f(1.0, 0.52, 0.24) * rimEdge
+           * (0.015 + 0.075 * backlit) * rimAmt(slot) * mix(0.35, 1.0, shadow);
+
+    // Spice trim glow. A small emissive floor keeps the face wrap, bands,
+    // and cuffs saturated in shade, and the rim term pushes edge pixels
+    // toward the bloom threshold so the trim traces the silhouette.
+    if (slot == 5) {
+        color += vec3f(0.560, 0.145, 0.018)
+               * (0.10 + 0.55 * rimEdge + 0.10 * max(NdotL, 0.0) * shadow);
     }
 
     // ------------------------------------------------------- aerial perspective

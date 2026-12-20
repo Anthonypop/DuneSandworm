@@ -240,7 +240,13 @@ fn waterPoint(
         // Relief scaled by the radius, so a thin trailing wisp is not covered in
         // the same centimetre-scale lumps as a metre-wide column.
         let rel = waterRelief(clamp(u, 0.0, 1.0), theta, t);
-        let rr = radius * (1.0 + rel * 0.22);
+        // Thin tubes breathe. A travelling bulge runs tailward, gated by
+        // radius so the Spice Ribbon pulses like a living stream while fat
+        // columns keep their shape. Amplitude stays small; the fragment
+        // emissive pulse carries the visible rhythm.
+        let thin = 1.0 - smoothstep(0.16, 0.45, radius);
+        let beat = sin(u * 30.0 - t * 9.0) * 0.045 * thin;
+        let rr = radius * (1.0 + rel * 0.22 + beat);
         return pos + rgt * (cos(theta) * rr) + up * (sin(theta) * rr * flatten);
     }
 
@@ -250,7 +256,11 @@ fn waterPoint(
     // its own face. `right` is the outward radial and the section stands in the
     // vertical plane containing it.
     let sec = wakeSection(q, r1.w);
-    let rel = waterReliefOpen(clamp(u, 0.0, 1.0), q * 3.0, t) * 0.13 * smoothstep(0.1, 0.7, q);
+    var rel = waterReliefOpen(clamp(u, 0.0, 1.0), q * 3.0, t) * 0.13 * smoothstep(0.1, 0.7, q);
+    // Crest scallops on the sheet. Grain clumps spill over the lip in a
+    // travelling ripple along the crescent, strongest right at the crest.
+    // Frequency stays inside the lattice Nyquist along the spine.
+    rel += sin(u * 38.0 - t * 6.0) * 0.022 * smoothstep(0.65, 1.0, q);
     return pos
         + rgt * ((sec.x + rel) * radius)
         + vec3f(0.0, (sec.y + rel * 0.5) * radius * flatten, 0.0);

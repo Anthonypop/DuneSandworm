@@ -126,6 +126,13 @@ fn wakeSpine(tex: texture_2d<f32>, count: f32, u: f32) -> vec3f {
     );
 }
 
+/// Avalanche lane field, shared by the geometry carve, the erosion tongues
+/// and the fragment streak shading. Fast along the spine, slow up the
+/// face, so lanes run crest to foot. Returns roughly -0.7..0.7.
+fn wakeChannel(alongDist: f32, q: f32, side: f32) -> f32 {
+    return noise2(vec2f(alongDist * 2.6 + side * 41.3, q * 0.35 + 3.1));
+}
+
 /// The wake surface. `u` runs 0 (bow) to 1 (tail), `q` runs 0 (base, against
 /// the trench) to 1 (crest), `side` is -1 or +1.
 fn wakePoint(tex: texture_2d<f32>, count: f32, u: f32, q: f32, side: f32, t: f32) -> vec3f {
@@ -163,22 +170,52 @@ fn wakePoint(tex: texture_2d<f32>, count: f32, u: f32, q: f32, side: f32, t: f32
     // Unit scale, like `sec`: both are taken into metres by the same amplitude.
     // Drifting slowly, for the same reason the erosion does. A static lump
     // field on a moving wall reads as a painted-on texture.
-    let lump = (noise2(vec2f(sc.z * 0.55 + q * 0.9 + side * 17.3, q * 1.7 + 5.1 + t * 0.12)) * 0.55
+    var lump = (noise2(vec2f(sc.z * 0.55 + q * 0.9 + side * 17.3, q * 1.7 + 5.1 + t * 0.12)) * 0.55
               + noise2(vec2f(sc.z * 1.60 - q * 1.7 + side * 31.7 - t * 0.18, q * 4.3 + 2.7)) * 0.30
               + noise2(vec2f(sc.z * 4.20 + side * 5.3, q * 9.1 + t * 0.35)) * 0.15)
              * 0.11 * smoothstep(0.12, 0.72, q);
 
-    let lat = l0 + (sec.x + secN.x * WAKE_LATERAL * lump) * sc.x;
+    // Collapse, in the geometry, so the shadow and the prepass slump with
+    // the beauty pass. Age runs 0 at the bow to 1 at retirement.
+    let age = sc.w;
+    let age2 = age * age;
+
+    // Avalanche channels. Sand runs down a steep face in lanes, so the
+    // channel field varies fast along the spine and slowly up the face,
+    // which stretches every lane from crest to foot. Lanes carve inward,
+    // deepen with age, and peak mid-face where the flow gathers speed.
+    // The fragment shader samples the same lane field for its streak
+    // shading, so colour and shape agree lane for lane.
+    let chan = wakeChannel(sc.z, q, side);
+    let bell = 4.0 * q * (1.0 - q);
+    lump -= smoothstep(0.10, 0.70, chan) * 0.055 * (0.30 + 0.70 * age) * bell;
+
+    // Crest scallops. The lip sags in bays between firmer knobs, and the
+    // bays deepen as the wall ages, so an old crest reads chewed while a
+    // fresh crest stays keen.
+    let scallop = max(noise2(vec2f(sc.z * 0.85 + side * 23.7, 7.7)), 0.0);
+    let sag = smoothstep(0.72, 1.0, q) * scallop * 0.10 * (0.35 + 0.65 * age);
+
+    // Slump spread. A collapsing wall trades height for width at its angle
+    // of repose: the section widens with age squared, slowly at first,
+    // then fast. The crest squash works the other half of the trade, and
+    // it bites hardest at the top where the mass gives way first.
+    let spread = 1.0 + age2 * 0.42;
+    let squash = 1.0 - 0.20 * age * sqrt(age) * q;
+
+    let lat = l0 + (sec.x * spread + secN.x * WAKE_LATERAL * lump) * sc.x;
 
     // Thrown sand lags the body that threw it, so the crest trails backward
     // along the spine. Shear rather than offset: the surface stays connected.
-    let along = -q * q * 0.22 * sc.x;
+    // Age adds a backward creep at the crest, the lip sliding toward the
+    // trench it came out of as the wall lets go.
+    let along = -q * q * (0.22 + 0.30 * age2) * sc.x;
 
     // Sunk, because the base has to meet a trench floor and a berm crest that
     // the spine's recorded ground height knows nothing about.
     return pos
         + rgt * (side * lat)
-        + vec3f(0.0, (sec.y + secN.y * lump) * sc.x - 0.35, 0.0)
+        + vec3f(0.0, (sec.y * squash - sag + secN.y * lump) * sc.x - 0.35, 0.0)
         + fwd * along;
 }
 
@@ -200,8 +237,18 @@ fn wakePoint(tex: texture_2d<f32>, count: f32, u: f32, q: f32, side: f32, t: f32
 /// Called identically from the depth pass, or the wake would cast the shadow of
 /// a surface it is not drawing.
 fn wakeEroded(alongDist: f32, q: f32, age01: f32, t: f32) -> bool {
-    let brk = smoothstep(0.88, 1.08, q) * mix(0.22, 0.55, age01)
+    var brk = smoothstep(0.88, 1.08, q) * mix(0.22, 0.55, age01)
             + smoothstep(0.78, 1.0, age01) * 0.95;
+    // Late in life the wall opens first along its avalanche lanes, upper
+    // face only, so the breakup reads as tongues of sand letting go and
+    // sliding. Mid-face holes stay out, per the rule above. The lane field
+    // carries no side here, so both walls share lane positions at a given
+    // distance; at breakup age the eye reads tongues, and the shared phase
+    // passes unnoticed behind the worm.
+    let lane = wakeChannel(alongDist, q, 1.0);
+    brk += smoothstep(0.15, 0.70, lane)
+         * smoothstep(0.55, 0.95, age01)
+         * smoothstep(0.55, 0.95, q) * 0.38;
     if (brk <= 0.001) { return false; }
     // Cells run large, so holes tear out as clods of sand. Coarser still in
     // `q` and the noise turns one-dimensional: the holes come out as a row of

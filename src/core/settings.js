@@ -24,6 +24,18 @@ export const S = {
     preset: "medium",
     resolutionScale: 0.85,
 
+    // ---------------------------------------------------------------- shadows
+    // Cascade map sizes, read by ShadowSystem at construction and again on
+    // change, where the render targets resize in place. Cascade 0 carries
+    // the worm self-shadow and the trench walls, so it keeps full size at
+    // medium. Cascades 1 and 2 share the far size. Their texels already
+    // cover 6 cm and 22 cm of ground at 2048, so halving them costs soft
+    // edges in the haze zone and buys back half the shadow raster work.
+    shadowResolution: 2048,
+    shadowFarResolution: 1024,
+    /** Scale on the cascade split distances (30, 105, 330 m at 1.0). */
+    shadowDistance: 1.0,
+
     // ------------------------------------------------------------------- sun
     sunAzimuth: 118, // degrees, compass bearing of the sun
     // Desert morning light. Higher than the old snow setup, so dune faces
@@ -195,6 +207,14 @@ export const SCHEMA = [
         ],
     },
     {
+        group: "Shadows",
+        items: [
+            { k: "shadowResolution", l: "Near cascade", t: "f", min: 512, max: 2048, step: 512 },
+            { k: "shadowFarResolution", l: "Far cascades", t: "f", min: 256, max: 2048, step: 256 },
+            { k: "shadowDistance", l: "Shadow reach", t: "f", min: 0.5, max: 1.3, step: 0.05 },
+        ],
+    },
+    {
         group: "Post",
         items: [
             { k: "taa", l: "TAA", t: "b" },
@@ -239,6 +259,9 @@ export const PRESETS = {
     low: {
         resolutionScale: 0.65,
         deformResolution: 512,
+        shadowResolution: 1024,
+        shadowFarResolution: 512,
+        shadowDistance: 0.7,
         taa: false,
         ssr: false,
         dof: false,
@@ -263,6 +286,9 @@ export const PRESETS = {
     medium: {
         resolutionScale: 0.85,
         deformResolution: 1024,
+        shadowResolution: 2048,
+        shadowFarResolution: 1024,
+        shadowDistance: 1.0,
         taa: true,
         ssr: false,
         dof: false,
@@ -287,6 +313,9 @@ export const PRESETS = {
     high: {
         resolutionScale: 1.0,
         deformResolution: 2048,
+        shadowResolution: 2048,
+        shadowFarResolution: 2048,
+        shadowDistance: 1.1,
         taa: true,
         ssr: true,
         dof: true,

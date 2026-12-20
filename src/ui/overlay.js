@@ -17,10 +17,11 @@ const CSS = `
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 80;
   width: 336px; display: none;
   font: 400 11px/1.5 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
-  color: #e9d8ba;
-  background: rgba(22, 15, 9, 0.88);
-  backdrop-filter: blur(18px) saturate(1.2);
-  border-left: 1px solid rgba(222, 164, 92, 0.14);
+  color: #efdcba;
+  background: linear-gradient(180deg, rgba(46, 27, 13, 0.92), rgba(20, 13, 8, 0.92) 220px);
+  backdrop-filter: blur(18px) saturate(1.25);
+  border-left: 1px solid rgba(232, 118, 45, 0.28);
+  box-shadow: -18px 0 44px rgba(10, 5, 2, 0.45);
   overflow-y: auto; overscroll-behavior: contain;
   padding: 14px 16px 40px;
 }
@@ -31,8 +32,8 @@ const CSS = `
 #ov h2 {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 11px; font-weight: 500; letter-spacing: 0.24em; text-transform: uppercase;
-  color: #b08d5f; margin: 20px 0 8px; padding-bottom: 6px;
-  border-bottom: 1px solid rgba(222, 164, 92, 0.10);
+  color: #d8a860; margin: 22px 0 8px; padding-bottom: 6px;
+  border-bottom: 1px solid rgba(232, 118, 45, 0.20);
 }
 #ov h2:first-child { margin-top: 0; }
 
@@ -54,35 +55,45 @@ const CSS = `
 #ov .num.warn span:last-child { color: #e8b04f; }
 #ov .num.bad  span:last-child { color: #e85d2d; }
 
-#ov .row { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
-#ov .row > label { flex: 0 0 108px; color: #c9ab7d; cursor: default; }
-#ov .row > .val { flex: 0 0 46px; text-align: right; font-variant-numeric: tabular-nums; color: #eedcbc; }
+#ov .hint { color: #a98a63; font-size: 10px; line-height: 1.45; margin: 2px 0 8px; }
+#ov .row { display: flex; align-items: center; gap: 8px; margin: 3px -6px; padding: 2px 6px; border-radius: 4px; }
+#ov .row:hover { background: rgba(232, 118, 45, 0.07); }
+#ov .row > label { flex: 0 0 116px; color: #dcbf94; cursor: default; }
+#ov .row > .val { flex: 0 0 46px; text-align: right; font-variant-numeric: tabular-nums; color: #ffe3b3;
+  background: rgba(0,0,0,0.28); border-radius: 3px; padding: 1px 4px; }
 
-#ov input[type=range] { flex: 1; -webkit-appearance: none; appearance: none;
-  height: 2px; background: rgba(222,164,92,0.18); border-radius: 2px; outline: none; }
+#ov input[type=range] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none;
+  height: 3px; border-radius: 2px; outline: none; cursor: pointer;
+  background: linear-gradient(90deg, #e8762d var(--fill, 50%), rgba(222,164,92,0.20) var(--fill, 50%)); }
 #ov input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none;
-  width: 10px; height: 10px; border-radius: 50%; background: #e8762d; cursor: grab;
-  box-shadow: 0 0 8px rgba(222,164,92,0.5); }
+  width: 12px; height: 12px; border-radius: 50%; background: #ffb066; cursor: grab;
+  border: 1px solid rgba(70, 34, 8, 0.8); box-shadow: 0 0 9px rgba(232,118,45,0.65); }
+#ov input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%;
+  background: #ffb066; border: 1px solid rgba(70, 34, 8, 0.8); cursor: grab; }
 #ov input[type=range]::-webkit-slider-thumb:active { cursor: grabbing; background: #ffd9a8; }
 
 #ov .tog { flex: 1; display: flex; align-items: center; justify-content: flex-end; }
-#ov .sw { width: 26px; height: 14px; border-radius: 7px; background: rgba(222,164,92,0.16);
-  position: relative; cursor: pointer; transition: background 140ms ease; }
-#ov .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px;
+#ov .sw { width: 28px; height: 16px; border: 0; padding: 0; border-radius: 8px; background: rgba(222,164,92,0.18);
+  position: relative; cursor: pointer; transition: background 140ms ease; flex: none; }
+#ov .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 10px; height: 10px;
   border-radius: 50%; background: #9c8464; transition: transform 140ms cubic-bezier(0.4,0,0.2,1), background 140ms ease; }
-#ov .sw.on { background: rgba(222,164,92,0.34); }
-#ov .sw.on::after { transform: translateX(12px); background: #ffd9a8; }
+#ov .sw.on { background: rgba(232,118,45,0.55); }
+#ov .sw.on::after { transform: translateX(12px); background: #ffe3b3; }
 
 #ov select { flex: 1; background: rgba(0,0,0,0.35); color: #eedcbc;
   border: 1px solid rgba(222,164,92,0.16); border-radius: 3px; padding: 2px 5px;
   font: inherit; outline: none; cursor: pointer; }
 
 #ov .presets { display: flex; gap: 6px; margin-top: 4px; }
-#ov .presets button { flex: 1; background: rgba(222,164,92,0.07); color: #c9ab7d;
-  border: 1px solid rgba(222,164,92,0.14); border-radius: 3px; padding: 5px 0;
-  font: inherit; letter-spacing: 0.08em; cursor: pointer; transition: all 140ms ease; }
-#ov .presets button:hover { background: rgba(222,164,92,0.14); color: #eedcbc; }
-#ov .presets button.on { background: rgba(222,164,92,0.22); color: #ffd9a8; border-color: rgba(222,164,92,0.4); }
+#ov .presets button { flex: 1; background: rgba(222,164,92,0.07); color: #dcbf94;
+  border: 1px solid rgba(222,164,92,0.18); border-radius: 4px; padding: 6px 2px;
+  font: inherit; letter-spacing: 0.06em; cursor: pointer; transition: all 140ms ease; }
+#ov .presets button b { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+#ov .presets button small { display: block; margin-top: 1px; font-size: 9px; color: #a98a63; letter-spacing: 0.02em; }
+#ov .presets button:hover { background: rgba(232,118,45,0.16); color: #ffe3b3; }
+#ov .presets button.on { background: rgba(232,118,45,0.30); color: #ffe9c4; border-color: #e8762d;
+  box-shadow: inset 0 0 0 1px rgba(255,176,102,0.35), 0 0 12px rgba(232,118,45,0.22); }
+#ov .presets button.on small { color: #ffd9a8; }
 
 #ov .budget { margin-top: 4px; }
 #ov .budget .num span:last-child { color: #d8bd8f; }
@@ -123,6 +134,10 @@ export class Overlay {
         hdr.className = "hdr";
         hdr.innerHTML = "<b>SANDWORM</b><i>F1 to close</i>";
         el.appendChild(hdr);
+        const intro = document.createElement("div");
+        intro.className = "hint";
+        intro.textContent = "Desert settings. Drag a slider and the sand, sun and spice glow change at once.";
+        el.appendChild(intro);
 
         // ----------------------------------------------------- frame graph
         const cv = document.createElement("canvas");
@@ -193,15 +208,27 @@ export class Overlay {
 
         // -------------------------------------------------------- presets
         const ph = document.createElement("h2");
-        ph.textContent = "Quality";
+        ph.textContent = "Quality preset";
         el.appendChild(ph);
+        const phint = document.createElement("div");
+        phint.className = "hint";
+        phint.textContent = "One tap sets many sliders at once. The lit button is active. Drag any slider after to fine tune.";
+        el.appendChild(phint);
         const pr = document.createElement("div");
         pr.className = "presets";
         el.appendChild(pr);
         this.presetBtns = {};
+        const presetWords = {
+            low: ["Low", "fastest"],
+            medium: ["Medium", "balanced"],
+            high: ["High", "prettiest"],
+        };
         for (const name of ["low", "medium", "high"]) {
             const b = document.createElement("button");
-            b.textContent = name;
+            b.type = "button";
+            b.innerHTML = "<b>" + presetWords[name][0] + "</b><small>" + presetWords[name][1] + "</small>";
+            b.title = "Apply the " + name + " quality preset";
+            b.setAttribute("aria-label", "Apply " + name + " quality preset, " + presetWords[name][1]);
             b.onclick = () => {
                 applyPreset(name);
                 this._syncPresets();
@@ -250,15 +277,23 @@ export class Overlay {
 
     _mkGroup(group) {
         const h = document.createElement("h2");
-        h.textContent = displayLabel(group.group);
+        h.textContent = GROUP_LABELS[group.group] || displayLabel(group.group);
         this.el.appendChild(h);
+        const ghint = GROUP_HINTS[group.group];
+        if (ghint) {
+            const d = document.createElement("div");
+            d.className = "hint";
+            d.textContent = ghint;
+            this.el.appendChild(d);
+        }
 
         for (let i = 0; i < group.items.length; i++) {
             const it = group.items[i];
             const row = document.createElement("div");
             row.className = "row";
             const lab = document.createElement("label");
-            lab.textContent = displayLabel(it.l);
+            lab.textContent = displayLabel(it.l, it.k);
+            lab.title = lab.textContent;
             row.appendChild(lab);
 
             if (it.t === "f") {
@@ -268,12 +303,15 @@ export class Overlay {
                 r.max = String(it.max);
                 r.step = String(it.step);
                 r.value = String(S[it.k]);
+                r.setAttribute("aria-label", lab.textContent);
+                paintRange(r, it);
                 const v = document.createElement("span");
                 v.className = "val";
                 v.textContent = fmtNum(S[it.k], it.step);
                 r.oninput = () => {
                     const n = parseFloat(r.value);
                     set(it.k, n);
+                    paintRange(r, it);
                     v.textContent = fmtNum(n, it.step);
                 };
                 row.appendChild(r);
@@ -282,31 +320,40 @@ export class Overlay {
                     k: it.k,
                     sync: () => {
                         r.value = String(S[it.k]);
+                        paintRange(r, it);
                         v.textContent = fmtNum(S[it.k], it.step);
                     },
                 });
             } else if (it.t === "b") {
                 const wrap = document.createElement("div");
                 wrap.className = "tog";
-                const sw = document.createElement("div");
+                const sw = document.createElement("button");
+                sw.type = "button";
                 sw.className = "sw" + (S[it.k] ? " on" : "");
+                sw.setAttribute("aria-label", lab.textContent);
+                sw.setAttribute("aria-pressed", String(!!S[it.k]));
                 sw.onclick = () => {
                     const n = !S[it.k];
                     set(it.k, n);
                     sw.classList.toggle("on", n);
+                    sw.setAttribute("aria-pressed", String(n));
                 };
                 wrap.appendChild(sw);
                 row.appendChild(wrap);
                 this.widgets.push({
                     k: it.k,
-                    sync: () => sw.classList.toggle("on", !!S[it.k]),
+                    sync: () => {
+                        sw.classList.toggle("on", !!S[it.k]);
+                        sw.setAttribute("aria-pressed", String(!!S[it.k]));
+                    },
                 });
             } else if (it.t === "e") {
                 const sel = document.createElement("select");
+                sel.setAttribute("aria-label", lab.textContent);
                 for (let o = 0; o < it.opts.length; o++) {
                     const op = document.createElement("option");
                     op.value = it.opts[o];
-                    op.textContent = it.opts[o];
+                    op.textContent = OPTION_LABELS[it.opts[o]] || it.opts[o];
                     sel.appendChild(op);
                 }
                 sel.value = String(S[it.k]);
@@ -321,7 +368,9 @@ export class Overlay {
 
     _syncPresets() {
         for (const k in this.presetBtns) {
-            this.presetBtns[k].classList.toggle("on", S.preset === k);
+            const on = S.preset === k;
+            this.presetBtns[k].classList.toggle("on", on);
+            this.presetBtns[k].setAttribute("aria-pressed", String(on));
         }
     }
 
@@ -332,7 +381,7 @@ export class Overlay {
     toggle() {
         this.visible = !this.visible;
         this.el.classList.toggle("show", this.visible);
-        if (this.visible) this._syncWidgets();
+        if (this.visible) { this._syncPresets(); this._syncWidgets(); }
     }
 
     /**
@@ -479,10 +528,105 @@ export class Overlay {
 
 
 /**
- * Display names for SCHEMA groups and rows. Settings keys and enum values
- * stay untouched, so saved values and applyPreset keep working. Labels that
- * settings.js has already renamed pass through unchanged.
+ * Plain desert words for every slider, switch and menu. Lookup runs by
+ * setting key first, so a label edit in settings.js keeps the desert words.
+ * Setting keys and menu values stay untouched, so saved values and
+ * applyPreset keep working exactly as before.
  */
+const KEY_LABELS = {
+    sunAzimuth: "Sun angle",
+    sunElevation: "Sun height",
+    sunIntensity: "Sun strength",
+    sunTempWarm: "Sun warmth",
+    ambientIntensity: "Sky light",
+    ambientBlue: "Cool shade",
+    fogDensity: "Dust in air",
+    fogHeightFalloff: "Dust height fade",
+    aerialStrength: "Far dune haze",
+    windDirection: "Wind angle",
+    windStrength: "Wind strength",
+    showMountains: "Far mesas",
+    mountainHeight: "Mesa height",
+    showLightShafts: "Sun shafts",
+    shaftStrength: "Shaft glow",
+    glintIntensity: "Grain sparkle",
+    glintGrazing: "Low sun sparkle",
+    sssStrength: "Warm sand glow",
+    sssRadius: "Glow spread",
+    detailNormalStrength: "Ripple detail",
+    macroHeightScale: "Dune height",
+    sastrugiStrength: "Wind ripples",
+    deformDepth: "Trench depth",
+    deformBerm: "Sand bank height",
+    refillRate: "Trench refill",
+    wakeHeight: "Trench wall",
+    wakeSpray: "Sand plume",
+    windStreaks: "Speed streaks",
+    streakStrength: "Streak strength",
+    showWake: "Show trench walls",
+    showSpells: "Show abilities",
+    spellLight: "Ability glow",
+    spellSpray: "Ability spray",
+    waterDepthTint: "Spice pool depth",
+    taa: "Smooth edges",
+    ssr: "Crystal shine",
+    dof: "Soft far dunes",
+    bloom: "Spice glow",
+    grain: "Film grain",
+    sharpen: "Sharp detail",
+    tonemap: "Colour curve",
+    exposure: "Brightness",
+    contrast: "Contrast",
+    bloomStrength: "Glow strength",
+    grainStrength: "Grain strength",
+    sharpenStrength: "Sharpness",
+    showTerrain: "Show dunes",
+    showCharacter: "Show rider",
+    wireframe: "Wireframe",
+    freezeTime: "Freeze time",
+    resolutionScale: "Render size",
+    debugView: "Debug view",
+};
+
+const GROUP_LABELS = {
+    "Sun & Sky": "Sun and sky",
+    Atmosphere: "Dust and air",
+    Sand: "Sand surface",
+    "Sand Deformation": "Trench in sand",
+    "Worm Wake": "Worm trench",
+    Abilities: "Spice abilities",
+    Post: "Final picture",
+    Systems: "World switches",
+};
+
+const GROUP_HINTS = {
+    "Sun & Sky": "Where the sun sits and how warm its light feels.",
+    Atmosphere: "Dust between you and the far dunes.",
+    Sand: "Sparkle, ripples and warm glow on the dune face.",
+    "Sand Deformation": "The trench the worm ploughs, plus the banks beside it.",
+    "Worm Wake": "Sand thrown up and walls left behind the worm.",
+    Abilities: "Glow and spray from spice powers.",
+    Post: "Last polish on the whole picture.",
+    Systems: "Show or hide whole parts of the world.",
+};
+
+const OPTION_LABELS = {
+    agx: "AgX film",
+    aces: "ACES film",
+    none: "None",
+    beauty: "Normal picture",
+    deform: "Trench map",
+    normals: "Surface angles",
+    depth: "Distance",
+    cascades: "Shadow zones",
+    footprint: "Ground print",
+    fineNormals: "Fine ripples",
+    shadow: "Shadow",
+    ndotl: "Sun facing",
+    shadowMap: "Shadow map",
+    albedo: "Sand colour",
+};
+
 const LABELS = {
     Snow: "Sand",
     "Snow-surf": "Sand ride",
@@ -490,21 +634,29 @@ const LABELS = {
     "Spell light": "Ability light",
     "Spell spray": "Ability spray",
     "Water depth": "Spice depth",
-    "SSR (ice)": "SSR (sheen)",
-    Sastrugi: "Sand ripples",
-    "Ambient blue": "Ambient cool",
+    "SSR (ice)": "Crystal shine",
+    Sastrugi: "Wind ripples",
+    "Ambient blue": "Cool shade",
     Character: "Rider",
-    "Wake height": "Trench height",
-    "Wake mesh": "Trench mesh",
-    Glint: "Sand glint",
+    "Wake height": "Trench wall",
+    "Wake mesh": "Show trench walls",
+    Glint: "Grain sparkle",
 };
 
-function displayLabel(s) {
+function displayLabel(s, k) {
+    if (k && KEY_LABELS[k]) return KEY_LABELS[k];
     if (LABELS[s]) return LABELS[s];
     return s
         .replace(/\bSnow\b/g, "Sand")
         .replace(/\bSpells\b/g, "Abilities")
         .replace(/\bSpell\b/g, "Ability");
+}
+
+/** Fill the warm part of a slider track up to its current value. */
+function paintRange(r, it) {
+    const span = it.max - it.min;
+    const pct = span > 0 ? ((parseFloat(r.value) - it.min) / span) * 100 : 0;
+    r.style.setProperty("--fill", Math.min(100, Math.max(0, pct)).toFixed(1) + "%");
 }
 
 const RAD = 180 / Math.PI;

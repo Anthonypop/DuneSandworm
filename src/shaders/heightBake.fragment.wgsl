@@ -28,31 +28,53 @@ uniform windAngle: f32;
 uniform heightAmp: f32;
 
 /// One dune cross section. t runs 0 to 1 across one wavelength and the wind
-/// blows toward rising t. The windward side takes 79 percent of the run and
-/// steepens toward the crest. The lee side drops the full height in the last
-/// 21 percent, easing at the foot where loose sand piles up. Both ends meet
-/// the trough with zero slope, so troughs stay smooth and wide.
+/// blows toward rising t. The windward side takes 76 percent of the run and
+/// steepens toward the crest, so the crest reads as a sharp break of slope.
+/// The lee side is a true slip face: one planar sheet at a constant angle
+/// for the upper 72 percent of its run, then a quadratic apron that eases
+/// to zero slope at the foot where loose sand piles up. A curved lee side
+/// shades as a smooth hill. A planar lee side shades as one flat tone
+/// against the windward gradient, and that tone break is the whole read.
+/// Both ends meet the trough with zero slope, so troughs stay smooth.
+///
+/// The planar rate 1.163 comes from the join condition: drop reaches 1.0 exactly
+/// when the planar run and the apron join with matching slope. At 25 m
+/// height over a 49 m lee run the planar slope is 0.59, about 31 degrees,
+/// the repose angle of dry sand.
 fn duneProfile(t: f32) -> f32 {
-    let crest = 0.79;
+    let crest = 0.76;
     if (t < crest) {
-        return pow(t / crest, 1.55);
+        return pow(t / crest, 1.9);
     }
     let u = (t - crest) / (1.0 - crest);
-    return pow(1.0 - u, 1.28);
+    let rate = 1.1628;
+    if (u < 0.72) {
+        return 1.0 - rate * u;
+    }
+    let v = (u - 0.72) / 0.28;
+    return 1.0 - rate * (0.72 + 0.28 * (v - 0.5 * v * v));
 }
 
 /// Transverse dune train. Returns vec2f(height, erg), where erg runs 0 on the
 /// flat gravel zones to 1 in the deep sand zones. Rock burial reads erg.
 ///
 /// Primary dunes: 205 m wavelength, up to 25 m crest to trough in the erg
-/// core. The slip face run is about 43 m, so the steepest lee slope sits
-/// near tan(32 degrees), the repose angle of dry sand. Secondary dunes at
+/// core. The slip face run is about 49 m and its planar sheet sits near
+/// tan(31 degrees), the repose angle of dry sand. Secondary dunes at
 /// 70 m wavelength and 4 m height ride on top and give the worm smaller
 /// faces to carve and launch from between the big crests.
 ///
 /// Crest lines wander sideways with slow noise, and crest height swells and
 /// sags along each crest, so saddles open where crossing is easy. A fixed
 /// phase with wandering crests keeps every slope inside the budget above.
+///
+/// Two bake-only detail layers ride on the primary form. Avalanche tongues
+/// groove the slip face with shallow streaks running down the fall line,
+/// and a small scallop breaks the crest height at a 22 m scale so the
+/// crest line reads hand cut from the saddle view. Both bake into height,
+/// so the aux normals shade them with zero per-frame cost. Amplitudes stay
+/// under half a metre, well inside the worm body radius, so grounding
+/// through heightAt tracks them without any ride feel change.
 fn transverseDunes(p: vec2f, w: f32, amp: f32) -> vec2f {
     let windDir = vec2f(cos(w), sin(w));
     let perp = vec2f(-sin(w), cos(w));
@@ -66,8 +88,26 @@ fn transverseDunes(p: vec2f, w: f32, amp: f32) -> vec2f {
     let wander = noise2(vec2f(b * 0.0038, a * 0.0011) + vec2f(7.3, 19.1)) * 46.0
                + noise2(vec2f(b * 0.011, a * 0.002) + vec2f(2.9, 8.4)) * 14.0;
     let alongCrest = 0.80 + 0.32 * noise2(vec2f(b * 0.0026, a * 0.0009) + vec2f(21.0, 3.0));
-    let prof = duneProfile(fract((a + wander) / 205.0));
+    let phase = fract((a + wander) / 205.0);
+    let prof = duneProfile(phase);
     var h = (prof - 0.36) * 25.0 * ampScale * alongCrest;
+
+    // Slip face tongues. The mask covers the planar sheet and fades over
+    // the apron. Noise stretched 12x along the wind gives streaks about
+    // 7 m wide running down the face. Depth 0.22 m peak grooves the tone
+    // without touching the repose slope budget.
+    let slip = smoothstep(0.755, 0.80, phase) * (1.0 - smoothstep(0.90, 0.985, phase));
+    if (slip > 0.001) {
+        let tongue = noise2(vec2f(b * 0.14, a * 0.012) + vec2f(9.4, 1.8));
+        h += tongue * 0.22 * slip * ampScale;
+    }
+
+    // Crest scallop, gated tight to the crest by the profile value itself.
+    let crestMask = smoothstep(0.88, 1.0, prof);
+    if (crestMask > 0.001) {
+        let scallop = noise2(vec2f(b * 0.045, a * 0.006) + vec2f(4.6, 12.9));
+        h += scallop * 0.40 * crestMask * crestMask * ampScale * alongCrest;
+    }
 
     let wander2 = noise2(vec2f(b * 0.012, a * 0.004) + vec2f(5.1, 14.6)) * 10.0;
     let prof2 = duneProfile(fract((a + wander2) / 70.0 + 0.37));
@@ -84,6 +124,13 @@ fn transverseDunes(p: vec2f, w: f32, amp: f32) -> vec2f {
 /// the edge reads as broken rock. Height runs 4 m to 15 m before burial.
 /// Burial scales height by erg: full height on gravel, about half height in
 /// deep sand, where only the top pokes through the dunes.
+///
+/// The flank carries strata benches: the normalised form blends toward a
+/// terraced copy of itself, 3 to 5 bands per mesa, so the slope alternates
+/// flat bench and steep riser down the flank. The sand shader gates rock
+/// exposure by slope, so risers shade as bare rock and benches hold sand
+/// with no extra channel. The blend stays partial, which caps riser slope
+/// near 1.7x the smooth flank and keeps every band several texels wide.
 fn mesaField(p: vec2f, w: f32, erg: f32) -> vec2f {
     let cell = 300.0;
     let gi = floor(p / cell);
@@ -118,7 +165,20 @@ fn mesaField(p: vec2f, w: f32, erg: f32) -> vec2f {
             let hgt = (5.0 + r3.x * 7.0) * clamp(rb / 24.0, 0.7, 1.25);
             let burial = mix(1.15, 0.55, erg);
 
-            hSum += mesaTop * hgt * burial * (0.82 + 0.36 * rough);
+            // Strata terracing on the normalised form. Roughness rides
+            // inside the form, so benches wobble with the rim break and
+            // stay clear of perfect contour rings. Endpoints hold: form 0
+            // terraces to 0 and the flat top stays flat.
+            let form = clamp(mesaTop * (0.82 + 0.36 * rough), 0.0, 1.15);
+            let bands = 3.0 + floor(r3.y * 3.0);
+            let bandPos = form * bands;
+            let terraced = (floor(bandPos)
+                + smoothstep(0.25, 0.85, fract(bandPos))) / bands;
+            let flank = smoothstep(0.02, 0.18, form)
+                * (1.0 - smoothstep(0.82, 0.98, form));
+            let strata = mix(form, terraced, 0.45 * flank);
+
+            hSum += strata * hgt * burial;
             mask = max(mask, 1.0 - smoothstep(0.72, 1.02, dd));
         }
     }

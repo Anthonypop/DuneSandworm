@@ -6,21 +6,26 @@
 //
 // The Karis average on the prefilter level earns its keep on this content. The
 // sand material emits discrete grain sparkle, single pixels at many times the
-// surrounding radiance, and spice markers emit saturated orange well above the
-// sand around them. A plain mean of a 2x2 group lets one such pixel dominate
-// the whole group, and the bloom flickers as the sparkle field turns over.
-// Weighting each group by 1/(1+luma) before averaging keeps the energy and
-// drops the flicker.
+// surrounding radiance. A plain mean of a 2x2 group lets one such pixel
+// dominate the whole group, and the bloom flickers as the sparkle field turns
+// over. Weighting each group by 1/(1+luma) before averaging keeps the energy
+// and drops the flicker. It also helps spice: a dim saturated marker group
+// outweighs the bright sand groups around it, so its colour ratios survive
+// the downsample well enough for the spice gate below to find them.
 //
 // The prefilter also applies exposure before thresholding, so the knee curve
 // lives in exposed units and means the same thing at any exposure slider
 // value. The composite adds bloom after exposure and relies on this.
 //
-// Spice gets a lower effective threshold. Saturated orange, red far above
-// blue and clearly above green, passes the knee earlier and with extra
-// energy, so spice glows at radiance where lit sand stays clean. Lit sand is
-// warm too, and its red to blue ratio sits near 2, so the spice gate starts
-// above that and ramps up toward the ratio a real emissive orange carries.
+// Spice gets a much lower effective threshold, keyed on colour ratios.
+// Spice emissive in the game sits at radiance 1.0, colour (1.0, 0.42, 0.05),
+// which exposes to a red channel near 0.15 at the default exposure. Lit sand
+// exposes far brighter, near 0.6 in red, so brightness alone can never pick
+// spice out of a dune face. The ratios can. Emissive spice carries almost no
+// blue (blue over red near 0.05) and green over red near 0.42. Lit sand sits
+// near 0.32 and 0.75. Spice-tinted trench sand sits between, near 0.14 and
+// 0.48, and the gate keeps it mostly out, so the trench reads as tinted sand
+// with a faint glow while true spice markers halo properly.
 
 #include<snowPostCommon>
 
@@ -45,28 +50,35 @@ fn tap(uv: vec2f) -> vec3f {
     return textureSampleLevel(sourceTex, sourceTexSampler, uv, 0.0).rgb;
 }
 
-/// How spice-like a colour is, 0..1. Spice emissive is saturated orange with
-/// red several times blue and clearly above green. Lit sand is warm with a
-/// red to blue ratio near 2, so the gate opens above that. The sun disc and
-/// warm horizon haze stay mostly outside the gate and bloom on brightness.
+/// How spice-like a colour is, 0..1, from channel ratios alone. Blue over
+/// red does the heavy lifting: emissive spice near 0.05, spice patches near
+/// 0.07, the beacon column near 0.10 before alpha blending dilutes it,
+/// spice-tinted trench sand near 0.14, lit sand near 0.32. Green over red
+/// backs it up: spice near 0.42, lit sand near 0.75. The sun disc and warm
+/// horizon haze stay outside the gate and bloom on brightness alone.
 fn spiceWeight(c: vec3f) -> f32 {
-    let ratioRB = c.r / max(c.b, 1e-4);
-    let ratioRG = c.r / max(c.g, 1e-4);
-    return smoothstep(2.1, 3.4, ratioRB) * smoothstep(1.25, 1.8, ratioRG);
+    let r = max(c.r, 1e-4);
+    let gateB = 1.0 - smoothstep(0.06, 0.15, c.b / r);
+    let gateG = 1.0 - smoothstep(0.55, 0.75, c.g / r);
+    return gateB * gateG;
 }
 
 /// Soft-knee threshold. A hard cut puts a visible contour through any smooth
 /// gradient that crosses it, and on dune faces almost every gradient does.
-/// Spice colours scale the whole knee down and gain energy, so a spice marker
-/// glows while equally bright sand stays clean.
+/// Spice colours scale the whole knee down to 0.12 of the highlight
+/// threshold and gain energy on the way out, which is what lets a marker at
+/// exposed red 0.15 halo while a dune face at exposed red 0.6 stays clean.
+/// The gain is sized for the current emissive radiance of 1.0. If spice
+/// emissive ever rises several times, drop the gain toward 1.6 in the same
+/// change or the halo will blow out.
 fn brightPass(c: vec3f, curve: vec4f) -> vec3f {
     let br = max(c.r, max(c.g, c.b));
     let spice = spiceWeight(c);
-    let scale = mix(1.0, 0.42, spice);
+    let scale = mix(1.0, 0.12, spice);
     let rq = clamp(br - curve.y * scale, 0.0, curve.z * scale);
     let soft = rq * rq * curve.w / scale;
-    let pass = max(soft, br - curve.x * scale) / max(br, 1e-5);
-    return c * pass * mix(1.0, 1.35, spice);
+    let passAmt = max(soft, br - curve.x * scale) / max(br, 1e-5);
+    return c * passAmt * mix(1.0, 3.2, spice);
 }
 
 @fragment

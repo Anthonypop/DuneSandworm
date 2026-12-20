@@ -56,7 +56,7 @@ const SPINE_STEP = 0.55;
  * longer than thrown snow, so the collapse runs slow and the trench stays
  * readable well behind the worm.
  */
-const LIFE = 2.6;
+const LIFE = 3.0;
 
 /** How far ahead of the rider the bow sits, metres. The head leads. */
 const BOW_LEAD = 2.2;
@@ -398,11 +398,16 @@ export class SurfWake {
             const a01 = clamp01((this._clock - this._laid[i]) / LIFE);
 
             // Rise: the wall is small at the bow and full a few metres behind
-            // the head. Fall: a slow slump that holds most of its height for
-            // the first half of its life, then settles to exactly zero, so
-            // the tail column degenerates onto its own spine with no cut edge.
+            // the head. Fall: hold, then slump. Fresh thrown sand stands
+            // near full height while it is still settling, then gives way
+            // faster and faster, settling to exactly zero so the tail
+            // column degenerates onto its own spine with no cut edge. The
+            // age-squared inside the power is what buys the hold: at half
+            // life the wall keeps about two thirds of its height, and the
+            // last third of life does most of the falling. The shader adds
+            // the matching width spread and crest sag off the same age.
             const shape = 0.30 + 0.70 * smoothstep01((dist - 0.8) / 3.2);
-            const env = Math.pow(1 - a01, 1.35);
+            const env = Math.pow(1 - Math.pow(a01, 1.7), 1.15);
             const base = heightScale * this._strength[i] * shape * env;
 
             // Outside of the turn takes the sand. `carve` is positive turning
@@ -418,8 +423,12 @@ export class SurfWake {
             const ampR = base * clampRange(0.62 + 0.38 * biasR, 0.24, 1.0);
             // Sand slumps at its angle of repose, so the crest leans inward
             // only a little. The outside wall of a hard carve leans most.
-            const curlL = clampRange(0.18 + 0.42 * biasL, 0.08, 0.60);
-            const curlR = clampRange(0.18 + 0.42 * biasR, 0.08, 0.60);
+            // The lean itself relaxes with age: an overhanging lip is the
+            // first thing gravity takes back, so curl eases toward a plain
+            // berm profile as the wall collapses.
+            const curlRelax = 1 - 0.45 * a01 * a01;
+            const curlL = clampRange((0.18 + 0.42 * biasL) * curlRelax, 0.08, 0.60);
+            const curlR = clampRange((0.18 + 0.42 * biasR) * curlRelax, 0.08, 0.60);
 
             if (ampL > maxAmp) maxAmp = ampL;
             if (ampR > maxAmp) maxAmp = ampR;
@@ -571,27 +580,60 @@ export class SurfWake {
 
         // A separate, slower stream of fine dust hanging low over the trench.
         // The crest throw is ballistic and gone quickly. This stream leaves
-        // the trench looking like it is still smoking.
-        const driftPerMetre = 9 * S.wakeSpray;
+        // the trench looking like it is still smoking. Half of it now comes
+        // off the ageing wall itself: slump dust kicked up at the foot of a
+        // collapsing face, sampled from older columns where the shader
+        // lanes are running, drifting outward as the base spreads. The
+        // other half keeps the old trench-centre hang.
+        const driftPerMetre = 11 * S.wakeSpray;
         let drift = (this._driftOwed * driftPerMetre) | 0;
         if (drift > 0) {
             this._driftOwed -= drift / driftPerMetre;
             if (drift > 18) drift = 18;
             const dspan = Math.min(n - 3, 40);
             for (let k = 0; k < drift; k++) {
-                const jf = 2 + Math.random() * dspan;
-                const j = jf | 0;
-                const j2 = j + 1 < n ? j + 1 : j;
-                const t = jf - j;
+                // Slump dust draws from the older half of the live spine.
+                const slump = Math.random() < 0.5 && n > 12;
+                const jf = slump
+                    ? n * 0.35 + Math.random() * Math.min(n * 0.6, 70)
+                    : 2 + Math.random() * dspan;
+                const j = Math.min(jf | 0, n - 2);
+                const j2 = j + 1;
+                const t = jf - (jf | 0);
                 const i = this._col[j];
                 const i2 = this._col[j2];
                 const rx = this._rx[i] + (this._rx[i2] - this._rx[i]) * t;
                 const rz = this._rz[i] + (this._rz[i2] - this._rz[i]) * t;
+                const sx = this._x[i] + (this._x[i2] - this._x[i]) * t;
+                const sy = this._y[i] + (this._y[i2] - this._y[i]) * t;
+                const sz = this._z[i] + (this._z[i2] - this._z[i]) * t;
+                if (slump) {
+                    const aL = this._ampL[j];
+                    const aR = this._ampR[j];
+                    const side = Math.random() * (aL + aR + 0.001) < aL ? -1 : 1;
+                    const amp = side < 0 ? aL : aR;
+                    // At the spreading foot of the face, low and slow,
+                    // easing outward with the slump.
+                    const lat = side * (1.6 + amp * (0.7 + Math.random() * 0.9));
+                    sp.emit(
+                        sx + rx * lat,
+                        sy + 0.10 + Math.random() * 0.45,
+                        sz + rz * lat,
+                        rx * side * (0.3 + Math.random() * 0.7),
+                        0.25 + Math.random() * 0.8,
+                        rz * side * (0.3 + Math.random() * 0.7),
+                        0.06 + Math.random() * 0.09,
+                        1.8 + Math.random() * 1.8,
+                        0,
+                        4.5
+                    );
+                    continue;
+                }
                 const lat = (Math.random() - 0.5) * 4.4;
                 sp.emit(
-                    this._x[i] + (this._x[i2] - this._x[i]) * t + rx * lat,
-                    this._y[i] + (this._y[i2] - this._y[i]) * t + 0.15 + Math.random() * 0.70,
-                    this._z[i] + (this._z[i2] - this._z[i]) * t + rz * lat,
+                    sx + rx * lat,
+                    sy + 0.15 + Math.random() * 0.70,
+                    sz + rz * lat,
                     (Math.random() - 0.5) * 1.4,
                     0.35 + Math.random() * 1.1,
                     (Math.random() - 0.5) * 1.4,
@@ -680,7 +722,7 @@ export class SurfWake {
             const x = ch.position.x;
             const z = ch.position.z - dist;
             const a01 = j / n;
-            const amp = 2.6 * Math.pow(1 - a01, 1.35);
+            const amp = 2.6 * Math.pow(1 - Math.pow(a01, 1.7), 1.15);
             const o0 = j * 4;
             const o1 = (SPINE_MAX + j) * 4;
             const o2 = (SPINE_MAX * 2 + j) * 4;

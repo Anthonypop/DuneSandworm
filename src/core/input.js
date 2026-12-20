@@ -7,6 +7,11 @@
  * Edge flags (breachPressed, mutePressed, restartPressed) are set on keydown
  * and cleared by endFrame, so each press is seen exactly once. Held flags
  * (breach, surf, sprint, spellHeld2) stay true while the key stays down.
+ *
+ * Round 2 feel work keeps this struct identical. Wheel deltas normalise
+ * across deltaMode units so line-mode mice and trackpads zoom at the same
+ * pace as pixel-mode wheels, and per-event look spikes get capped before
+ * the camera smoothing reservoir spreads them over a few frames.
  */
 
 export const input = {
@@ -46,6 +51,19 @@ const keys = Object.create(null);
 
 const LOOK_SCALE = 0.0022;
 
+/** Per-event mouse cap in pixels. Pointer lock occasionally reports a
+ * huge single movement on some systems; capping keeps one bad event from
+ * spinning the camera. Real fast flicks arrive as many events and pass
+ * through untouched. */
+const LOOK_EVENT_CAP = 240;
+
+/** Wheel scale after deltaMode normalisation, in zoomDelta units per
+ * pixel. One standard 100 px notch lands near 0.16. */
+const WHEEL_SCALE = 0.0016;
+/** Per-event zoom cap, so a page-mode wheel step stays one strong notch
+ * of travel instead of slamming the arm to a limit. */
+const WHEEL_EVENT_CAP = 0.32;
+
 /** @type {(() => void)|null} */
 let onToggleOverlay = null;
 
@@ -63,18 +81,22 @@ export function initInput(canvas, hooks) {
     document.addEventListener("pointerlockchange", () => {
         input.locked = document.pointerLockElement === canvas;
         if (!input.locked) {
-            // Drop held state so the character doesn't run off while unfocused.
+            // Drop held state so the character stays put while unfocused.
+            // Pending look and zoom clear too, so relocking starts clean.
             for (const k in keys) keys[k] = false;
             input.surf = false;
             input.breach = false;
             input.spellHeld2 = false;
+            input.lookX = 0;
+            input.lookY = 0;
+            input.zoomDelta = 0;
         }
     });
 
     document.addEventListener("mousemove", (e) => {
         if (!input.locked) return;
-        input.lookX += e.movementX * LOOK_SCALE;
-        input.lookY += e.movementY * LOOK_SCALE;
+        input.lookX += clampAbs(e.movementX, LOOK_EVENT_CAP) * LOOK_SCALE;
+        input.lookY += clampAbs(e.movementY, LOOK_EVENT_CAP) * LOOK_SCALE;
     });
 
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -93,7 +115,11 @@ export function initInput(canvas, hooks) {
         (e) => {
             if (!input.locked) return;
             e.preventDefault();
-            input.zoomDelta += e.deltaY * 0.0016;
+            // Normalise deltaMode: 0 pixels, 1 lines, 2 pages. Line-mode
+            // mice report about 3 per notch and page-mode about 1, so raw
+            // values would zoom at wildly different speeds per device.
+            const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+            input.zoomDelta += clampAbs(e.deltaY * unit * WHEEL_SCALE, WHEEL_EVENT_CAP);
         },
         { passive: false }
     );
@@ -140,7 +166,15 @@ export function initInput(canvas, hooks) {
         input.surf = false;
         input.breach = false;
         input.spellHeld2 = false;
+        input.lookX = 0;
+        input.lookY = 0;
+        input.zoomDelta = 0;
     });
+}
+
+/** Clamp a signed value to a symmetric cap, preserving direction. */
+function clampAbs(v, cap) {
+    return v > cap ? cap : v < -cap ? -cap : v;
 }
 
 const SPELL_KEYS = {

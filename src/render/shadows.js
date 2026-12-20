@@ -5,7 +5,7 @@
  * a specific reason: the terrain has no CPU-side geometry. Its vertices are
  * grid indices, and where they actually land is decided by the clipmap vertex
  * shader from the camera position. Any generic depth pass would render the
- * undisplaced lattice — a flat sheet at y=0 — and the terrain would shadow
+ * undisplaced lattice: a flat sheet at y=0: and the terrain would shadow
  * against a surface that does not exist. The depth pass has to run the same
  * displacement code, which means owning the pass.
  *
@@ -15,7 +15,7 @@
  *
  * Three cascades, not four. The fourth would cover 320 m and beyond, where the
  * aerial perspective has already compressed contrast to the point that no
- * shadow in it is legible — it would be four milliseconds of shadow map nobody
+ * shadow in it is legible: it would be four milliseconds of shadow map nobody
  * can see.
  */
 
@@ -25,12 +25,40 @@ import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTa
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { ShaderMaterial } from "@babylonjs/core/Materials/shaderMaterial";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
+import { S, onChange } from "../core/settings.js";
 
 export const CASCADE_COUNT = 3;
-const RESOLUTION = 2048;
 
-/** Far distance of each cascade, metres. */
-const SPLITS = [26, 95, 330];
+/**
+ * Far distance of each cascade, metres, at `S.shadowDistance` 1.0.
+ *
+ * Cascade 0 reaches 30 m because the worm is 42 m long and the camera rides
+ * about 16 m from the rider: at the old 26 m split, most of the body fell
+ * into cascade 1 and its self-shadow went coarse exactly where the player
+ * looks. Cascade 1 reaches 105 m so the tail and the trench behind it stay
+ * in a cascade whose texel is still measured in centimetres.
+ */
+const SPLITS = [30, 105, 330];
+
+/** Nearest power of two, clamped. Map sizes come from sliders and presets. */
+function mapSize(v, fallback) {
+    const n = Number.isFinite(v) && v > 0 ? v : fallback;
+    const p = Math.pow(2, Math.round(Math.log2(n)));
+    return Math.min(4096, Math.max(256, p));
+}
+
+/**
+ * Per cascade map sizes from settings. Cascade 0 keeps the full size at
+ * medium because it carries the worm self-shadow and the trench walls.
+ * The far cascades halve: their ground texel is already 6 cm and 22 cm at
+ * 2048, the aerial haze eats the contrast there, and the saving is half
+ * the total shadow texels at medium (6.3 M against 12.6 M).
+ */
+function cascadeSizes() {
+    const near = mapSize(S.shadowResolution, 2048);
+    const far = mapSize(S.shadowFarResolution, 1024);
+    return [near, far, far];
+}
 
 // ------------------------------------------------------- module-scope scratch
 const _corners = [];
@@ -69,15 +97,20 @@ export class ShadowSystem {
         /** Flat array of 16*CASCADE_COUNT floats for the snow material UBO. */
         this.matrixData = new Float32Array(16 * CASCADE_COUNT);
         this.splits = new Float32Array(4);
-        for (let i = 0; i < CASCADE_COUNT; i++) this.splits[i] = SPLITS[i];
-        this.splits[3] = SPLITS[CASCADE_COUNT - 1];
+        this._writeSplits();
 
-        this.texelSize = 1 / RESOLUTION;
-        this.resolution = RESOLUTION;
+        /** Map size per cascade. Index 0 is the near cascade. */
+        this.resolutions = cascadeSizes();
+        // Kept for receivers that read one texel size: cascade 0 is the one
+        // their debug helpers sample. The real per cascade texel travels in
+        // cascadeParams.z, which shadowLookup.wgsl prefers.
+        this.texelSize = 1 / this.resolutions[0];
+        this.resolution = this.resolutions[0];
 
         /**
          * Per cascade, as vec4s for the shader: (depth range m, ortho width m,
-         * 0, 0). PCSS needs both to work in metres rather than in NDC.
+         * texel size in UV, 0). PCSS needs the metres to work in world units,
+         * and the texel because the cascades now run at different sizes.
          * @type {Vector4[]}
          */
         this.params = [];
@@ -88,7 +121,7 @@ export class ShadowSystem {
         for (let i = 0; i < CASCADE_COUNT; i++) {
             const rtt = new RenderTargetTexture(
                 "cascade" + i,
-                { width: RESOLUTION, height: RESOLUTION },
+                { width: this.resolutions[i], height: this.resolutions[i] },
                 scene,
                 {
                     generateMipMaps: false,
@@ -122,6 +155,33 @@ export class ShadowSystem {
         this.maxHeight = 60;
         /** Slack on the cascade's Y extent, covering the texel snap. */
         this.texelWorldPad = 2;
+
+        // Preset switches after boot resize the maps in place. The texture
+        // objects keep their identity, so every material that bound cascade0,
+        // 1 or 2 at construction keeps sampling the right target.
+        this._offSettings = onChange(
+            ["shadowResolution", "shadowFarResolution"],
+            () => this._applySizes()
+        );
+    }
+
+    /** Split distances scaled by the quality reach setting. */
+    _writeSplits() {
+        const reach = Math.min(1.5, Math.max(0.4, S.shadowDistance || 1));
+        for (let i = 0; i < CASCADE_COUNT; i++) this.splits[i] = SPLITS[i] * reach;
+        this.splits[3] = this.splits[CASCADE_COUNT - 1];
+    }
+
+    /** Resize cascade targets whose size changed. Boot sizes come from the preset. */
+    _applySizes() {
+        const sizes = cascadeSizes();
+        for (let i = 0; i < CASCADE_COUNT; i++) {
+            if (sizes[i] === this.resolutions[i]) continue;
+            this.resolutions[i] = sizes[i];
+            this.maps[i].resize({ width: sizes[i], height: sizes[i] });
+        }
+        this.texelSize = 1 / this.resolutions[0];
+        this.resolution = this.resolutions[0];
     }
 
     /**
@@ -141,7 +201,7 @@ export class ShadowSystem {
      * any mid-frame uniform-buffer juggling.
      *
      * `cascades` limits how far out a caster is drawn. The terrain needs all
-     * three; a two-metre character does not — cascade 2 covers 330 m at 32 cm
+     * three; a two-metre character does not: cascade 2 covers 330 m at 32 cm
      * per texel, where the whole figure is two texels wide and its shadow is a
      * grey smudge nobody can distinguish from the dune it is standing on. Skipping
      * it saves a full re-skin and re-solve of the cloth grid per frame.
@@ -181,9 +241,10 @@ export class ShadowSystem {
         // that is the span each cut must be normalised against.
         const farPlane = camera.maxZ;
 
+        this._writeSplits();
         let sliceNear = near;
         for (let c = 0; c < CASCADE_COUNT; c++) {
-            const sliceFar = SPLITS[c];
+            const sliceFar = this.splits[c];
             this._fitCascade(c, sliceNear, sliceFar, near, farPlane);
             // Overlap slices slightly so the cross-fade band has real data in
             // both cascades.
@@ -223,7 +284,7 @@ export class ShadowSystem {
         }
 
         // Bounding *sphere*, not box. A sphere is rotation-invariant, so the
-        // fitted extent does not change as the camera turns — which is what
+        // fitted extent does not change as the camera turns: which is what
         // stops the shadow edges crawling when you look around.
         _center.setAll(0);
         for (let i = 0; i < 8; i++) _center.addInPlace(_corners[i]);
@@ -257,7 +318,7 @@ export class ShadowSystem {
         // *along* the light: it gains cot(elevation) metres of light-space depth
         // per metre travelled across the light's view, which at 13 degrees is
         // 4.33. Across cascade 2 that is thousands of metres of depth, so any
-        // fixed budget clips most of the terrain out of the depth map — and
+        // fixed budget clips most of the terrain out of the depth map: and
         // because `radius` is fitted to the camera frustum, the clipping planes
         // then move whenever the camera turns.
         //
@@ -276,7 +337,7 @@ export class ShadowSystem {
         // ---- texel snapping ---------------------------------------------
         // Quantise the cascade centre onto the shadow map's own texel lattice,
         // in world space, along the light's two lateral axes. Without it the map
-        // resamples every frame and every shadow edge crawls — which TAA smears
+        // resamples every frame and every shadow edge crawls: which TAA smears
         // rather than fixes, and which on this content shows up as the sastrugi's
         // own self-shadowing shimmering as the camera moves.
         //
@@ -286,7 +347,7 @@ export class ShadowSystem {
         // light-space (0, 0, backoff) by construction, so both quantised
         // coordinates are identically zero and the snap does nothing. `_right`
         // and `_lup` are the same orthonormal pair `LookAtLH` rebuilds below.
-        const texelWorld = (radius * 2) / RESOLUTION;
+        const texelWorld = (radius * 2) / this.resolutions[c];
         const cr = Math.floor(Vector3.Dot(_center, _right) / texelWorld) * texelWorld;
         const cu = Math.floor(Vector3.Dot(_center, _lup) / texelWorld) * texelWorld;
         const cf = Vector3.Dot(_center, this.lightDir);
@@ -296,7 +357,7 @@ export class ShadowSystem {
             _right.z * cr + _lup.z * cu + this.lightDir.z * cf
         );
 
-        // Grazing enough and this runs away — cot(0.5 deg) is 114. Clamped to
+        // Grazing enough and this runs away: cot(0.5 deg) is 114. Clamped to
         // 2 degrees, past which the sun carries no useful energy anyway and the
         // whole field is in shadow regardless.
         const fy = Math.min(this.lightDir.y, -0.0349);
@@ -321,12 +382,12 @@ export class ShadowSystem {
         Matrix.LookAtLHToRef(_eye, _center, _up, _lightView);
 
         // Both ends now come from the solve above, so the whole terrain inside
-        // this cascade is inside the volume — at any sun elevation.
+        // this cascade is inside the volume: at any sun elevation.
         const near = MARGIN * 0.5;
         const far = backoff + gMax + MARGIN;
 
         // The 8th argument is `halfZRange` and it is not optional here. It
-        // defaults to false, which maps view depth to NDC z in [-1, 1] — the
+        // defaults to false, which maps view depth to NDC z in [-1, 1]: the
         // OpenGL convention. WebGPU clips at [0, 1], so everything at z < 0
         // would be thrown away by the rasteriser: half the volume, and the half
         // nearest the sun, which is the half that casts.
@@ -343,8 +404,10 @@ export class ShadowSystem {
 
         _lightView.multiplyToRef(_lightProj, this.matrices[c]);
 
-        // World-space extents, so the shader's penumbra estimate is in metres.
-        this.params[c].set(far - near, radius * 2, 0, 0);
+        // World-space extents, so the shader penumbra estimate is in metres.
+        // z carries this cascade texel size in UV, since map sizes differ
+        // per cascade under the quality presets.
+        this.params[c].set(far - near, radius * 2, 1 / this.resolutions[c], 0);
 
         const mats = this._perCascade?.[c];
         if (mats) {
@@ -355,6 +418,7 @@ export class ShadowSystem {
     }
 
     dispose() {
+        if (this._offSettings) this._offSettings();
         for (const m of this.maps) m.dispose();
         for (const m of this.materials) m.dispose();
     }

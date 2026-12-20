@@ -33,9 +33,9 @@
 // -----------------------------------------------------------------------------
 
 /// Tallest a peak can be, metres. The march early-out depends on this being a
-/// true bound. The shaped field tops out near 0.50 of amp: raw peaks stay
-/// under 0.93, the broad shaping and terracing keep that under 0.90, and the
-/// desert height scale of 0.55 brings the ceiling to about 0.50. The 0.56
+/// true bound. The shaped field tops out near 0.51 of amp: raw peaks stay
+/// under 0.93, the broad shaping and terracing keep that under 0.92, and the
+/// desert height scale of 0.55 brings the ceiling to about 0.51. The 0.56
 /// factor holds a safety margin over that bound.
 fn ridgeCeiling(amp: f32) -> f32 {
     return amp * 0.56;
@@ -119,16 +119,35 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     let draw = r.yz * (0.78 * rk) + s.yz * (0.22 * sk);
 
     // Broad shaping. Sand crests and mesa tops carry wide shoulders, so the
-    // curve stays close to linear with a mild lift near the top. A light
-    // terrace blend then flattens six height bands, which reads as mesa
-    // benches and dune crest flats at this distance. The gradient ignores
-    // the terrace term. At 10 km and beyond the shading error stays under a
-    // pixel, and the smooth gradient keeps the faces calm.
-    let shaped = raw * raw * 0.35 + raw * 0.65;
+    // curve stays close to linear with a lift near the top that steepens
+    // the last stretch into the crest line. Two terrace blends then flatten
+    // height bands, six coarse benches with eighteen fine strata over them,
+    // which reads as mesa layering at this distance.
+    //
+    // The gradient carries each terrace derivative as a scale factor. A
+    // bench flattens its normal toward the sky and a riser steepens away
+    // from it, so the bands shade as alternating light and dark strata.
+    // Silhouette terracing with a smooth gradient leaves the bands
+    // invisible on the face itself. The factors stay bounded: coarse
+    // benches scale slope by 0.62 to 2.04, fine strata by 0.86 to 1.27,
+    // so normals gain banding and keep their large scale direction.
+    let shaped = raw * (0.55 + 0.45 * raw);
+    let dshaped = 0.55 + 0.90 * raw;
+
     let band = shaped * 6.0;
-    let terraced = (floor(band) + smoothstep(0.35, 0.65, fract(band))) / 6.0;
-    let peaks = mix(shaped, terraced, 0.35);
-    let dpeaks = draw * (2.0 * raw * 0.35 + 0.65);
+    let bandT = clamp((fract(band) - 0.30) / 0.40, 0.0, 1.0);
+    let terraced = (floor(band) + smoothstep(0.30, 0.70, fract(band))) / 6.0;
+    let coarse = mix(shaped, terraced, 0.38);
+    let coarseSlope = mix(1.0, 6.0 * bandT * (1.0 - bandT) / 0.40, 0.38);
+
+    let fineBand = coarse * 18.0;
+    let fineT = clamp((fract(fineBand) - 0.35) / 0.30, 0.0, 1.0);
+    let fineTerraced = (floor(fineBand)
+        + smoothstep(0.35, 0.65, fract(fineBand))) / 18.0;
+    let peaks = mix(coarse, fineTerraced, 0.14);
+    let fineSlope = mix(1.0, 6.0 * fineT * (1.0 - fineT) / 0.30, 0.14);
+
+    let dpeaks = draw * (dshaped * coarseSlope * fineSlope);
 
     // A *small* floor under the envelope: low foothills in the gaps between
     // massifs rather than absolute nothing, which reads as a cut-out.

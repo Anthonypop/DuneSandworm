@@ -101,6 +101,7 @@ export class Bloom {
 
         this._column();
         this._curtain(dt);
+        this._ember();
     }
 
     /**
@@ -178,19 +179,50 @@ export class Bloom {
             px = x; py = y; pz = z;
         }
 
-        water.setParams(s, PROFILE_TUBE, 0.54, clamp01(env * 1.5), COLS);
+        // Sand load climbs as the column collapses. Rising spice runs clear
+        // and glowing, falling spice runs dusty and opaque, so the same tube
+        // reads as eruption on the way up and settling weather on the way down.
+        const milk = 0.38 + 0.38 * smooth01((t - 0.80) / 0.85);
+        water.setParams(s, PROFILE_TUBE, milk, clamp01(env * 1.5), COLS);
 
         // Two lights: one down in the crater, one riding the head. The crater
         // one is what actually lights the rim and the fallout around the base,
         // and it is the reason the effect reads as a hole full of light rather
         // than a bright column standing on dark ground.
+        // Burst flash: a hard spike on the frame the crater opens, gone in a
+        // third of a second. Eruptions announce themselves with light first
+        // and mass second, and the spike is what the bloom pass catches.
+        const flashK = clamp01(1 - (t - 0.10) / 0.34);
+        const flash = flashK * flashK;
         ctx.lights.add(
             this.x, this.y + 0.35, this.z,
-            11.0, 1.0, 0.42, 0.10, 26.0 * env
+            11.0 + 7.0 * flash, 1.0, 0.42 + 0.20 * flash, 0.10 + 0.10 * flash,
+            26.0 * env + 58.0 * flash
         );
         ctx.lights.add(
             this.x + this._leanX * top * 0.5, this.y + top * 0.92, this.z + this._leanZ * top * 0.5,
-            7.5, 1.0, 0.58, 0.18, 11.0 * env
+            7.5, 1.0, 0.58, 0.18, 13.0 * env + 16.0 * flash
+        );
+    }
+
+    /**
+     * Ember light for the fallout window.
+     *
+     * The column lights die with the column, which used to leave four seconds
+     * of fallout falling through unlit air. The crater keeps glowing while
+     * spice settles, one light, decaying over the fallout clock with a slow
+     * breathing wobble. Fallout grains lit from below are the whole back
+     * half of this spell, and this is the light that does it.
+     */
+    _ember() {
+        const t = this.t;
+        if (t < 1.40) return;
+        const k = 1 - smooth01((t - 1.40) / (LIFE + FALLOUT - 1.40));
+        if (k <= 0.01) return;
+        const breathe = 0.82 + 0.18 * Math.sin(t * 2.3);
+        this.ctx.lights.add(
+            this.x, this.y + 0.30, this.z,
+            9.5, 1.0, 0.40, 0.09, 13.0 * k * breathe
         );
     }
 
@@ -253,6 +285,27 @@ export class Bloom {
                 clod ? 0.65 : 1.1 + Math.random() * 0.8
             );
         }
+
+        // Spice embers: a sparse second population, small glinting grains on
+        // high drag so they hang over the crater and drift down through the
+        // ember light. The thrown ring reads as sand. These read as spice.
+        const m = (120 * ctx.sprayScale) | 0;
+        for (let k = 0; k < m; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.sqrt(Math.random()) * 1.1;
+            sp.emit(
+                this.x + Math.cos(a) * r,
+                this.y + 0.4 + Math.random() * 1.6,
+                this.z + Math.sin(a) * r,
+                Math.cos(a) * (0.5 + Math.random() * 1.8),
+                3.2 + Math.random() * 4.5,
+                Math.sin(a) * (0.5 + Math.random() * 1.8),
+                0.016 + Math.random() * 0.030,
+                2.2 + Math.random() * 1.8,
+                1,
+                2.8
+            );
+        }
     }
 
     /**
@@ -293,7 +346,9 @@ export class Bloom {
                 (Math.random() - 0.5) * 0.9,
                 0.028 + Math.random() * 0.055,
                 1.6 + Math.random() * 1.9,
-                0,
+                // One grain in five is a glinting spice crystal among the
+                // dust, so the curtain sparkles as it settles.
+                Math.random() < 0.2 ? 1 : 0,
                 // High drag: this is meant to hang and settle, not to fly.
                 4.6
             );

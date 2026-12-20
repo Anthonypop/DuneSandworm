@@ -210,7 +210,10 @@ export class CrystalField {
         d[o] = ax; d[o + 1] = ay; d[o + 2] = az; d[o + 3] = radius;
         o += w;
         d[o] = 0; d[o + 1] = (i * 0.618034 + x * 0.137 + z * 0.311) % 1;
-        d[o + 2] = 0; d[o + 3] = 0;
+        // Tint channel: stored for the shader path that wants it later. The
+        // fragment shader derives per shard tint from the seed today, so the
+        // value here stays in step with that derivation.
+        d[o + 2] = 0.78 + 0.55 * ((d[o + 1] * 7.31) % 1); d[o + 3] = 0;
 
         this.age[i] = 0;
         this.life[i] = life;
@@ -253,7 +256,9 @@ export class CrystalField {
                     this._dirty = true;
                     continue;
                 }
-                g = 1 - t;
+                // Eased sink: slow at first while the tip still glows in the
+                // shader, faster through the middle, gentle at the sand line.
+                g = 1 - t * t * (3 - 2 * t);
             }
 
             d[growRow + i * 4] = g;

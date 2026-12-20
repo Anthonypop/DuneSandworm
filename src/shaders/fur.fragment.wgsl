@@ -10,6 +10,11 @@
 //   radius   the strand's cross-section, tapering to nothing at its own tip, so
 //            the silhouette is pointed rather than cut off flat.
 //
+// Round 2 hood trim polish: strands clump in small tufts, roots sit in
+// deep warm shadow, tips bleach pale sand, and a forward-scatter lobe
+// carries the sun through the trim when the rider turns backlit. The
+// trim reads as sun-worn fibre over the hood edge.
+//
 // Lighting is deliberately not a surface BRDF. A strand is a fibre: it scatters
 // forward strongly, wraps light most of the way round, and its roots are buried
 // in shadow. Wrapped diffuse plus a strong transmission lobe plus depth-based
@@ -72,7 +77,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // How far up this strand reaches. Cut early and often: a shell stack where
     // most strands survive to the top is a solid shell with holes in it.
-    let strandLen = 0.30 + 0.70 * h;
+    // Tuft clumping: a coarse hash over 3 by 3 cell blocks biases the
+    // strand length, so neighbours rise and fall together the way real
+    // trim fur mats into small tufts.
+    let tuft = hash21(floor(g / 3.0) + vec2f(7.7, 2.9));
+    let strandLen = clamp(0.30 + 0.52 * h + 0.30 * (tuft - 0.5), 0.18, 1.0);
     if (t > strandLen) { discard; }
 
     // Distance to the strand's own axis, in cell units.
@@ -93,10 +102,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     var shadow = sunShadow(world, N, input.vViewDist, noiseRot);
 
     // Self-occlusion down the stack. Roots see almost no sky, tips see all of
-    // it — this gradient is what gives shell fur its depth, and without it the
+    // it. This gradient is what gives shell fur its depth, and without it the
     // trim reads as a flat white band.
     let depth = t / max(strandLen, 1e-3);
-    let selfAO = 0.16 + 0.84 * depth * depth;
+    let selfAO = 0.10 + 0.90 * depth * depth;
+
+    // Sun-worn grading along each strand: deep warm brown at the root,
+    // the authored sandy tone through the middle, pale bleached tips
+    // with a hint of spice warmth where the sun has worked longest.
+    let rootCol = uniforms.furColor * vec3f(0.42, 0.34, 0.26);
+    let tipCol = uniforms.furColor * vec3f(1.45, 1.22, 0.88) + vec3f(0.030, 0.010, 0.0);
+    var fibreCol = mix(rootCol, uniforms.furColor, smoothstep(0.0, 0.55, depth));
+    fibreCol = mix(fibreCol, tipCol, smoothstep(0.55, 1.0, depth));
+    // Per-strand tone scatter keeps the band from reading as one dyed strip.
+    fibreCol *= 0.88 + 0.24 * hash21(cell + vec2f(5.3, 8.8));
 
     const INV_PI: f32 = 0.31830988618;
     let sun = uniforms.sunRadiance;
@@ -104,11 +123,16 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     // Fibres wrap light almost all the way round.
     let diff = wrapDiffuse(NdotL, 0.65);
-    var color = uniforms.furColor * INV_PI * sun * diff * shadow * selfAO;
+    var color = fibreCol * INV_PI * sun * diff * shadow * selfAO;
 
-    // Transmission — the term that makes a fur rim light up against a low sun.
+    // Transmission: the term that makes a fur rim light up against a low sun.
     let back = backScatter(N, L, V, 0.5, 3.0, 1.0);
-    color += sun * uniforms.furColor * back * 0.85 * mix(0.4, 1.0, shadow) * selfAO;
+    // Forward scatter: looking through the trim toward the sun lights
+    // every fibre along the view ray, strongest near the tips where
+    // the strand is thinnest. This is the hood halo at golden hour.
+    let forward = pow(clamp(dot(-V, L), 0.0, 1.0), 6.0);
+    let transmit = back * 0.85 + forward * (0.35 + 0.65 * depth) * 1.15;
+    color += sun * fibreCol * transmit * mix(0.4, 1.0, shadow) * selfAO;
 
     // A dim, wide specular. Fur is not glossy, but a completely matte white
     // reads as paper.
@@ -118,8 +142,13 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         color += sun * ds * 0.05 * NdotL * shadow * selfAO;
     }
 
-    let irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
-    color += uniforms.furColor * INV_PI * irradiance * selfAO * input.vAux.y * 1.4;
+    var irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
+    // Warm bounce off the sand lifts the underside of the trim.
+    let bounce = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
+    irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR)
+                * uniforms.ambientIntensity * 0.40 * bounce
+                * vec3f(1.18, 0.96, 0.68);
+    color += fibreCol * INV_PI * irradiance * selfAO * input.vAux.y * 1.4;
 
     color = applyAerial(
         color, uniforms.cameraPos, world, -V, L,

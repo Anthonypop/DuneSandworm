@@ -84,3 +84,56 @@ At every gate: save PNGs under screenshots/ with stage names, view each image, l
 Employees 27 and 28 own the screenshot harness. Every visual feature acceptance test includes a POV screenshot.
 Method: headless Chromium against Vite preview with WebGPU flags and scripted input, true player POV. Dev screenshot mode via URL params stays out of the player UI.
 If the VM has no WebGPU adapter after trying flags: screenshot boot and fallback screens, record the exact adapter error in PROGRESS.md, and say POV render shots still need Anthony desktop Chrome. Never claim visual QA passed on code inspection alone.
+
+## Round 2: Max Shaders (Anthony order, Dec 20 18:20 HKT)
+
+V1 shipped first: commit a7495f65058de4a4d6077c0761d9f3d1ac6a8f45 on Anthonypop/DuneSandworm main, read back and confirmed. Vercel check in progress.
+Then all 30 employees return for a max shaders pass. Every employee has a shader or visual mission, owned files, a deliverable, and an acceptance test. Early finishers take QA and polish tasks. CEO integrates, re-runs screenshot gates, builds, pushes v2, verifies Vercel serves the new build.
+
+Performance guard for everyone: Medium preset stays playable on a mid GPU. Expensive features scale with quality settings or stay cheap by construction (few extra texture fetches, no new full-screen passes unless the CEO approves). The VM has no WebGPU adapter, so frame cost claims stay honest estimates. Ride POV screenshots still need Anthony desktop Chrome; title and fallback gates run here.
+
+1. Terrain Architect. Mission: slip-face geometry shading, sharper crest lines, mesa strata feel. Owns: src/terrain/heightfield.js, src/shaders/heightBake.fragment.wgsl, src/shaders/lib/ridge.wgsl. Test: heightAt matches drawn surface, build passes, report in docs/company/r2-01-terrain.md.
+2. Sand Shader Artist. Mission: richer ripple normals, grain glints at grazing angles, spice fleck sparkle in trench. Owns: src/shaders/snow.fragment.wgsl. Test: WGSL compiles in build, no blue tint, report r2-02.
+3. Shading Library. Mission: warm subsurface back-scatter, wrapped diffuse tuning, fresnel sand rim. Owns: src/shaders/lib/shading.wgsl, src/shaders/lib/terrain.wgsl. Test: shared include API stable, build passes, report r2-03.
+4. Sky and Atmosphere. Mission: dust haze gradient, sun disc glow, light shafts through dust. Owns: src/render/sky.js, src/shaders/sky.fragment.wgsl, src/shaders/skyBake.fragment.wgsl, src/shaders/lib/atmosphere.wgsl, src/shaders/post/shafts.fragment.wgsl. Test: sky solve runs, build passes, report r2-04.
+5. Post-Processing. Mission: filmic grade polish, bloom threshold for spice glow, vignette and grain balance, breach speed chromatic edge if cheap. Owns: src/post/postChain.js, src/shaders/post/tonemap.fragment.wgsl, src/shaders/post/bloomDown.fragment.wgsl, src/shaders/post/bloomBlur.fragment.wgsl. Test: post chain constructs, build passes, report r2-05.
+6. Sandworm Skin. Mission: ring segment shading, dust coating, sun fresnel rim, mouth wet sheen, teeth translucency. Owns: src/shaders/worm.fragment.wgsl. Test: build passes, uniform interface stable, report r2-06.
+7. Sandworm Body. Mission: segment relief in vertex stage, breathing scale, mouth interior darkening data. Owns: src/shaders/worm.vertex.wgsl, src/worm/wormGeometry.js. Test: geometry API stable, syntax check, report r2-07.
+8. Rider Character. Mission: stillsuit weave detail, panel contrast, spice accent glow trim. Owns: src/shaders/char.fragment.wgsl, src/character/figure.js. Test: build passes, report r2-08.
+9. Scarf and Cloth. Mission: scarf translucency backlit by sun, cloth weave, hood trim. Owns: src/shaders/cloth.vertex.wgsl, src/shaders/fur.fragment.wgsl, src/character/cloth.js. Test: cloth stable, build passes, report r2-09.
+10. Controls and Camera. Mission: speed FOV curve, breach camera feel, look smoothing. Owns: src/core/input.js, src/core/camera.js. Test: input API stable, report r2-10.
+11. Worm Movement. Mission: breach arc feel, landing weight, carve lean data for shaders. Owns: src/character/controller.js. Test: controller API stable, report r2-11.
+12. Sand Particles. Mission: lit spray grains, sun through spray curtain, airborne dust motes. Owns: src/vfx/particles.js, src/shaders/spray.vertex.wgsl, src/shaders/spray.fragment.wgsl. Test: pool API stable, build passes, report r2-12.
+13. Trench Wake. Mission: trench wall shading, spice flecks in trench floor, berm crest highlight. Owns: src/vfx/surfWake.js, src/shaders/wake.vertex.wgsl, src/shaders/wake.fragment.wgsl, src/shaders/lib/wake.wgsl. Test: wake API stable, build passes, report r2-13.
+14. Abilities I. Mission: Sand Sweep and Spice Ribbon shader identity, spice glow ribbon. Owns: src/spells/sweep.js, src/spells/ribbon.js, src/shaders/water.fragment.wgsl, src/shaders/lib/water.wgsl. Test: build passes, report r2-14.
+15. Abilities II. Mission: Spice Bloom eruption glow, amber crystal refraction, vortex dust. Owns: src/spells/bloom.js, src/spells/crystallize.js, src/spells/crystals.js, src/spells/vortex.js, src/shaders/crystal.fragment.wgsl, src/shaders/lib/crystal.wgsl. Test: build passes, report r2-15.
+16. Procedural Audio. Mission: wind and rumble track visual speed and breach state, spice chime polish. Owns: src/game/audio.js. Test: syntax check, guarded AudioContext, report r2-16.
+17. Title Screen UI. Mission: animated sand gradient backdrop, stronger Dune type, quality picker polish. Owns: index.html. Test: boot element ids intact, screenshot gate, report r2-17.
+18. HUD. Mission: spice counter glow pulse on collect, timer urgency colour, ability flash. Owns: src/game/hud.js. Test: syntax check, report r2-18.
+19. Settings Overlay. Mission: shader sliders labelled in desert words, preset buttons clear. Owns: src/ui/overlay.js. Test: overlay toggles, build passes, report r2-19.
+20. Loading and Fallback. Mission: boot screen visual polish, plain stage words, Low quality path clear. Owns: src/core/loading.js. Test: loading API stable, fallback screenshot gate, report r2-20.
+21. Objectives. Mission: spice bloom pulsing emissive, collect burst feel, marker readability at distance. Owns: src/game/objectives.js. Test: syntax check, API stable, report r2-21.
+22. World Props. Mission: rock strata shading, spice patch glow, prop palette depth. Owns: src/game/props.js. Test: syntax check, bounded count, report r2-22.
+23. Tripo Models. Mission: licence tier check from connector docs and account reads, title hero prototype decision. Owns: docs/company/r2-23-tripo.md only, plus prototype notes. No new generations. Test: report gives clear ship or hold call with reasons.
+24. Compass. Mission: spice marker glow, heading readability. Owns: src/game/compass.js. Test: syntax check, report r2-24.
+25. Touch Controls. Mission: button visual polish, desert styling, safe areas. Owns: src/game/touch.js. Test: syntax check, desktop unaffected, report r2-25.
+26. Performance and Shadows. Mission: quality scaling for new shader cost, shadow cascade quality on worm self-shadow and trench walls. Owns: src/core/settings.js, src/render/shadows.js, src/shaders/lib/shadowLookup.wgsl. Test: settings exports stable, build passes, report r2-26 with honest frame cost notes.
+27. QA Build and Screenshots. Mission: build, preview, screenshot harness rerun for title and fallback, bundle size. Owns: scripts/screenshot.mjs, docs/company/r2-27-qa-build.md. Test: build exit code and screenshot paths reported honestly.
+28. QA Visual. Mission: view title and fallback screenshots, proofread UI text, controls accuracy. Owns: docs/company/r2-28-qa-visual.md. Test: evidence paths and bug list, fixes requested from CEO.
+29. README. Mission: v2 shader notes, play link, controls match code. Owns: README.md. Test: no em dashes, credit intact, report r2-29.
+30. Release. Mission: Vercel deployment verification method, changed-string check for v2, release notes draft. Owns: vercel.json, docs/company/r2-30-release.md. Test: live URL status evidence in report. CEO does the push.
+
+Round 2 rules: same as round 1. Edit only owned files. Keep APIs stable. No em dashes. No "not X but Y" phrasing. node --check every JS file touched. Report to docs/company/r2-NN-name.md. Visual work gets a POV screenshot where the VM can render it, title and fallback at minimum, ride POV flagged for Anthony desktop Chrome.
+
+## Round 3: Black Scene Debug (Anthony order, Dec 20 18:23 HKT)
+
+Evidence: Anthony gameplay screenshot plus parent check in his own Chrome. HUD live, timer and speed running, 3D scene uniformly near-black with faint reddish vignette, from title backdrop onward. Auto-start before click is a second bug. Max shaders pass stopped. Shader upgrades on a black frame are banned until the scene renders.
+
+Method, Anthony words in spirit: copy Snow Flow first, study it, change its code, reread it when stuck. Pristine reference cloned at ~/workspace/snowflow-reference (commit 5450397). Every fix justified against the original file it modifies.
+
+Debug roster, all 30 employees reassigned, nobody polishing UI while the scene is black:
+1. Terrain diff audit. 2. Sand shader diff audit. 3. Shared includes semantic audit. 4. Sky and IBL bake audit. 5. Post chain uniform wiring audit. 6. Worm geometry audit. 7. Worm animation audit. 8. Character and cloth audit. 9. Scarf audit. 10. Camera math audit. 11. Controller grounding audit. 12. Particles audit. 13. Wake audit. 14. Abilities I audit. 15. Abilities II audit. 16. Audio stays out of render path, verify. 17. Index and canvas overlay audit. 18. HUD layer audit. 19. Overlay settings audit. 20. Loading and boot audit. 21. Objectives mesh audit. 22. Props mesh audit. 23. Tripo held, no render impact. 24. Compass layer audit. 25. Touch layer audit. 26. Settings presets and shadows audit. 27. Screenshot harness plus WGSL validation. 28. Visual QA of debug and safe mode screens. 29. README debug instructions. 30. Release verification of the fix push.
+CEO owns main.js, the debug panel, safe mode, integration, push, and Vercel verification.
+
+Debug tools shipped with the fix: F2 debug panel (fps, camera, rider, ground height, sun, exposure, adapter, last error on screen, system toggles), ?debug=1, and ?safe=1 forcing original Snow Flow sun, exposure and post values with worm, props and objectives hidden.
+Screenshot gates: title, gameplay POV, debug overlay. Final proof is Anthony desktop Chrome or parent driving his Chrome. UI alone never counts as playable.

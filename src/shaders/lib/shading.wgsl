@@ -33,22 +33,63 @@ fn visSmithGGXCorrelated(NdotV: f32, NdotL: f32, roughness: f32) -> f32 {
 }
 
 fn fresnelSchlick(u: f32, f0: vec3f) -> vec3f {
-    let f = pow(1.0 - u, 5.0);
+    // Clamped inside so a caller passing an unclamped dot cannot push the
+    // fifth power negative. Multiplies beat pow() here, same curve.
+    let x = clamp(1.0 - u, 0.0, 1.0);
+    let x2 = x * x;
+    let f = x2 * x2 * x;
     return f0 + (vec3f(1.0) - f0) * f;
 }
 
 fn fresnelSchlickRough(u: f32, f0: vec3f, roughness: f32) -> vec3f {
-    let f = pow(1.0 - u, 5.0);
+    let x = clamp(1.0 - u, 0.0, 1.0);
+    let x2 = x * x;
+    let f = x2 * x2 * x;
     return f0 + (max(vec3f(1.0 - roughness), f0) - f0) * f;
+}
+
+/// Fresnel sand rim, tinted. Returns a colour factor to multiply by light
+/// colour and strength. Two gates shape it:
+///
+///   * grazing view, cubed, so the rim hugs silhouette edges: dune crests,
+///     berm lips, trench walls seen edge on;
+///   * backlit sun, so the rim fires looking toward the light through a thin
+///     crest and stays quiet with the sun behind the camera, where a plain
+///     fresnel rim would paint a pale halo on every dune.
+///
+/// Thin sand rims brightest. Deep sand keeps a faint rim so distant crest
+/// lines still separate from the sky haze. Cheap: two dots, no pow.
+fn sandFresnelRim(N: vec3f, V: vec3f, L: vec3f, thickness: f32) -> vec3f {
+    let graze = clamp(1.0 - dot(N, V), 0.0, 1.0);
+    let rim = graze * graze * graze;
+    // dot(V, -L) is 1 looking straight into the sun, -1 with sun behind.
+    let backlit = clamp(dot(V, -L) * 0.5 + 0.5, 0.0, 1.0);
+    let gate = backlit * backlit;
+    let thin = mix(1.0, 0.35, clamp(thickness, 0.0, 1.0));
+    return vec3f(1.0, 0.62, 0.30) * rim * gate * thin;
 }
 
 // ---------------------------------------------------------------- subsurface
 
 /// Wrapped diffuse. `w` = 0 is Lambert; sand wants 0.15-0.35, which softens
 /// the terminator around a dune crest while keeping the slip face shaded.
+///
+/// Round 2 tuning adds a faint wide tail past the terminator. Grain bounce
+/// carries a little light well into the shaded side, so the slip face falls
+/// off in two stages: the main wrap, then a dim tail reaching to about
+/// NdotL = -0.65. The tail is gated to the shaded side, so the lit face
+/// keeps its exact round 1 brightness and no caller needs rebalancing.
+/// The tail keys off a capped wrap, so wide-wrap callers (cloth at 0.65,
+/// spell lights at 0.8) gain the same gentle tail as sand instead of a
+/// flood. At w = 0 the tail vanishes and the result stays plain Lambert.
 fn wrapDiffuse(NdotL: f32, w: f32) -> f32 {
     let denom = (1.0 + w) * (1.0 + w);
-    return max(0.0, (NdotL + w) / denom);
+    let mainTerm = max(0.0, (NdotL + w) / denom);
+    let tailT = clamp((NdotL + 0.65) / 1.65, 0.0, 1.0);
+    // Gate closes by NdotL = 0.15, so the lit face keeps round 1 values.
+    let shaded = clamp((0.15 - NdotL) / 0.5, 0.0, 1.0);
+    let tail = 2.0 * min(w, 0.45) * tailT * tailT * shaded;
+    return mainTerm + tail;
 }
 
 /// Back-scatter transmission: light that entered the surface, scattered, and
@@ -64,8 +105,14 @@ fn wrapDiffuse(NdotL: f32, w: f32) -> f32 {
 /// flat and dead in the one direction where it should be at its most alive.
 fn backScatter(N: vec3f, L: vec3f, V: vec3f, distortion: f32, power: f32, thickness: f32) -> f32 {
     let H = normalize(L + N * distortion);
-    let vh = pow(clamp(dot(V, -H), 0.0, 1.0), power);
-    return vh * thickness;
+    let c = clamp(dot(V, -H), 0.0, 1.0);
+    // Two lobes: the tight through-scatter core plus a wide faint halo at a
+    // third of the power. The halo is the glow that spreads along a crest
+    // line either side of the exact sun-through point, so a whole dune edge
+    // lights up while riding toward the sun. One extra pow, still cheap.
+    let core = pow(c, power);
+    let halo = pow(c, power * 0.35) * 0.16;
+    return (core + halo) * thickness;
 }
 
 /// Combined warm sand bounce response for one light. Name kept for callers.
@@ -79,12 +126,14 @@ fn snowSubsurface(
     strength: f32,
     radius: f32
 ) -> vec3f {
+    let thick = clamp(thickness, 0.0, 1.0);
+
     // Longer paths through sand filter out the short wavelengths first, so
     // deep bounce comes back amber and spice orange. This warm cast is what
     // keeps dune shadows golden.
-    let shallowTint = vec3f(1.0, 0.74, 0.44);
-    let deepTint = vec3f(0.88, 0.44, 0.16);
-    let tint = mix(shallowTint, deepTint, clamp(thickness * radius, 0.0, 1.0));
+    let shallowTint = vec3f(1.0, 0.78, 0.50);
+    let deepTint = vec3f(0.92, 0.42, 0.14);
+    let tint = mix(shallowTint, deepTint, clamp(thick * radius, 0.0, 1.0));
 
     // Lobe width and amplitude both key off thickness, and both run the
     // opposite way to how they read at first glance: a *thin* edge, a dune
@@ -94,14 +143,31 @@ fn snowSubsurface(
     // straight-through, because anything else is a longer path than the light
     // survives. Having deep sand carry the broader lobe lights the whole open
     // field evenly and reads as haze rather than as translucency.
+    // Radius enters through sqrt, so the settings slider (0.1 to 3) widens
+    // the lobe gently at the top end instead of bending the transmission
+    // vector hard enough to smear the glow off the crest. Radius 1, the
+    // shipped default, gives the exact round 1 distortion.
     let back = backScatter(
-        N, L, V, 0.28 * radius,
-        mix(3.0, 9.0, thickness),
-        mix(1.0, 0.30, thickness)
+        N, L, V, 0.28 * sqrt(max(radius, 0.01)),
+        mix(3.0, 9.0, thick),
+        mix(1.0, 0.30, thick)
     );
 
-    // Sand bounce runs weaker than the old snow scatter, hence the 0.7.
-    return lightColor * tint * back * strength * 0.7;
+    // Warm terminator band. Where the sun grazes the surface, light travels
+    // the longest path through the grain layer and comes back amber, so the
+    // band just past the terminator glows even with the sun off to the side.
+    // A cheap tent around NdotL = -0.05 stands in for the gaussian.
+    let NdotL = dot(N, L);
+    let bandT = clamp(1.0 - abs(NdotL + 0.05) / 0.45, 0.0, 1.0);
+    let band = bandT * bandT * mix(0.16, 0.05, thick);
+
+    // Fresnel rim on backlit crests, folded in here so every existing caller
+    // (terrain, wake, sky sand, spell lights) gains it with zero edits.
+    let rim = sandFresnelRim(N, V, L, thick) * 0.30;
+
+    // Sand bounce runs weaker than the old snow scatter, hence the 0.7 on
+    // the back-scatter core. Band and rim carry their own small weights.
+    return lightColor * (tint * (back * 0.7 + band) + rim) * strength;
 }
 
 // -------------------------------------------------------------------- glints

@@ -24,6 +24,10 @@
 // a split tone after the curve warms shadows toward umber and highlights
 // toward pale gold. Both scale with `warmGrade`, wired to the existing
 // sunTempWarm setting, so one slider cools the whole frame back to neutral.
+// Round 2 adds a midtone gold step to the split tone, luminance-shaped
+// saturation recovery after AgX, a whisper of warm print lift on the blacks,
+// an aspect-correct vignette, film-cadence grain, and a two-tap chromatic
+// edge that only appears at high ride speed. All inside this pass.
 // -----------------------------------------------------------------------------
 
 varying vUV: vec2f;
@@ -51,6 +55,11 @@ uniform bloomAmount: f32;
 uniform shaftAmount: f32;
 /// 0 = neutral grade, 1 = full warm desert grade. Wired to S.sunTempWarm.
 uniform warmGrade: f32;
+/// Frame aspect, width over height. Keeps the vignette and the speed
+/// periphery circular on screen at any window shape.
+uniform aspect: f32;
+/// One texel of the frame, in UV. Grain is sized in real pixels from this.
+uniform invRes: vec2f;
 
 // ------------------------------------------------------------------ AgX
 
@@ -117,6 +126,15 @@ fn linearToSrgb(c: vec3f) -> vec3f {
     return select(hi, lo, c <= vec3f(0.0031308));
 }
 
+/// Hash without sine. The sine hash bands visibly on smooth sky gradients,
+/// which is exactly where this grain also has to dither. This one stays
+/// clean at pixel coordinates.
+fn grainHash(p: vec2f) -> f32 {
+    var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
+    p3 += dot(p3, vec3f(p3.y, p3.z, p3.x) + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
 // ------------------------------------------------------------ speed streaks
 //
 // Two effects, both gated on the same value and both confined to the periphery,
@@ -148,7 +166,7 @@ fn streakStrands(d: vec2f, r: f32, t: f32) -> f32 {
     // strand is a straight line from the centre to the corner; at fourteen it is
     // a two-centimetre dash, which is what a grain of sand crossing the
     // frame in a fifteenth of a second actually looks like.
-    let phase = fract(r * (11.0 + rnd * 24.0) - t * (7.0 + rnd * 22.0));
+    let phase = fract(r * (14.0 + rnd * 30.0) - t * (7.0 + rnd * 22.0));
     let seg = smoothstep(0.55, 0.86, phase) * (1.0 - smoothstep(0.86, 1.0, phase));
     return pow(1.0 - across, 20.0) * seg;
 }
@@ -157,10 +175,16 @@ fn streakStrands(d: vec2f, r: f32, t: f32) -> f32 {
 fn main(input: FragmentInputs) -> FragmentOutputs {
     var c = textureSample(textureSampler, textureSamplerSampler, input.vUV).rgb;
 
-    // Radial smear, on the scene radiance before exposure.
+    // Radial smear, on the scene radiance before exposure. The periphery
+    // measure is aspect-correct and normalised so the frame corner sits at
+    // radius 1.0 at any window shape. In raw UV the falloff stretched with
+    // the window, which put the speed tunnel in the wrong place on wide
+    // screens and portrait phones alike.
     let dFocus = input.vUV - vec2f(0.5, 0.5);
-    let radius = length(dFocus) * 2.0;
-    let streak = uniforms.speedStreak * smoothstep(0.34, 1.05, radius);
+    let dAspect = vec2f(dFocus.x * uniforms.aspect, dFocus.y);
+    let cornerLen = length(vec2f(0.5 * uniforms.aspect, 0.5));
+    let radius = length(dAspect) / cornerLen;
+    let streak = uniforms.speedStreak * smoothstep(0.30, 0.85, radius);
     if (streak > 0.002) {
         var acc = c;
         for (var i = 1; i <= 6; i++) {
@@ -174,6 +198,28 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         c = mix(c, acc / 7.0, 0.88);
     }
 
+    // Chromatic edge at full ride speed, breach arcs included, since the
+    // speed signal stays live through the arc. Two extra taps: red sampled
+    // a few pixels outward, blue the same distance inward, green left as
+    // the anchor. Confined to the periphery and gated above 0.55 speed, so
+    // cruising and standing frames pay nothing and the worm stays clean.
+    // The taps read raw scene radiance, ahead of shafts and bloom, which
+    // keeps the fringe on hard dune crests and rock edges where a lens
+    // would put it.
+    let caAmt = smoothstep(0.55, 1.0, uniforms.speedStreak)
+              * smoothstep(0.40, 0.95, radius);
+    if (caAmt > 0.003) {
+        let off = dFocus * (0.0055 * caAmt);
+        let rTap = textureSampleLevel(
+            textureSampler, textureSamplerSampler, input.vUV + off, 0.0
+        ).r;
+        let bTap = textureSampleLevel(
+            textureSampler, textureSamplerSampler, input.vUV - off, 0.0
+        ).b;
+        c.r = mix(c.r, rTap, 0.65);
+        c.b = mix(c.b, bTap, 0.65);
+    }
+
     // Light shafts, in scene radiance so the tone curve rolls them off with
     // everything else. Added rather than blended: a shaft is light arriving at
     // the lens along a path, not a surface that replaces what is behind it.
@@ -184,16 +230,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     c *= uniforms.exposure;
 
-    // Bloom. Both levels are already in exposed units, the prefilter applied the
-    // same exposure before thresholding, which is what lets the knee sit at a
-    // fixed 1.0 instead of chasing the exposure slider.
+    // Bloom. Both levels are already in exposed units, the prefilter applied
+    // the same exposure before thresholding, which is what lets the knee sit
+    // at a fixed value instead of chasing the exposure slider.
     if (uniforms.bloomAmount > 0.0001) {
         let near = textureSampleLevel(bloomNear, bloomNearSampler, input.vUV, 0.0).rgb;
         let far = textureSampleLevel(bloomFar, bloomFarSampler, input.vUV, 0.0).rgb;
-        // Near and far split close to even. The tight level makes spice read
-        // as a glowing object with its own halo, and the wide level reads as
-        // glare hanging in dusty air around the sun and the horizon.
-        c += (near * 0.45 + far * 0.55) * uniforms.bloomAmount;
+        // Near and far split even. The tight level makes spice read as a
+        // glowing object with its own halo, and the wide level reads as
+        // glare hanging in dusty air around the sun and the horizon. The
+        // far halo leans a touch warm with the grade, the way dust-scattered
+        // light does, while the near halo keeps the source colour pure.
+        let farWarm = far * mix(vec3f(1.0), vec3f(1.05, 1.0, 0.93),
+                                uniforms.warmGrade);
+        c += (near * 0.5 + farWarm * 0.5) * uniforms.bloomAmount;
     }
 
     // Blown sand dust, added in exposed linear so its brightness is stated
@@ -201,7 +251,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // sitting at. Warm and a touch dimmer than the old snow strands, since
     // dust absorbs where snow scattered.
     if (streak > 0.002) {
-        let s = streakStrands(dFocus, radius, uniforms.time);
+        let s = streakStrands(dAspect, radius, uniforms.time);
         c += vec3f(1.05, 0.88, 0.66) * s * streak * 0.14;
     }
 
@@ -227,10 +277,14 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // lifts toward mid grey and the whole frame goes flat and milky,
         // which on bright sand is indistinguishable from "the shader is wrong".
         var v = agx(c);
-        // A little more saturation back than the snow grade used. Sand and
-        // spice chroma carry the desert read, and AgX takes more of it away
-        // in the highlights than this scene can spare.
-        v = agxLook(v, 1.18);
+        // Saturation back, shaped by luminance. Midtones carry the sand and
+        // spice chroma the whole look rests on, so they get the strongest
+        // push. Highlights ease off so the sun and bright crests roll
+        // toward clean white, and deep shadows ease off so trench shade
+        // stays umber instead of turning rusty.
+        let vl = dot(v, vec3f(0.2126, 0.7152, 0.0722));
+        let sat = 1.08 + 0.16 * (1.0 - abs(vl * 2.0 - 1.0));
+        v = agxLook(v, sat);
         mapped = pow(max(AGX_OUT * v, vec3f(0.0)), vec3f(2.2));
     } else if (uniforms.mode < 1.5) {
         // The Narkowicz fit is already display-linear.
@@ -239,46 +293,72 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         mapped = clamp(c, vec3f(0.0), vec3f(1.0));
     }
 
-    // Split tone, in display-linear after the curve. Shadows lean toward warm
-    // umber and highlights toward pale gold, both multiplicative so true
-    // black stays black and the grade never lifts the frame into milk.
+    // Split tone, in display-linear after the curve. Shadows lean toward
+    // warm umber, midtones toward gold, highlights toward pale gold, all
+    // multiplicative so this step adds no milk of its own. The
+    // midtone step is where dune faces live, and it is kept the gentlest
+    // of the three so sand colour stays believable.
     if (uniforms.warmGrade > 0.001) {
         let l = dot(mapped, vec3f(0.2126, 0.7152, 0.0722));
         let shadowW = (1.0 - l) * (1.0 - l);
+        let midW = 4.0 * l * (1.0 - l);
         let highW = l * l;
         mapped *= mix(vec3f(1.0), vec3f(1.05, 0.99, 0.90),
                       shadowW * uniforms.warmGrade);
+        mapped *= mix(vec3f(1.0), vec3f(1.025, 1.0, 0.965),
+                      midW * uniforms.warmGrade);
         mapped *= mix(vec3f(1.0), vec3f(1.03, 1.0, 0.94),
                       highW * uniforms.warmGrade);
     }
 
     // Vignette with warm corners. A neutral grey corner on a bright desert
     // frame reads as dirt on the lens, so the falloff darkens blue hardest
-    // and red least, like heat haze closing in. Speed deepens it a little,
-    // which sells the tunnel feel while riding flat out. The centre half of
-    // the frame stays untouched so the worm and the route ahead stay clean.
-    let vigAmt = uniforms.vignette + uniforms.speedStreak * 0.12;
+    // and red least, like heat haze closing in. The falloff is circular on
+    // screen through the aspect-correct radius above, so on a wide frame
+    // the sides and corners close in while sky and foreground stay open.
+    // Speed deepens it and pulls the edge inward, which sells the tunnel
+    // feel while riding flat out. The centre of the frame stays untouched
+    // so the worm and the route ahead stay clean.
+    let vigAmt = (uniforms.vignette + uniforms.speedStreak * 0.10) * 1.3;
     if (vigAmt > 0.001) {
-        let d = length(input.vUV - vec2f(0.5)) * 1.414;
-        let corner = smoothstep(0.45, 1.25, d);
-        mapped *= mix(vec3f(1.0), vec3f(0.62, 0.47, 0.38), corner * vigAmt);
+        let edge = 0.52 - uniforms.speedStreak * 0.08;
+        let corner = pow(smoothstep(edge, 1.18, radius), 1.35);
+        mapped *= mix(vec3f(1.0), vec3f(0.58, 0.44, 0.35),
+                      clamp(corner * vigAmt, 0.0, 1.0));
     }
 
     var outCol = linearToSrgb(mapped);
 
-    // Grain, added after the encode. Weighted by luminance the film way:
-    // strongest in shadows and mids, gentle in highlights, so bright sand and
-    // sky stay clean while the worm shadow and trench walls get texture.
-    // Slightly warm, matching the grade. It also dithers the sky gradient,
-    // which is where banding would show first on a desert frame.
+    // Warm print lift. A film print never reaches true black, and a whisper
+    // of warm floor under the shadows keeps trench shade and the worm
+    // underside from crushing into a hole on a bright frame. About two
+    // code values at full warm grade, scaled down with the grade slider.
+    let lift = mix(0.35, 1.0, uniforms.warmGrade);
+    outCol = outCol * (1.0 - 0.012 * lift)
+           + vec3f(0.010, 0.008, 0.006) * lift;
+
+    // Grain, added after the encode. Sized in real pixels through invRes,
+    // so it holds its scale from a small window to a 4K frame. The seed
+    // steps at 24 frames a second, the film cadence, which reads as grain
+    // where a fresh pattern every display frame reads as video noise.
+    // Weighted by luminance the film way, strongest through the midtones
+    // and still present in bright sky, where it doubles as dither against
+    // gradient banding. A third of the pattern decorrelates per channel,
+    // the dye-cloud look of colour film, and the whole effect eases back
+    // at speed where streaks and chromatic edge already carry the motion.
     if (uniforms.grainAmount > 0.0001) {
-        let n = fract(sin(dot(input.vUV * vec2f(1920.0, 1080.0)
-                + vec2f(uniforms.time * 91.7, uniforms.time * 43.3),
-                vec2f(12.9898, 78.233))) * 43758.5453);
+        let px = input.vUV / uniforms.invRes;
+        let seed = floor(mod(uniforms.time, 10.667) * 24.0);
+        let gp = px + vec2f(seed * 17.13, seed * 9.71);
+        let n = grainHash(gp);
+        let nr = grainHash(gp + vec2f(19.19, 7.31));
+        let nb = grainHash(gp + vec2f(7.31, 19.19));
+        let grain = mix(vec3f(n), vec3f(nr, n, nb), 0.35) - 0.5;
         let gl = dot(outCol, vec3f(0.2126, 0.7152, 0.0722));
-        let weight = mix(1.15, 0.35, smoothstep(0.15, 0.85, gl));
-        outCol += vec3f(1.0, 0.94, 0.86) * (n - 0.5)
-                * uniforms.grainAmount * weight;
+        let weight = 0.45 + 0.85 * 4.0 * gl * (1.0 - gl);
+        let speedFade = 1.0 - uniforms.speedStreak * 0.35;
+        outCol += vec3f(1.0, 0.95, 0.88) * grain
+                * uniforms.grainAmount * weight * speedFade;
     }
 
     fragmentOutputs.color = vec4f(outCol, 1.0);

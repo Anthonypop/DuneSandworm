@@ -40,6 +40,7 @@ export class Crystallize {
         this.z = 0;
         this._planted = 0;
         this._seed = 0;
+        this._flash = 0;
     }
 
     /** @param {number} x @param {number} y @param {number} z ground target */
@@ -50,6 +51,7 @@ export class Crystallize {
         this.t = 0;
         this._planted = 0;
         this._seed = Math.random() * 1000;
+        this._flash = 0;
         this.active = true;
 
         // The spice stain goes down immediately, under where the formation will be, so
@@ -82,7 +84,12 @@ export class Crystallize {
         while (this._planted < want) {
             this._plantOne(this._planted);
             this._planted++;
+            // Each shard breaking the surface kicks the light. Thirty four
+            // small kicks over the planting window read as the ground
+            // sparking where crystal comes through.
+            this._flash = Math.min(1, this._flash + 0.55);
         }
+        this._flash *= Math.exp(-dt * 7.0);
 
         // ---- light ---------------------------------------------------------
         // Bright spice orange while it is forming, then a low ember that lasts as
@@ -92,15 +99,20 @@ export class Crystallize {
         // formation looking like it was pasted on.
         const form = 1 - smooth01((this.t - PLANT_TIME) / 0.9);
         const ember = 0.10 + 0.06 * Math.sin(this.t * 1.7);
-        const k = 0.35 + 12.0 * form;
+        // Ember tail: after forming, the cluster keeps a low caustic glow on
+        // the sand around it for several seconds, decaying away so the shared
+        // four light pool frees up for the next cast. The standing shards
+        // carry their own glow in the crystal shader after that.
+        const tail = Math.exp(-Math.max(0, this.t - PLANT_TIME - 0.9) / 2.6);
+        const k = 0.35 + 12.0 * form + 5.5 * this._flash + 2.6 * tail;
         ctx.lights.add(this.x, this.y + 0.55, this.z, 7.5, 1.0, 0.50, 0.12, k * (1 + ember));
 
         // ---- amber dust ----------------------------------------------------
         if (this.t < PLANT_TIME + 0.4) this._dust(dt);
 
-        // The spell itself is done once the last shard is in; the crystals age
-        // on their own clock from there.
-        if (this.t > PLANT_TIME + 1.6) this.active = false;
+        // The spell stays alive while its ember tail burns, then hands over.
+        // The crystals age on their own clock from there.
+        if (this.t > PLANT_TIME + 7.5) this.active = false;
     }
 
     /**
@@ -124,7 +136,7 @@ export class Crystallize {
         // Tall in the middle, low at the edges, with enough scatter that the
         // envelope is not a readable cone.
         //
-        // The centre shards are chest height on the character, deliberately ,
+        // The centre shards are chest height on the character, deliberately,
         // a knee-height cluster is something the player walks past. Scale is the
         // cheapest drama there is.
         const scale = (1 - n01 * 0.58) * (0.6 + Math.random() * 0.8);
@@ -171,8 +183,27 @@ export class Crystallize {
                 Math.sin(a) * (0.6 + Math.random() * 1.4),
                 0.012 + Math.random() * 0.020,
                 0.7 + Math.random() * 0.9,
-                Math.random() < 0.4 ? 1 : 0,
+                Math.random() < 0.55 ? 1 : 0,
                 2.4
+            );
+        }
+        // Rising amber motes over the centre, slow and high drag. They catch
+        // the forming light and mark where the cluster heart is.
+        const motes = ((26 * ctx.sprayScale) * dt) | 0;
+        for (let k = 0; k < motes; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const r = Math.random() * 0.9;
+            sp.emit(
+                this.x + Math.cos(a) * r,
+                this.y + 0.15 + Math.random() * 0.8,
+                this.z + Math.sin(a) * r,
+                Math.cos(a) * 0.25,
+                0.55 + Math.random() * 0.8,
+                Math.sin(a) * 0.25,
+                0.010 + Math.random() * 0.018,
+                1.4 + Math.random() * 1.2,
+                1,
+                3.4
             );
         }
     }

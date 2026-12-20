@@ -1,5 +1,7 @@
 /**
  * Touch controls for SANDWORM. Employee 25, Mobile and Touch Check.
+ * Round 2: desert glass rings, glyph plus word labels, named ability
+ * button with cycle dots, safe area floors, small screen sizing.
  *
  * On-screen buttons: steer left, steer right, boost, brake, breach, and one
  * ability button that cycles 1 to 5. The buttons appear only on touch
@@ -46,6 +48,15 @@ export function isTouchDevice() {
 
 const STYLE_ID = "sw-touch-style";
 
+const ABILITY_NAMES = [
+    "Sand Sweep",
+    "Spice Ribbon",
+    "Spice Bloom",
+    "Crystal Shards",
+    "Sand Vortex",
+];
+const ABILITY_SHORT = ["Sweep", "Ribbon", "Bloom", "Shards", "Vortex"];
+
 const CSS = `
 .sw-touch {
     position: fixed;
@@ -60,16 +71,18 @@ const CSS = `
 }
 .sw-touch-cluster {
     position: absolute;
-    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    /* Safe area: clear the home indicator and rounded corners on every
+       phone, with a floor so plain screens keep the same breathing room. */
+    bottom: max(18px, calc(10px + env(safe-area-inset-bottom, 0px)));
     display: flex;
     gap: 14px;
 }
 .sw-touch-left {
-    left: calc(18px + env(safe-area-inset-left, 0px));
+    left: max(18px, calc(10px + env(safe-area-inset-left, 0px)));
     align-items: flex-end;
 }
 .sw-touch-right {
-    right: calc(18px + env(safe-area-inset-right, 0px));
+    right: max(18px, calc(10px + env(safe-area-inset-right, 0px)));
     display: grid;
     grid-template-columns: repeat(2, auto);
     gap: 12px;
@@ -77,40 +90,127 @@ const CSS = `
 .sw-touch-btn {
     pointer-events: auto;
     touch-action: none;
-    min-width: 72px;
-    min-height: 72px;
-    padding: 10px 14px;
-    border: 1px solid rgba(232, 213, 183, 0.65);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 78px;
+    height: 78px;
+    padding: 8px 6px;
+    border: 1px solid rgba(232, 213, 176, 0.55);
     border-radius: 50%;
-    background: rgba(26, 20, 14, 0.42);
-    color: #e8d5b7;
+    /* Desert glass: warm ink centre, darker rim, thin inner rule ring. */
+    background: radial-gradient(
+        circle at 50% 34%,
+        rgba(59, 37, 18, 0.52),
+        rgba(22, 14, 8, 0.60) 72%
+    );
+    box-shadow:
+        inset 0 0 0 3px rgba(22, 14, 8, 0.30),
+        inset 0 0 0 4px rgba(232, 213, 176, 0.26),
+        0 6px 18px rgba(10, 6, 2, 0.45);
+    -webkit-backdrop-filter: blur(3px) saturate(1.15);
+    backdrop-filter: blur(3px) saturate(1.15);
+    color: #f2e3c2;
     font-family: inherit;
-    font-size: 13px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
     text-align: center;
+    text-shadow: 0 1px 6px rgba(10, 6, 2, 0.85);
     cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease,
+        border-color 120ms ease, box-shadow 120ms ease;
+}
+.sw-touch-glyph {
+    font-size: 22px;
+    line-height: 1;
+    color: #ffbe78;
+}
+.sw-touch-label {
+    font-size: 11px;
+    line-height: 1.15;
+    letter-spacing: 0.20em;
+    text-indent: 0.20em;
+    text-transform: uppercase;
 }
 .sw-touch-btn .sw-touch-sub {
     display: block;
+    font-size: 11px;
+    line-height: 1.15;
+    letter-spacing: 0.10em;
+    text-indent: 0.10em;
+    text-transform: uppercase;
+    color: #ff9a3d;
+    white-space: nowrap;
+}
+.sw-touch-dots {
+    display: flex;
+    gap: 4px;
     margin-top: 3px;
-    font-size: 17px;
-    letter-spacing: 0.08em;
-    color: #ff8a3d;
+}
+.sw-touch-dots i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    border: 1px solid rgba(232, 213, 176, 0.65);
+}
+.sw-touch-dots i.sw-touch-dot-on {
+    background: #f07818;
+    border-color: #ffbe78;
+    box-shadow: 0 0 6px rgba(240, 120, 24, 0.9);
 }
 .sw-touch-btn.sw-touch-on {
-    background: rgba(232, 106, 23, 0.78);
-    border-color: #ffb37a;
+    background: radial-gradient(
+        circle at 50% 34%,
+        rgba(255, 154, 61, 0.92),
+        rgba(196, 82, 12, 0.88) 74%
+    );
+    border-color: #ffbe78;
+    box-shadow:
+        inset 0 0 0 3px rgba(120, 48, 4, 0.35),
+        inset 0 0 0 4px rgba(255, 227, 194, 0.55),
+        0 0 24px rgba(240, 120, 24, 0.55),
+        0 6px 18px rgba(10, 6, 2, 0.45);
     color: #fff4e2;
+    transform: scale(0.95);
 }
+.sw-touch-btn.sw-touch-on .sw-touch-glyph,
 .sw-touch-btn.sw-touch-on .sw-touch-sub {
     color: #fff4e2;
 }
+.sw-touch-btn:focus-visible {
+    outline: 2px solid #f07818;
+    outline-offset: 3px;
+}
 .sw-touch-steer {
-    min-width: 84px;
-    min-height: 84px;
-    font-size: 26px;
-    letter-spacing: 0;
+    width: 88px;
+    height: 88px;
+}
+.sw-touch-steer .sw-touch-glyph {
+    font-size: 34px;
+}
+/* Short landscape phones: shrink the rings, keep every target past 60px. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .sw-touch-cluster {
+        bottom: max(12px, calc(8px + env(safe-area-inset-bottom, 0px)));
+        gap: 10px;
+    }
+    .sw-touch-right { gap: 10px; }
+    .sw-touch-btn { width: 64px; height: 64px; }
+    .sw-touch-steer { width: 74px; height: 74px; }
+    .sw-touch-glyph { font-size: 18px; }
+    .sw-touch-steer .sw-touch-glyph { font-size: 28px; }
+    .sw-touch-label, .sw-touch-btn .sw-touch-sub { font-size: 10px; }
+}
+/* Narrow portrait phones: same idea, gentler step. */
+@media (max-width: 380px) {
+    .sw-touch-cluster { gap: 10px; }
+    .sw-touch-right { gap: 10px; }
+    .sw-touch-btn { width: 70px; height: 70px; }
+    .sw-touch-steer { width: 80px; height: 80px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .sw-touch-btn { transition: none; }
+    .sw-touch-btn.sw-touch-on { transform: none; }
 }
 `;
 
@@ -146,6 +246,7 @@ export class TouchControls {
 
         this._root = null;
         this._abilitySub = null;
+        this._abilityDots = null;
         this._buttons = Object.create(null);
         this._disposed = false;
         this._onFirstTouch = null;
@@ -289,6 +390,7 @@ export class TouchControls {
         this._root = null;
         this._buttons = Object.create(null);
         this._abilitySub = null;
+        this._abilityDots = null;
     }
 
     _mountWhenReady() {
@@ -325,31 +427,41 @@ export class TouchControls {
         const leftCluster = document.createElement("div");
         leftCluster.className = "sw-touch-cluster sw-touch-left";
         leftCluster.appendChild(
-            this._makeButton("left", "‹", null, "Steer left", true)
+            this._makeButton("left", "\u2039", "Left", "Steer left", true)
         );
         leftCluster.appendChild(
-            this._makeButton("right", "›", null, "Steer right", true)
+            this._makeButton("right", "\u203a", "Right", "Steer right", true)
         );
 
         const rightCluster = document.createElement("div");
         rightCluster.className = "sw-touch-cluster sw-touch-right";
         rightCluster.appendChild(
-            this._makeButton("boost", "Boost", null, "Boost", false)
+            this._makeButton("boost", "\u00bb", "Boost", "Boost", false)
         );
         rightCluster.appendChild(
-            this._makeButton("breach", "Breach", null, "Breach", false)
+            this._makeButton("breach", "\u2191", "Breach", "Breach", false)
         );
         rightCluster.appendChild(
-            this._makeButton("brake", "Brake", null, "Brake", false)
+            this._makeButton("brake", "\u25bc", "Brake", "Brake", false)
         );
         const ability = this._makeButton(
             "ability",
+            "\u2726",
             "Ability",
-            String(this._nextAbility),
-            "Cast ability, cycles 1 to 5",
-            false
+            "",
+            false,
+            ""
         );
         this._abilitySub = ability.querySelector(".sw-touch-sub");
+        const dots = document.createElement("span");
+        dots.className = "sw-touch-dots";
+        dots.setAttribute("aria-hidden", "true");
+        for (let i = 0; i < ABILITY_NAMES.length; i++) {
+            dots.appendChild(document.createElement("i"));
+        }
+        ability.appendChild(dots);
+        this._abilityDots = dots;
+        this._refreshAbility();
         rightCluster.appendChild(ability);
 
         root.appendChild(leftCluster);
@@ -367,14 +479,23 @@ export class TouchControls {
         document.addEventListener("visibilitychange", this._onVisibility);
     }
 
-    _makeButton(name, label, sub, ariaLabel, steer) {
+    _makeButton(name, glyph, label, ariaLabel, steer, sub) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = steer ? "sw-touch-btn sw-touch-steer" : "sw-touch-btn";
         btn.tabIndex = -1;
         btn.setAttribute("aria-label", ariaLabel);
-        btn.textContent = label;
-        if (sub !== null) {
+        btn.setAttribute("aria-pressed", "false");
+        const glyphEl = document.createElement("span");
+        glyphEl.className = "sw-touch-glyph";
+        glyphEl.setAttribute("aria-hidden", "true");
+        glyphEl.textContent = glyph;
+        btn.appendChild(glyphEl);
+        const labelEl = document.createElement("span");
+        labelEl.className = "sw-touch-label";
+        labelEl.textContent = label;
+        btn.appendChild(labelEl);
+        if (sub !== undefined) {
             const subEl = document.createElement("span");
             subEl.className = "sw-touch-sub";
             subEl.textContent = sub;
@@ -394,6 +515,7 @@ export class TouchControls {
             const fresh = !set.has(e.pointerId);
             set.add(e.pointerId);
             btn.classList.add("sw-touch-on");
+            btn.setAttribute("aria-pressed", "true");
             if (!fresh) return;
             if (name === "breach") {
                 this._pendingBreach += 1;
@@ -408,6 +530,7 @@ export class TouchControls {
             this._pointers[name].delete(e.pointerId);
             if (this._pointers[name].size === 0) {
                 btn.classList.remove("sw-touch-on");
+                btn.setAttribute("aria-pressed", "false");
                 if (name === "ability") this._ribbonReleased = true;
             }
         };
@@ -427,8 +550,27 @@ export class TouchControls {
             this._ribbonMinFrames = 3;
         }
         this._nextAbility = (ability % 5) + 1;
+        this._refreshAbility();
+    }
+
+    /** Paint the next ability name, cycle dots, and screen reader label. */
+    _refreshAbility() {
+        const n = this._nextAbility;
         if (this._abilitySub) {
-            this._abilitySub.textContent = String(this._nextAbility);
+            this._abilitySub.textContent = n + " " + ABILITY_SHORT[n - 1];
+        }
+        const btn = this._buttons.ability;
+        if (btn) {
+            btn.setAttribute(
+                "aria-label",
+                "Cast " + ABILITY_NAMES[n - 1] + ", ability " + n + " of 5"
+            );
+        }
+        if (this._abilityDots) {
+            const dots = this._abilityDots.children;
+            for (let i = 0; i < dots.length; i++) {
+                dots[i].classList.toggle("sw-touch-dot-on", i === n - 1);
+            }
         }
     }
 
@@ -436,6 +578,7 @@ export class TouchControls {
         for (const name in this._pointers) this._pointers[name].clear();
         for (const name in this._buttons) {
             this._buttons[name].classList.remove("sw-touch-on");
+            this._buttons[name].setAttribute("aria-pressed", "false");
         }
         this._pendingBreach = 0;
         this._spellQueue.length = 0;

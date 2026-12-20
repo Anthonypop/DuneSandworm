@@ -122,16 +122,23 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         (0.16 + 0.42 * (1.0 - input.vHeight01)) * (0.7 + 2.0 * (1.0 - NdotV)),
         0.02, 1.4
     );
-    let transmit = exp(-AMBER_ABSORB * path);
+    // Per shard tint from the seed: some shards run deep red amber, some pale
+    // honey. One cluster, several stones, zero extra data.
+    let tintK = 0.78 + 0.55 * fract(input.vSeed * 7.31);
+    let transmit = exp(-AMBER_ABSORB * path * tintK);
 
     // ---- refraction, with dispersion ---------------------------------------
     // Same construction as the spell stream: the sky LUT holds both the sky
     // and the warm sand bounce, so one lookup along the refracted ray is a
     // good estimate of what is behind the crystal in any direction.
     let mirror = reflect(-V, N);
-    let rr = refract(-V, N, 1.0 / 1.3050);
-    let rg = refract(-V, N, 1.0 / 1.3090);
-    let rb = refract(-V, N, 1.0 / 1.3170);
+    // Amber bends light harder than ice ever did. The wider index spread
+    // throws a visible colour fringe along facet edges against bright sand,
+    // which is the cheapest refraction cue there is: the eye reads the fringe
+    // as bent light even where the bent image itself is plain dune.
+    let rr = refract(-V, N, 1.0 / 1.3380);
+    let rg = refract(-V, N, 1.0 / 1.3560);
+    let rb = refract(-V, N, 1.0 / 1.3780);
     let dr = select(mirror, rr, dot(rr, rr) > 0.5);
     let dg = select(mirror, rg, dot(rg, rg) > 0.5);
     let db = select(mirror, rb, dot(rb, rb) > 0.5);
@@ -158,6 +165,20 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     color += shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity * INV_PI
            * deepTint * 0.9;
 
+    // ---- inclusions and internal caustics -----------------------------------
+    // Amber is full of trapped grains and flow bands. Two cheap terms fake
+    // both. Ridged noise gives bright internal bands that shift across a
+    // facet as the eye moves, the way caustic light crawls inside a real
+    // stone. A hashed cell sparkle gives hard pinpoints that switch on and
+    // off with view angle. Both ride the through light, so a backlit shard
+    // glitters and a frontlit shard stays calm. One noise3 call, one hash.
+    let flow = noise3(world * 9.0 + vec3f(input.vSeed * 23.0, world.y * 2.0, input.vSeed * 11.0));
+    let band = pow(clamp(1.0 - abs(flow), 0.0, 1.0), 6.0);
+    let cell = hash33(floor(world * 46.0) + input.vSeed * 57.0);
+    let twinkle = smoothstep(0.86, 0.99, cell.x) * pow(clamp(dot(V, normalize(vec3f(cell.y - 0.5, cell.z - 0.5, 0.35))), 0.0, 1.0), 6.0);
+    let innerLight = clamp(through * 1.4 + max(NdotL, 0.0) * 0.35, 0.0, 1.2) * mix(0.3, 1.0, shadow);
+    color += sun * deepTint * (band * 0.16 + twinkle * 0.55) * innerLight * (1.0 - crust);
+
     // ---- sandy skin ---------------------------------------------------------
     if (crust > 0.002) {
         let fa = vec3f(0.82, 0.57, 0.30);
@@ -165,6 +186,11 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         fc += fa * INV_PI * shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
         fc += snowSubsurface(N, L, V, sun, 0.4, uniforms.sssStrength, 1.3)
             * fa * mix(0.4, 1.0, shadow);
+        // Caustic pool where sun leaves the shard and lands on its own sandy
+        // foot. Bright amber threads on the crust sell the refraction story
+        // at ground level, where the eye checks whether a thing belongs.
+        let pool = pow(clamp(1.0 - abs(noise2(world.xz * 21.0 + input.vSeed * 31.0)), 0.0, 1.0), 5.0);
+        fc += sun * vec3f(1.0, 0.52, 0.14) * pool * max(NdotL, 0.0) * shadow * 0.30;
         color = mix(color, fc, crust * 0.9);
     }
 
@@ -198,6 +224,17 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         );
     }
 
+    // ---- growth glow and sun rim --------------------------------------------
+    // A shard still spearing up (or sinking away) runs hot at the tip, spice
+    // bright, cooling as it settles. Standing shards carry zero of this, so
+    // the glow always means the stone is moving. The rim term is a thin
+    // amber edge where sun grazes the silhouette.
+    let moving = clamp(1.0 - input.vGrowth, 0.0, 1.0);
+    let tipGlow = moving * moving * smoothstep(0.35, 1.0, input.vHeight01);
+    color += vec3f(1.0, 0.42, 0.08) * tipGlow * 1.35 * (1.0 - crust);
+    let rim = pow(1.0 - NdotV, 3.0) * clamp(NdotL * 0.5 + 0.5, 0.0, 1.0);
+    color += sun * vec3f(1.0, 0.55, 0.18) * rim * shadow * 0.10 * (1.0 - crust);
+
     color = applyAerial(
         color, uniforms.cameraPos, world, -V, L,
         skyLUT, skyLUTSampler, sun,
@@ -218,7 +255,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // The floor is high enough that a crystal never disappears against the field
     // behind it.
     let alpha = clamp(
-        0.46 + 0.34 * (1.0 - exp(-path * 2.2)) + 0.26 * (1.0 - NdotV) + crust * 0.55,
+        0.44 + 0.34 * (1.0 - exp(-path * 2.2)) + 0.26 * (1.0 - NdotV) + crust * 0.55
+        - 0.14 * smoothstep(0.72, 1.0, input.vHeight01) * NdotV,
         0.0, 1.0
     );
     fragmentOutputs.color = vec4f(color, alpha);

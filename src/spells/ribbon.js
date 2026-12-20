@@ -18,9 +18,10 @@
  * straight line. A slow Lissajous in the camera's own right/up plane means
  * the pattern is always broadside to the viewer however the rider is standing.
  *
- * Colour note: the tube body itself is shaded by the shared strand shader
- * (src/shaders/water.fragment.wgsl, Employee 15). This file owns the spice
- * glow light colour and the spice density value passed to setParams.
+ * Colour note: the tube body is shaded by the shared strand shader
+ * (src/shaders/water.fragment.wgsl). Round 2 gave the ribbon a pulsing
+ * emissive core there, gated on thin radius plus low sand load. This file
+ * owns the matching glow light pulse and the density value in setParams.
  */
 
 import { PROFILE_TUBE, STRAND_COLS } from "./waterBody.js";
@@ -36,12 +37,12 @@ export const SPELL_LABEL = "Spice Ribbon";
 const SPICE_LIGHT = [1.0, 0.42, 0.10];
 
 /**
- * Spice density for the shared strand shader (its milkiness slot). Mid-high,
- * so the stream reads as dense glowing spice with some translucency left for
- * the shader's through-scatter. The shader blends toward its spice albedo as
- * this rises toward 1.
+ * Spice density for the shared strand shader (its milkiness slot). Kept low
+ * so the stream stays translucent and the shader emissive core gate (thin
+ * tube, low sand load) opens fully. Raising this toward sand load values
+ * turns the ribbon matte and closes the glow.
  */
-const SPICE_DENSITY = 0.52;
+const SPICE_DENSITY = 0.38;
 
 /** Live spine samples. Capped by the strand table's width. */
 const SAMPLES = 46;
@@ -623,7 +624,7 @@ export class Ribbon {
             // air; again wherever it is dragging on the ground; and again
             // wherever the body is stretched thin, where a stream tears.
             const dust = clamp01(
-                (1 - smooth01(u / 0.16)) * 0.55 +
+                (1 - smooth01(u / 0.16)) * 0.75 +
                 ground * 0.5 +
                 (1 - stretch) * 0.45
             );
@@ -643,13 +644,16 @@ export class Ribbon {
         water.setParams(s, PROFILE_TUBE, SPICE_DENSITY, clamp01(this.blend * 1.3), n);
 
         // Spice glows. One orange light at the tip, scaled by blend so it
-        // fades in with the stream and dies as the tail drains. It throws
-        // warm light onto the sand under the figure-eight and sells the
-        // ribbon as a stream of spice, lit from inside.
+        // fades in with the stream and dies as the tail drains. Intensity
+        // breathes on the same 3.4 rad/s swell the shader emissive uses, so
+        // the light thrown on the sand pulses with the ribbon core. Thrown
+        // flight burns hotter, matching the head boost in the shader.
+        const breath = 0.84 + 0.28 * Math.sin(ctx.time * 3.4);
+        const thrownBoost = this.thrown && !this._impacted ? 1.45 : 1.0;
         ctx.lights.add(
             this.tipX, this.tipY, this.tipZ,
-            6.5, SPICE_LIGHT[0], SPICE_LIGHT[1], SPICE_LIGHT[2],
-            7.0 * this.blend
+            7.0, SPICE_LIGHT[0], SPICE_LIGHT[1], SPICE_LIGHT[2],
+            8.5 * this.blend * breath * thrownBoost
         );
     }
 

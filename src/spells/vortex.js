@@ -104,9 +104,12 @@ export class Vortex {
         this._strip(dt, env);
         this._grains(dt, env);
 
+        // Light pulses at three times the spin rate, once per helix passing
+        // the eye line, so the glow itself rotates with the column.
+        const pulse = 0.84 + 0.16 * Math.sin(this.spin * 3.0);
         ctx.lights.add(
             this.x, ctx.terrain.heightAt(this.x, this.z) + 1.3, this.z,
-            9.0, 1.0, 0.55, 0.16, 10.0 * env
+            9.0, 1.0, 0.55 - 0.10 * env, 0.16, 11.0 * env * pulse
         );
     }
 
@@ -135,7 +138,12 @@ export class Vortex {
                 // Wide at the bottom where it is picking sand up, narrower and
                 // faster at the top. Not a cone: the waist is what makes it read
                 // as a vortex rather than as a party hat.
-                const r = (2.55 - 1.15 * h) * (0.78 + 0.34 * bell(clamp01(h * 1.2)));
+                // Slow radius breathing per helix, phase split, so the three
+                // strands swell and pinch out of step and the column reads as
+                // turbulent air carrying sand. One slow term only, inside the
+                // sample rate the spine can carry.
+                const breathe = 1 + 0.07 * Math.sin(h * 4.2 - ctx.time * 2.6 + hIdx * 2.1);
+                const r = (2.55 - 1.15 * h) * (0.78 + 0.34 * bell(clamp01(h * 1.2))) * breathe;
 
                 const x = this.x + Math.cos(ang) * r;
                 const z = this.z + Math.sin(ang) * r;
@@ -182,7 +190,9 @@ export class Vortex {
                 water.column(
                     s, c, x, y, z, rad,
                     rx, ry, rz, ctx.time * 0.7 + hIdx * 2.1,
-                    dist, u, 0.22 + 0.3 * (1 - h), 1
+                    // Spice froth where the sand grinds at the base and where
+                    // it tears apart at the top, calmer through the waist.
+                    dist, u, 0.16 + 0.42 * (1 - h) * (1 - h) + 0.34 * h * h * h, 1
                 );
 
                 px = x; py = y; pz = z;
@@ -192,7 +202,10 @@ export class Vortex {
             // amount of transparency left is what lets the far side of the
             // column show through the near side, which is most of what makes it
             // read as a rotating volume.
-            water.setParams(s, PROFILE_TUBE, 0.88, clamp01(env * 1.3), COLS);
+            // Dust load waves along each strand on its own phase, so density
+            // surges travel around the column instead of sitting still.
+            const milk = 0.84 + 0.10 * Math.sin(ctx.time * 1.9 + hIdx * 2.1);
+            water.setParams(s, PROFILE_TUBE, milk, clamp01(env * 1.3), COLS);
         }
     }
 
@@ -282,6 +295,13 @@ export class Vortex {
             const vx = -sn * speed;
             const vz = cs * speed;
 
+            // Identity split: most grains are matte dust, a slice near the
+            // base are bigger thrown clods, and a thin slice everywhere are
+            // glinting spice crystals riding the same spiral. Three sizes of
+            // thing in one column is what separates a dust devil from fog.
+            const roll = Math.random();
+            const clod = roll < 0.14 * (1 - h);
+            const glint = !clod && roll > 0.86;
             sp.emit(
                 this.x + cs * r,
                 groundY + TOP * h * env + 0.06 + Math.random() * 0.2,
@@ -289,12 +309,40 @@ export class Vortex {
                 vx + cs * (Math.random() - 0.6) * 1.2,
                 1.4 + Math.random() * 3.4 + (1 - h) * 2.5,
                 vz + sn * (Math.random() - 0.6) * 1.2,
-                0.028 + Math.random() * 0.062,
+                clod ? 0.075 + Math.random() * 0.07
+                    : glint ? 0.014 + Math.random() * 0.02
+                    : 0.028 + Math.random() * 0.062,
                 0.30 + Math.random() * 0.26,
-                0,
+                clod || glint ? 1 : 0,
                 // Low drag, short life: it holds the launch velocity for the
                 // whole of its life, which is what keeps it on the spiral.
                 0.9
+            );
+        }
+
+        // Ground skirt: a low wide sheet of dust racing outward along the
+        // stripping ring, tangential first, outward second. The helices show
+        // sand going up. The skirt shows where it came from, and it hides
+        // the seam between column and dune.
+        const skirt = Math.min(70, (count * 0.28) | 0);
+        for (let k = 0; k < skirt; k++) {
+            const a = Math.random() * Math.PI * 2 + this.spin;
+            const r = this.ring * (0.75 + Math.random() * 0.55);
+            const cs = Math.cos(a);
+            const sn = Math.sin(a);
+            const tang = 5.5 + Math.random() * 3.5;
+            const out = 1.2 + Math.random() * 2.4;
+            sp.emit(
+                this.x + cs * r,
+                groundY + 0.05 + Math.random() * 0.35,
+                this.z + sn * r,
+                -sn * tang + cs * out,
+                0.25 + Math.random() * 0.9,
+                cs * tang + sn * out,
+                0.05 + Math.random() * 0.09,
+                0.45 + Math.random() * 0.4,
+                0,
+                1.6
             );
         }
     }
