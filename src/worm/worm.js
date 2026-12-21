@@ -16,6 +16,7 @@ import {
 
 const STATIONS = 96;
 const WORM_CASCADES = 2;
+const RIDE_ARCS = [3, 10, 18, 28];
 export const WORM_SHADOW = true; // Step 7b
 export const WORM_PREPASS = true; // Step 7c
 const _splits = new Vector4();
@@ -48,7 +49,7 @@ export class Sandworm {
     this.prepassMat = null;
     this._time = 0; this._mouth = 0; this._seeded = false; this._warned = false;
     this._emerge = 0; // 0 underground hidden, 1 fully riding. Surf-gated.
-    this._speed01 = 0; this._lean = 0; this.spray = null; this._sprayAcc = 0;
+    this._speed01 = 0; this._lean = 0; this.spray = null; this._sprayAcc = 0; this._kickAcc = 0;
     this._camPos = new Vector3();
     this.deform = terrain && terrain.deform ? terrain.deform : null;
     this._stations = new Float32Array(STATIONS * 3);
@@ -448,17 +449,26 @@ export class Sandworm {
     return pushed;
   }
 
+  _brush(f, x, z, r, dep, berm, comp, yaw, elong, edge) {
+    if (
+      !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r) ||
+      !Number.isFinite(dep) || !Number.isFinite(berm)
+    ) return;
+    f.brush(x, z, r, dep, berm, comp, 0, yaw, elong, edge);
+    this._brushesLast++;
+  }
+
   // SAND REACTS, round 11 physics department. Every worm state writes
-  // brushes into the shared deformation buffer: buried bulge, breach
-  // sheets, riding trench with berms, tail sweep, dive collapse, feet
-  // kick. Budget: distance gated, at most about 22 brushes per stamp
-  // against the shared 96 brush frame cap.
+  // brushes into the shared deformation buffer: buried bulge, breach/dive
+  // sheets, riding trench with outer berms, and tail sweep.
+  // Budget: distance gated, peak <= 22 brushes per frame against 96 cap.
   _sandReact(dt, moved) {
     const f = this.deform, ch = this.controller;
     this._brushesLast = 0;
     if (!f || !Number.isFinite(dt) || dt <= 0) return;
     const fx = Math.sin(ch.facing), fz = Math.cos(ch.facing);
     const rx = fz, rz = -fx;
+    const headYaw = Math.atan2(fz, fx);
     const emergeRate = (this._emerge - this._prevEmerge) / dt;
     this._prevEmerge = this._emerge;
     this._sandOwed += moved;
@@ -466,70 +476,66 @@ export class Sandworm {
     if (this._sandOwed < 0.85 && !timed) return;
     const k = Math.min(Math.max(this._sandOwed, timed ? dt * Math.max(ch.speed, 2) : 0), 1.4);
     this._sandOwed = 0;
-    const B = (x, z, r, dep, berm, comp, yaw, elong, edge) => {
-      if (![x, z, r, dep, berm].every(Number.isFinite)) return;
-      f.brush(x, z, r, dep, berm, comp, 0, yaw, elong, edge);
-      this._brushesLast++;
-    };
-    const yaw = ch.facing;
-    if (this._emerge < 0.92) {
-      // Buried bulge and ripple wake ahead of emergence: negative depth
-      // raises sand, berm throws the displaced mass to the rim.
+
+    // 1. Buried bulge ahead of head (3 brushes)
+    if (this._emerge < 0.85) {
       const bx = ch.position.x + fx * 17, bz = ch.position.z + fz * 17;
-      const bulge = 0.16 * k * (0.4 + this._emerge);
-      B(bx, bz, 3.4, -bulge, bulge * 0.8, 0.2 * k, yaw, 1.9, 0.9);
-      B(bx - rx * 3.6, bz - rz * 3.6, 1.5, 0, bulge * 0.9, 0, yaw, 2.2, 1);
-      B(bx + rx * 3.6, bz + rz * 3.6, 1.5, 0, bulge * 0.9, 0, yaw, 2.2, 1);
+      this._brush(f, bx, bz, 3.6, -0.38 * k, 0.30 * k, 0.2 * k, headYaw, 1.9, 0.9);
+      this._brush(f, bx - rx * 3.8, bz - rz * 3.8, 1.8, 0, 0.32 * k, 0, headYaw, 2.2, 1.0);
+      this._brush(f, bx + rx * 3.8, bz + rz * 3.8, 1.8, 0, 0.32 * k, 0, headYaw, 2.2, 1.0);
     }
+
+    // 2. Breach / dive transition along rising/sinking body (4-5 brushes)
     if (Math.abs(emergeRate) > 0.05 && this._emerge > 0.03 && this._emerge < 0.99) {
-      // Breach sheets or dive collapse along the rising body, scaled by
-      // emergence speed. Dive gives sand back: negative depth fills.
       const rising = emergeRate > 0;
       const amp = Math.min(Math.abs(emergeRate), 1.6) * dt * 2.2;
-      for (let arc = 0; arc <= 30; arc += 6) {
+      for (let arc = 2; arc <= 26; arc += 8) {
         const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
-        const sx = this._stations[i*3], sz = this._stations[i*3+2];
-        if (rising) B(sx, sz, radiusAt(arc) * 1.05, 0.30 * amp, 0.42 * amp, 0.5 * amp, yaw, 1.5, 1);
-        else B(sx, sz, radiusAt(arc) * 1.05, -0.34 * amp, 0.10 * amp, -0.3 * amp, yaw, 1.5, 1);
+        const sx = this._stations[i * 3], sz = this._stations[i * 3 + 2];
+        const sdx = this._stationDir[i * 2], sdz = this._stationDir[i * 2 + 1];
+        const syaw = Math.atan2(sdz, sdx);
+        if (rising) this._brush(f, sx, sz, radiusAt(arc) * 1.05, 0.55 * amp, 0.65 * amp, 0.5 * amp, syaw, 1.5, 1.0);
+        else this._brush(f, sx, sz, radiusAt(arc) * 1.05, -0.78 * amp, 0.14 * amp, -0.3 * amp, syaw, 1.5, 1.0);
+      }
+      // On dive, avalanche loose sand back up to groundY under the dismounting
+      // rider so the rider steps onto filled sand instead of hovering over a deep pit.
+      if (!rising && this._emerge > 0.30) {
+        this._brush(f, ch.position.x, ch.position.z, 3.0, -0.90 * amp, 0.08 * amp, -0.4 * amp, headYaw, 1.5, 0.85);
       }
     }
-    if (this._emerge > 0.35 && ch.speed > 1.2) {
-      // Riding trench with berms along the body, outside berm heavier
-      // in a carve, tail sweep displacing sand sideways.
+
+    // 3. Riding trench + outer berms (12 brushes) + visible tail sweep (3 brushes)
+    // Pause digging once actively diving so dive-collapse refill restores ground level.
+    if (this._emerge > 0.35 && ch.speed > 1.2 && (ch.surfActive || emergeRate >= -0.05)) {
       const lean = this._lean;
-      for (let arc = 3; arc <= 48; arc += 5) {
+      const sideL = 0.5 + lean * 0.5, sideR = 0.5 - lean * 0.5;
+      const depthK = 0.85 * k * this._emerge * Math.min(1, ch.speed / 7);
+      for (let s = 0; s < RIDE_ARCS.length; s++) {
+        const arc = RIDE_ARCS[s];
         const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
-        const sx = this._stations[i*3], sz = this._stations[i*3+2];
+        const sx = this._stations[i * 3], sz = this._stations[i * 3 + 2];
+        const sdx = this._stationDir[i * 2], sdz = this._stationDir[i * 2 + 1];
+        const srx = sdz, srz = -sdx;
+        const syaw = Math.atan2(sdz, sdx);
         const rad = radiusAt(arc);
-        const syaw = Math.atan2(this._stationDir[i*2], this._stationDir[i*2+1]);
-        const depthK = 0.55 * k * this._emerge * Math.min(1, ch.speed / 7);
-        B(sx, sz, rad * 0.88, depthK, depthK * 0.55, 2.2 * k, syaw, 1.7, 0.7);
-        const off = rad + 0.85;
-        const sideL = 0.5 + lean * 0.5, sideR = 0.5 - lean * 0.5;
-        B(sx - rx * off, sz - rz * off, 1.05, 0, depthK * sideL * 1.5, 0, syaw, 1.9, 1);
-        B(sx + rx * off, sz + rz * off, 1.05, 0, depthK * sideR * 1.5, 0, syaw, 1.9, 1);
+        this._brush(f, sx, sz, rad * 0.88, depthK, depthK * 0.55, 2.2 * k, syaw, 1.7, 0.7);
+        const off = rad + 0.95;
+        this._brush(f, sx - srx * off, sz - srz * off, 1.15, 0, depthK * sideL * 1.85, 0, syaw, 1.9, 1.0);
+        this._brush(f, sx + srx * off, sz + srz * off, 1.15, 0, depthK * sideR * 1.85, 0, syaw, 1.9, 1.0);
       }
-      for (let arc = 50; arc <= 62; arc += 6) {
+      for (let arc = 34; arc <= 46; arc += 6) {
         const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
-        const sx = this._stations[i*3], sz = this._stations[i*3+2];
+        const sx = this._stations[i * 3], sz = this._stations[i * 3 + 2];
+        const sdx = this._stationDir[i * 2], sdz = this._stationDir[i * 2 + 1];
+        const srx = sdz, srz = -sdx;
+        const syaw = Math.atan2(sdz, sdx);
         const sweep = Math.sin(arc * 0.32 - this._time * 2.6);
-        B(sx + rx * sweep * 1.6, sz + rz * sweep * 1.6, 1.25,
-          0.20 * k, 0.34 * k * Math.abs(sweep), 0.4 * k, yaw, 1.8, 1);
+        this._brush(
+          f,
+          sx + srx * sweep * 1.6, sz + srz * sweep * 1.6, 1.25,
+          0.25 * k, 0.42 * k * Math.abs(sweep), 0.4 * k, syaw, 1.8, 1.0
+        );
       }
-      // Feet kick sand on the crest.
-      if (this.spray) {
-        const n = Math.min(26, Math.round(90 * dt * (0.4 + this._speed01)));
-        for (let j = 0; j < n; j++) {
-          const side = j % 2 === 0 ? -0.17 : 0.17;
-          this.spray.emit(
-            ch.position.x + rx * side, ch.position.y + 0.06, ch.position.z + rz * side,
-            -fx * (1 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
-            1.0 + Math.random() * 2.0,
-            -fz * (1 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
-            0.018 + Math.random() * 0.026, 0.5 + Math.random() * 0.6, 0.4);
-        }
-      }
-      B(ch.position.x, ch.position.z, 0.55, 0.10 * k, 0.12 * k, 1.2 * k, yaw, 1.6, 0.9);
     }
   }
   update(dt, cameraPos) {
@@ -548,6 +554,12 @@ export class Sandworm {
     // so worm deck and rider boots are locked to the exact same value every frame.
     this._emerge = Number.isFinite(ch.emerge) ? Math.min(Math.max(ch.emerge, 0), 1) : 0;
     if (this._emerge <= 0.015 && !ch.surfActive) {
+      this._prevX = ch.position.x;
+      this._prevZ = ch.position.z;
+      this._prevEmerge = this._emerge;
+      this._sandOwed = 0;
+      this._sprayAcc = 0;
+      this._kickAcc = 0;
       this.mesh.isVisible = false;
       this.sync();
       return;
@@ -574,30 +586,82 @@ export class Sandworm {
     const speed01 = Number.isFinite(ch.speed01) ? Math.min(Math.max(ch.speed01,0),1) : 0;
     this._speed01 = speed01;
     this._lean = Number.isFinite(ch.lean) ? Math.min(Math.max(ch.lean,-1),1) : 0;
-    // Staged breach spray: bulge stage throws sand ahead of the head,
-    // crown stage throws a curtain along the rising body.
-    if (this.spray && this._emerge > 0.08 && this._emerge < 0.92) {
-      const fx2 = Math.sin(ch.facing), fz2 = Math.cos(ch.facing);
-      // Grains per second, accumulated, so density holds at any refresh rate.
-      this._sprayAcc += (this._emerge < 0.45 ? 180 : 300) * simDt;
-      const n = Math.floor(this._sprayAcc);
-      this._sprayAcc -= n;
-      for (let k = 0; k < n; k++) {
-        const along = 13 - Math.random() * 16;
-        const px2 = ch.position.x + fx2 * along + (Math.random()-0.5) * 3.4;
-        const pz2 = ch.position.z + fz2 * along + (Math.random()-0.5) * 3.4;
-        const gy = this.terrain.heightAt(px2, pz2);
-        if (!Number.isFinite(gy)) continue;
-        this.spray.emit(px2, gy + 0.25, pz2,
-          (Math.random()-0.5) * 2.4, 2.2 + Math.random() * 3.2 * (0.5 + speed01),
-          (Math.random()-0.5) * 2.4, 0.5 + Math.random() * 0.8, 0.9, 0, 0.6);
-      }
-    }
     const mouthTarget = (this._emerge > 0.15 && this._emerge < 0.85)
       ? 0.95
       : (0.25 + speed01 * 0.70);
     this._mouth += (mouthTarget - this._mouth) * Math.min(simDt * 4.5, 1);
     if (this._writeSpine()) this._upload();
+
+    // Breach flank spray: spawned outboard along actual curved spine stations 0..24 m.
+    if (this.spray && this._emerge > 0.08 && this._emerge < 0.92) {
+      this._sprayAcc += (this._emerge < 0.45 ? 180 : 300) * simDt;
+      const n = Math.floor(this._sprayAcc);
+      this._sprayAcc -= n;
+      const vxIn = ch.velocity.x * 0.35;
+      const vzIn = ch.velocity.z * 0.35;
+      for (let k = 0; k < n; k++) {
+        const arc = Math.random() * 24;
+        const i = Math.min(STATIONS - 1, Math.round((arc / WORM_LENGTH) * (STATIONS - 1)));
+        const sx = this._stations[i * 3], sz = this._stations[i * 3 + 2];
+        const srx = this._stationDir[i * 2 + 1], srz = -this._stationDir[i * 2];
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const rad = radiusAt(arc);
+        const lat = rad * (0.85 + Math.random() * 0.40);
+        const px2 = sx + srx * side * lat;
+        const pz2 = sz + srz * side * lat;
+        const gy = this.terrain.heightAt(px2, pz2);
+        if (!Number.isFinite(gy)) continue;
+        const outSpd = 2.5 + Math.random() * 3.5;
+        const upSpd = 2.8 + Math.random() * 4.0;
+        const isClod = Math.random() >= 0.72;
+        this.spray.emit(
+          px2, gy + 0.18 + Math.random() * 0.25, pz2,
+          srx * side * outSpd + vxIn + (Math.random() - 0.5) * 0.8,
+          upSpd,
+          srz * side * outSpd + vzIn + (Math.random() - 0.5) * 0.8,
+          isClod ? 0.028 + Math.random() * 0.030 : 0.09 + Math.random() * 0.13,
+          isClod ? 0.8 + Math.random() * 0.5 : 0.7 + Math.random() * 0.7,
+          isClod ? 1 : 0,
+          isClod ? 0.65 : 1.3 + Math.random() * 0.7
+        );
+      }
+    } else {
+      this._sprayAcc = 0;
+    }
+
+    // Smooth continuous crest feet kick spray while riding.
+    if (this.spray && this._emerge > 0.4 && ch.speed > 2.0) {
+      this._kickAcc += 45 * (0.3 + speed01) * simDt;
+      const nk = Math.floor(this._kickAcc);
+      this._kickAcc -= nk;
+      if (nk > 0) {
+        const fxk = Math.sin(ch.facing), fzk = Math.cos(ch.facing);
+        const rxk = fzk, rzk = -fxk;
+        const vxIn = ch.velocity.x * 0.45;
+        const vzIn = ch.velocity.z * 0.45;
+        for (let j = 0; j < nk; j++) {
+          const side = (j & 1) === 0 ? -0.17 : 0.17;
+          const clod = Math.random() < 0.28;
+          const back = 1.0 + Math.random() * 2.2;
+          const out = (side > 0 ? 1 : -1) * (0.5 + Math.random() * 1.4);
+          this.spray.emit(
+            ch.position.x + rxk * side + (Math.random() - 0.5) * 0.12,
+            ch.position.y + 0.06,
+            ch.position.z + rzk * side + (Math.random() - 0.5) * 0.12,
+            -fxk * back + rxk * out + vxIn,
+            0.9 + Math.random() * 1.8,
+            -fzk * back + rzk * out + vzIn,
+            clod ? 0.016 + Math.random() * 0.014 : 0.024 + Math.random() * 0.020,
+            0.45 + Math.random() * 0.40,
+            clod ? 1 : 0,
+            clod ? 0.9 : 1.6
+          );
+        }
+      }
+    } else {
+      this._kickAcc = 0;
+    }
+
     const movedSand = Math.hypot(ch.position.x - this._prevX, ch.position.z - this._prevZ);
     this._prevX = ch.position.x; this._prevZ = ch.position.z;
     this._sandReact(simDt, movedSand);
@@ -656,6 +720,10 @@ export class Sandworm {
   reset() {
     this._history.length = 0;
     this._emerge = 0;
+    this._prevEmerge = 0;
+    this._sandOwed = 0;
+    this._sprayAcc = 0;
+    this._kickAcc = 0;
     this._seeded = false;
     this.mesh.isVisible = false;
   }

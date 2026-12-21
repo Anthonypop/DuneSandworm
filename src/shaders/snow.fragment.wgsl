@@ -389,8 +389,9 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     //     is comparing it against snow that still has it. Loose snow is still
     //     rougher than packed — it should be — just not by enough to strip the
     //     sky out of it.
-    if (deformBerm > 0.002) {
-        let loose = clamp(deformBerm * 5.0, 0.0, 1.0);
+    let bulgeLift = max(0.0, -deformDepth);
+    if (deformBerm > 0.002 || bulgeLift > 0.002) {
+        let loose = clamp(max(deformBerm * 5.0, bulgeLift * 2.5), 0.0, 1.0);
         albedo = mix(albedo, vec3f(0.70, 0.49, 0.29), loose * 0.55);
         roughness = mix(roughness, 0.78, loose * 0.7);
         thickness = mix(thickness, 1.0, loose * 0.6);
@@ -417,7 +418,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     );
 
     var ao = mix(1.0, cavity, 0.35 * (1.0 - smoothstep(0.02, 0.25, footprint)))
-           * (1.0 - clamp(deformDepth * 1.9, 0.0, 1.0) * 0.38)
+           * (1.0 - clamp(max(deformDepth, 0.0) * 1.15, 0.0, 1.0) * 0.42)
            * (1.0 - bootOcc);
 
     // ------------------------------------------------------------- lighting
@@ -556,7 +557,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             // Depression and berm are metres and berms are the shallower of the
             // two, so both are scaled to fill the range rather than shown raw —
             // otherwise the channel that matters most reads as black.
-            color = vec3f(deformDepth * 2.5, deformBerm * 5.0, compression * 0.6);
+            color = vec3f(max(deformDepth, 0.0) * 1.2, (deformBerm + max(-deformDepth, 0.0)) * 2.0, compression * 0.6);
         } else if (uniforms.debugMode < 2.5) {
             color = N * 0.5 + 0.5;
         } else if (uniforms.debugMode < 3.5) {

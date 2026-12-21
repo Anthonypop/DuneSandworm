@@ -39,20 +39,20 @@ import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
 
-/** Spine capacity. At 30 cm a sample this is 28.5 m, comfortably past `LIFE`. */
+/** Spine capacity. At 35 cm a sample this is 33.6 m, comfortably past `LIFE`. */
 const SPINE_MAX = 96;
 /** Metres of travel between committed samples. */
-const SPINE_STEP = 0.30;
+const SPINE_STEP = 0.35;
 
 /**
  * Seconds a thrown wall of snow stays up.
  *
  * This is the number that sets how long the wake is, because length is just
- * `LIFE * speed` — 16 m at the controller's top speed, four metres at a jog.
+ * `LIFE * speed` — 21.8 m at the controller's top speed, four metres at a jog.
  * Tying it to time rather than to distance is what makes a slow carve leave a
  * short wave and a fast one leave a long one, without a second constant.
  */
-const LIFE = 0.88;
+const LIFE = 1.12;
 
 /** How far ahead of the player the bow sits, metres. */
 const BOW_LEAD = 0.55;
@@ -87,13 +87,14 @@ export class SurfWake {
      * @param {import("./particles.js").SprayField} spray
      * @param {{heightAt(x:number,z:number):number}} terrain
      */
-    constructor(scene, sky, shadows, controller, spray, terrain) {
+    constructor(scene, sky, shadows, controller, spray, terrain, worm = null) {
         this.scene = scene;
         this.sky = sky;
         this.shadows = shadows;
         this.controller = controller;
         this.spray = spray;
         this.terrain = terrain;
+        this.worm = worm || null;
 
         // ---- spine ring ---------------------------------------------------
         this._x = new Float32Array(SPINE_MAX);
@@ -109,6 +110,8 @@ export class SurfWake {
         this._strength = new Float32Array(SPINE_MAX);
         /** Signed carve captured at lay time. */
         this._carve = new Float32Array(SPINE_MAX);
+        /** Worm emergence captured at lay time, 0..1. */
+        this._emerge = new Float32Array(SPINE_MAX);
 
         /** Newest sample. While the player is surfing it is rewritten each frame. */
         this._head = 0;
@@ -124,6 +127,7 @@ export class SurfWake {
         this._ampL = new Float32Array(SPINE_MAX);
         this._ampR = new Float32Array(SPINE_MAX);
         this._dist = new Float32Array(SPINE_MAX);
+        this._extraLat = new Float32Array(SPINE_MAX);
         /** Ring index of each column, newest first. */
         this._col = new Int32Array(SPINE_MAX);
 
@@ -320,11 +324,24 @@ export class SurfWake {
 
         const fx = Math.sin(ch.facing);
         const fz = Math.cos(ch.facing);
-        const bx = ch.position.x + fx * BOW_LEAD;
-        const bz = ch.position.z + fz * BOW_LEAD;
+        const emerge = Number.isFinite(ch.emerge) ? clamp01(ch.emerge) : 0;
+        const boardX = ch.position.x + fx * BOW_LEAD;
+        const boardZ = ch.position.z + fz * BOW_LEAD;
+        let bx = boardX;
+        let bz = boardZ;
+        if (
+            this.worm && this.worm._seeded && emerge > 0.001 &&
+            Number.isFinite(this.worm._head.x) && Number.isFinite(this.worm._head.z)
+        ) {
+            const wormX = this.worm._head.x + fx * 0.8;
+            const wormZ = this.worm._head.z + fz * 0.8;
+            bx = boardX + (wormX - boardX) * emerge;
+            bz = boardZ + (wormZ - boardZ) * emerge;
+        }
 
+        const gy = this.terrain.heightAt(bx, bz);
         this._x[i] = bx;
-        this._y[i] = this.terrain.heightAt(bx, bz);
+        this._y[i] = Number.isFinite(gy) ? gy : ch.groundY;
         this._z[i] = bz;
         this._rx[i] = Math.cos(ch.facing);
         this._rz[i] = -Math.sin(ch.facing);
@@ -334,6 +351,7 @@ export class SurfWake {
         // whole thing in and out so entering and leaving are never a switch.
         this._strength[i] = ch.surf * clamp01((ch.speed - 2.2) / 9.0);
         this._carve[i] = ch.carve;
+        this._emerge[i] = emerge;
 
         if (this._count === 0) {
             this._count = 1;
@@ -357,6 +375,7 @@ export class SurfWake {
             this._rx[n] = this._rx[i]; this._rz[n] = this._rz[i];
             this._travel[n] = this._travel[i]; this._laid[n] = this._laid[i];
             this._strength[n] = this._strength[i]; this._carve[n] = this._carve[i];
+            this._emerge[n] = this._emerge[i];
         }
     }
 
@@ -383,7 +402,6 @@ export class SurfWake {
     _resolve() {
         const d = this._texData;
         const n = this._count;
-        const heightScale = MAX_HEIGHT * S.wakeHeight;
         let maxAmp = 0;
 
         for (let j = 0; j < n; j++) {
@@ -392,6 +410,9 @@ export class SurfWake {
 
             const dist = this._odo - this._travel[i] + BOW_LEAD;
             const a01 = clamp01((this._clock - this._laid[i]) / LIFE);
+            const em = this._emerge[i];
+            const heightScale = (MAX_HEIGHT + 0.8 * em) * S.wakeHeight;
+            const extraLat = em * (2.25 + 0.45 * smoothstep01((dist - 1.0) / 4.0));
 
             // Rise: the wall is small at the bow and full by a metre and a half
             // behind it. Fall: quadratic to exactly zero at the end of life, so
@@ -414,8 +435,6 @@ export class SurfWake {
             const ampR = base * clampRange(0.45 + 0.55 * biasR, 0.05, 1.0);
             // A wall that is barely there does not curl; a hard carve throws snow
             // far enough over that the lip hangs back across its own face.
-            // A wall that is barely there does not curl; a hard carve throws snow
-            // far enough over that the lip hangs back across its own face.
             const curlL = clampRange(0.42 + 0.58 * biasL, 0.26, 1.0);
             const curlR = clampRange(0.42 + 0.58 * biasR, 0.26, 1.0);
 
@@ -424,13 +443,14 @@ export class SurfWake {
             this._ampL[j] = ampL;
             this._ampR[j] = ampR;
             this._dist[j] = dist;
+            this._extraLat[j] = extraLat;
 
             const o0 = j * 4;
             const o1 = (SPINE_MAX + j) * 4;
             const o2 = (SPINE_MAX * 2 + j) * 4;
             d[o0] = this._x[i]; d[o0 + 1] = this._y[i]; d[o0 + 2] = this._z[i]; d[o0 + 3] = dist;
             d[o1] = this._rx[i]; d[o1 + 1] = this._rz[i]; d[o1 + 2] = ampL; d[o1 + 3] = ampR;
-            d[o2] = curlL; d[o2 + 1] = curlR; d[o2 + 2] = a01; d[o2 + 3] = 0;
+            d[o2] = curlL; d[o2 + 1] = curlR; d[o2 + 2] = a01; d[o2 + 3] = extraLat;
         }
 
         return maxAmp;
@@ -469,7 +489,8 @@ export class SurfWake {
         // Sizing is set by the curtain: at ten metres a six-centimetre puff is
         // six pixels, and a thousand six-pixel dots at low opacity spread over
         // twenty metres of trail is a faint haze rather than a plume.
-        const perMetre = 88 * S.wakeSpray;
+        const chEmerge = Number.isFinite(ch.emerge) ? clamp01(ch.emerge) : 0;
+        const perMetre = (88 - 16 * chEmerge) * S.wakeSpray;
         let count = (this._plumeOwed * perMetre) | 0;
         if (count > 0) {
             this._plumeOwed -= count / perMetre;
@@ -518,7 +539,8 @@ export class SurfWake {
                 // Just outboard of the crest's lateral maximum, at its height.
                 // Mirrors `wakePoint`'s base offset, so the plume leaves the lip
                 // the mesh is drawing rather than a second guess at where it is.
-                const l0 = 0.24 + 0.44 * smoothstep01((dist - 0.3) / 2.3);
+                const extraLat = this._extraLat[j] + (this._extraLat[j2] - this._extraLat[j]) * t;
+                const l0 = 0.24 + 0.44 * smoothstep01((dist - 0.3) / 2.3) + extraLat;
                 // The section's lateral maximum sits at about 0.65 of the
                 // amplitude once the squash is applied, and the lip hooks back
                 // inside that — so the shed grains leave from a band straddling
@@ -590,7 +612,10 @@ export class SurfWake {
                 const i2 = this._col[j2];
                 const rx = this._rx[i] + (this._rx[i2] - this._rx[i]) * t;
                 const rz = this._rz[i] + (this._rz[i2] - this._rz[i]) * t;
-                const lat = (Math.random() - 0.5) * 1.6;
+                const dExtra = this._extraLat[j] + (this._extraLat[j2] - this._extraLat[j]) * t;
+                const lat = dExtra > 0.05
+                    ? (Math.random() < 0.5 ? -1 : 1) * (dExtra + 0.25 + Math.random() * 1.2)
+                    : (Math.random() - 0.5) * 1.6;
                 sp.emit(
                     this._x[i] + (this._x[i2] - this._x[i]) * t + rx * lat,
                     this._y[i] + (this._y[i2] - this._y[i]) * t + 0.08 + Math.random() * 0.35,

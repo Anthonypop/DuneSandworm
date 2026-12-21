@@ -158,6 +158,7 @@ export class SprayField {
      *   grain of settling powder; pass something near 1 for anything thrown.
      */
     emit(x, y, z, vx, vy, vz, size, life, kind, drag) {
+        if (!Number.isFinite(life) || life <= 0) return;
         // Find a free slot. Bounded scan: after CAPACITY tries the pool is full
         // and the emission is simply dropped, which at these counts never
         // happens and is the right failure anyway — a hitch is worse than a
@@ -179,6 +180,71 @@ export class SprayField {
         this.kind[i] = kind;
         this.drag[i] = drag === undefined ? (kind > 0.5 ? 1.1 : 5.2) : drag;
         this.seed[i] = (i * 0.618033 + x * 0.137 + z * 0.311) % 1;
+    }
+
+    /**
+     * Emit an impact / destruction burst of sand dust puffs (70%) and
+     * ballistic sand/debris clods (30%). Zero allocations.
+     *
+     * @param {number} x world X
+     * @param {number} y world Y
+     * @param {number} z world Z
+     * @param {number} radius metres
+     * @param {number} [intensity] scale multiplier, defaults to 1
+     * @param {number} [vx] inherited horizontal X velocity, m/s
+     * @param {number} [vz] inherited horizontal Z velocity, m/s
+     */
+    emitSandBurst(x, y, z, radius, intensity = 1, vx = 0, vz = 0) {
+        if (
+            !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z) ||
+            !Number.isFinite(radius) || !Number.isFinite(intensity) || intensity <= 0
+        ) return;
+
+        const r = Math.max(0.1, radius);
+        const ivx = Number.isFinite(vx) ? vx : 0;
+        const ivz = Number.isFinite(vz) ? vz : 0;
+        const count = Math.min(180, Math.round(140 * intensity));
+        const dustCount = Math.round(count * 0.7);
+        const spd = 0.7 + 0.5 * Math.min(intensity, 2.0);
+        const maxLift = Math.min(0.6, r * 0.25);
+
+        for (let k = 0; k < count; k++) {
+            const ang = Math.random() * 6.28318530718;
+            const radOff = Math.sqrt(Math.random()) * r;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const px = x + ca * radOff;
+            const py = y + 0.08 + Math.random() * maxLift;
+            const pz = z + sa * radOff;
+
+            if (k < dustCount) {
+                const out = (1.6 + Math.random() * 4.2) * spd;
+                const up = (2.2 + Math.random() * 4.5) * spd;
+                this.emit(
+                    px, py, pz,
+                    ca * out + ivx * 0.45,
+                    up,
+                    sa * out + ivz * 0.45,
+                    0.11 + Math.random() * 0.13,
+                    0.85 + Math.random() * 0.95,
+                    0,
+                    2.2
+                );
+            } else {
+                const out = (2.8 + Math.random() * 5.8) * spd;
+                const up = (3.5 + Math.random() * 6.5) * spd;
+                this.emit(
+                    px, py, pz,
+                    ca * out + ivx * 0.6,
+                    up,
+                    sa * out + ivz * 0.6,
+                    0.025 + Math.random() * 0.033,
+                    0.75 + Math.random() * 0.75,
+                    1,
+                    0.65
+                );
+            }
+        }
     }
 
     /**

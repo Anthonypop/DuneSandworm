@@ -74,7 +74,7 @@ export class SnowContact {
         this._prevX = ch.position.x;
         this._prevZ = ch.position.z;
 
-        if (ch.surf > 0.02 && ch.onWorm01 < 0.5) this._surf(dt, moved);
+        if (ch.surf > 0.02 && (ch.emerge || 0) < 0.50) this._surf(dt, moved);
         if (ch.surf < 0.98 && !ch.onWorm) this._walk(dt, moved);
 
         // Footfalls fire while walking on sand; suppressed while riding the worm.
@@ -95,6 +95,7 @@ export class SnowContact {
             // Recomputed here rather than read off the controller, so it cannot
             // be a frame stale relative to the plant it is describing.
             const impact = Math.min(1.3, 0.35 + ch.speed / 5.4);
+            const yaw = Math.PI * 0.5 - ch.facing;
             f.brush(
                 px, pz,
                 BOOT_WIDTH,
@@ -108,7 +109,7 @@ export class SnowContact {
                 0.10 + 0.08 * impact,
                 0.9,                    // compression: trodden snow is dense
                 0,                      // no ice
-                ch.facing,
+                yaw,
                 BOOT_ELONG,
                 1.0                     // full rim roughness — boots tear edges
             );
@@ -186,6 +187,7 @@ export class SnowContact {
         // was originally deep enough to dominate them, which turned a line of
         // footprints into one continuous ski track — fine while the feet were
         // hidden under a floor-length robe, wrong now that they are not.
+        const yaw = Math.PI * 0.5 - ch.facing;
         this.field.brush(
             ch.position.x, ch.position.z,
             0.22,
@@ -193,7 +195,7 @@ export class SnowContact {
             0.22 * k * w,
             0.8 * k * w,
             0,
-            ch.facing,
+            yaw,
             1.5,
             0.85
         );
@@ -212,12 +214,15 @@ export class SnowContact {
         const f = this.field;
         const s = ch.surf;
 
+        const rideFade = 1 - clamp01(((ch.emerge || 0) - 0.15) / 0.35);
+        if (rideFade <= 0.001) return;
+
         // Below a walking pace there is no wake to speak of; splatting anyway
         // would just dig a pit wherever the player coasted to a stop.
         const speedK = Math.min(1, ch.speed / 6);
         if (speedK < 0.05) return;
 
-        const k = Math.min(moved, 0.6) * s * speedK;
+        const k = Math.min(moved, 0.6) * s * speedK * rideFade;
         if (k <= 0) return;
 
         // Past the point where the trench stops deepening, extra speed still
@@ -225,9 +230,9 @@ export class SnowContact {
         // is what makes a fast run's scar read as bigger rather than just longer.
         const fast = Math.min(1, Math.max(0, ch.speed - 6) / 12);
 
-        const yaw = ch.facing;
-        const rx = Math.cos(yaw);
-        const rz = -Math.sin(yaw);
+        const rx = Math.cos(ch.facing);
+        const rz = -Math.sin(ch.facing);
+        const yaw = Math.PI * 0.5 - ch.facing;
 
         // --- the groove ------------------------------------------------------
         // The board rides the inside edge in a turn, so the trench offsets
@@ -277,4 +282,8 @@ export class SnowContact {
             yaw, SURF_ELONG * 0.8, 1.0
         );
     }
+}
+
+function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
 }

@@ -157,6 +157,7 @@ async function boot() {
     // Every surface a spell can light.
     const worm = new Sandworm(scene, sky, shadows, character, terrain);
     worm.spray = spray;
+    wake.worm = worm;
     worm.registerPrepass(depthPass);
     // Round 11 desert landmarks: spires, ruins, wreckage, harvester,
     // crystals, banners, plants, rib bones. One merged mesh.

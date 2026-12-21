@@ -117,7 +117,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // what makes a trail soften from its edges inward.
         let k = clamp(uniforms.refillRate * dt, 0.0, 1.0);
         let kDep = min(0.22, 0.004 * k);
-        let kBerm = min(0.22, 0.012 * k);
+        let kBerm = min(0.22, 0.018 * k);
 
         let lapDep = (xl.r + xr.r + zd.r + zu.r) - 4.0 * dep;
         let lapBerm = (xl.g + xr.g + zd.g + zu.g) - 4.0 * berm;
@@ -142,7 +142,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // depression does not evaporate — it has to diffuse away instead.
         //
         // Per second, like the diffusion above.
-        let slump = min(berm, dep) * min(0.6, 0.002 * uniforms.refillRate * dt);
+        let slump = max(0.0, min(berm, dep)) * min(0.6, 0.006 * uniforms.refillRate * dt);
         dep -= slump;
         berm -= slump;
 
@@ -168,7 +168,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         // multiply two ULPs clear of the noise floor, and the constants below now
         // mean what they say.
         let r = uniforms.refillRate;
-        dep *= exp(-dt * r / 400.0);
+        let depTau = select(400.0, 20.0, dep < 0.0);
+        dep *= exp(-dt * r / depTau);
         berm *= exp(-dt * r / 250.0);
         comp *= exp(-dt * r / 300.0);
         // Ice is the one thing here that is meant to feel permanent within a
@@ -233,7 +234,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // Depression bottoms out: below about half a metre you are on packed snow
     // and nothing more moves. Without this, standing still while surfing would
     // dig an unbounded pit.
-    dep = clamp(dep, 0.0, uniforms.maxDepth);
+    dep = clamp(dep, -uniforms.maxBerm * 0.9, uniforms.maxDepth);
     berm = clamp(berm, 0.0, uniforms.maxBerm);
     comp = clamp(comp, 0.0, 1.0);
     ice = clamp(ice, 0.0, 1.0);

@@ -61,6 +61,7 @@ export class DeformationField {
         // (compression, ice, edgeRoughness, seed)
         this._brushData = new Float32Array(MAX_BRUSHES * BRUSH_ROWS * 4);
         this._brushCount = 0;
+        this.droppedBrushes = 0;
 
         this.brushTex = RawTexture.CreateRGBATexture(
             this._brushData,
@@ -145,8 +146,11 @@ export class DeformationField {
      * @param {number} [edge] 0..1 rim roughness; 0 is a clean bevel
      */
     brush(x, z, radius, depth, berm, compression, ice, yaw, elongation, edge) {
-        if (this._brushCount >= MAX_BRUSHES) return;
-        if (radius <= 0) return;
+        if (this._brushCount >= MAX_BRUSHES) {
+            this.droppedBrushes++;
+            return;
+        }
+        if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(radius) || radius <= 0) return;
 
         // Outside the window entirely — nothing it could write to.
         const halfPlus = this.size * 0.5 + radius * 2;
@@ -177,6 +181,42 @@ export class DeformationField {
         d[stride * 2 + a + 3] = (x * 0.37 + z * 0.71) % 100;
 
         this._brushDirty = true;
+    }
+
+    /**
+     * Stamp an impact/destruction crater into the deformation buffer.
+     * Emits 5 brushes (1 center depression + 4 irregular thrown-sand rim chunks),
+     * NaN-guarded and automatically culled to the active deformation window.
+     *
+     * @param {number} x world X
+     * @param {number} z world Z
+     * @param {number} radius metres
+     * @param {number} [strength] multiplier, defaults to 1
+     */
+    stampCrater(x, z, radius, strength = 1) {
+        if (
+            !Number.isFinite(x) || !Number.isFinite(z) ||
+            !Number.isFinite(radius) || !Number.isFinite(strength) ||
+            radius <= 0 || strength <= 0
+        ) return;
+
+        const comp = Math.min(1, 0.85 * strength);
+        // 1. Center depression + primary rim berm
+        this.brush(x, z, radius, 0.55 * strength, 0.42 * strength, comp, 0, 0, 1.0, 1.0);
+
+        // 2-5. Four irregular thrown-sand rim chunks around the perimeter
+        const seed = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453);
+        for (let k = 0; k < 4; k++) {
+            const h = (seed + k * 0.6180339) % 1;
+            const ang = k * Math.PI * 0.5 + (h - 0.5) * 0.55;
+            const dist = radius * (0.95 + h * 0.35);
+            const cx = x + Math.cos(ang) * dist;
+            const cz = z + Math.sin(ang) * dist;
+            const cr = radius * (0.38 + ((h * 7.13) % 1) * 0.24);
+            const berm = (0.28 + ((h * 3.77) % 1) * 0.18) * strength;
+            const elong = 1.35 + ((h * 5.31) % 1) * 0.45;
+            this.brush(cx, cz, cr, 0, berm, 0.15 * comp, 0, ang, elong, 1.0);
+        }
     }
 
     /**
@@ -222,8 +262,8 @@ export class DeformationField {
         pt.setFloat("dt", relaxDt);
         pt.setFloat("brushCount", this._brushCount);
         pt.setFloat("refillRate", S.refillRate);
-        pt.setFloat("maxDepth", 0.55 * S.deformDepth);
-        pt.setFloat("maxBerm", 0.34 * S.deformBerm);
+        pt.setFloat("maxDepth", 1.45 * S.deformDepth);
+        pt.setFloat("maxBerm", 0.95 * S.deformBerm);
         pt.setFloat("windAngle", (S.windDirection * Math.PI) / 180);
 
         pt.render();
@@ -231,6 +271,7 @@ export class DeformationField {
         this.texture = pt;
         this._write = 1 - this._write;
         this._brushCount = 0;
+        this.droppedBrushes = 0;
         return pt;
     }
 

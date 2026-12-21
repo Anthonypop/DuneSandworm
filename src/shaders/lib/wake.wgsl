@@ -16,7 +16,7 @@
 //
 //   row 0   (x, y, z, distance behind the bow, metres)
 //   row 1   (rightX, rightZ, amplitude left, amplitude right)
-//   row 2   (curl left, curl right, age 0..1, unused)
+//   row 2   (curl left, curl right, age 0..1, extraLat m)
 //
 // Amplitude and curl are resolved per side on the CPU, because which side of the
 // board is the *outside* of the turn is a question about the carve, not about
@@ -134,10 +134,19 @@ fn wakePoint(tex: texture_2d<f32>, count: f32, u: f32, q: f32, side: f32, t: f32
     let sc = wakeScalars(tex, count, u, side);
     let pos = wakeSpine(tex, count, u);
 
-    let i1 = i32(clamp(u, 0.0, 1.0) * (max(count, 2.0) - 1.0));
+    let nCount = max(count, 2.0);
+    let fIdx = clamp(u, 0.0, 1.0) * (nCount - 1.0);
+    let i1 = i32(floor(fIdx));
+    let i2 = min(i1 + 1, i32(nCount) - 1);
+    let frac = smoothstep(0.0, 1.0, fIdx - f32(i1));
+
     let rgt2 = normalize(textureLoad(tex, vec2i(i1, 1), 0).xy);
     let rgt = vec3f(rgt2.x, 0.0, rgt2.y);
     let fwd = vec3f(-rgt2.y, 0.0, rgt2.x);
+
+    let r2a = textureLoad(tex, vec2i(i1, 2), 0);
+    let r2b = textureLoad(tex, vec2i(i2, 2), 0);
+    let extraLat = mix(r2a.w, r2b.w, frac);
 
     let sec = wakeSection(q, sc.y);
 
@@ -146,8 +155,9 @@ fn wakePoint(tex: texture_2d<f32>, count: f32, u: f32, q: f32, side: f32, t: f32
     // rather than as two unrelated banks.
     // The base has to clear the berm the groove brush throws at 0.45-0.6 m, or
     // the wall grows out of the inside of its own trench and the first third of
-    // it is buried.
-    let l0 = 0.24 + 0.44 * smoothstep(0.3, 2.6, sc.z);
+    // it is buried. When riding the worm, `extraLat` shifts both wave roots
+    // outboard onto the worm's carved outer sand berms.
+    let l0 = 0.24 + 0.44 * smoothstep(0.3, 2.6, sc.z) + extraLat;
 
     // Thrown snow is not a ruled surface. A lump field displaced along the
     // section's own normal breaks the sweep up into gathered mass, and because it
