@@ -182,10 +182,12 @@ export class PostChain {
         this._bind();
 
         this.engine.onResizeObservable.add(() => {
+            const rw = Math.max(1, this.engine.getRenderWidth());
+            const rh = Math.max(1, this.engine.getRenderHeight());
             for (let i = 0; i < 2; i++) {
                 this.history[i].resize({
-                    width: this.engine.getRenderWidth(),
-                    height: this.engine.getRenderHeight(),
+                    width: rw,
+                    height: rh,
                 });
             }
             // The reprojection would be against a differently-shaped frustum and
@@ -198,8 +200,8 @@ export class PostChain {
         const t = new RenderTargetTexture(
             "taaHistory" + i,
             {
-                width: this.engine.getRenderWidth(),
-                height: this.engine.getRenderHeight(),
+                width: Math.max(1, this.engine.getRenderWidth()),
+                height: Math.max(1, this.engine.getRenderHeight()),
             },
             this.scene,
             {
@@ -267,9 +269,9 @@ export class PostChain {
             e.setColor3("sunColor", this._sunColor);
             e.setFloat("enabled", S.showLightShafts ? 1 : 0);
             e.setFloat("strength", S.shaftStrength);
-            e.setFloat(
-                "aspect", this.engine.getRenderWidth() / this.engine.getRenderHeight()
-            );
+            const sw = Math.max(1, this.engine.getRenderWidth());
+            const sh = Math.max(1, this.engine.getRenderHeight());
+            e.setFloat("aspect", sw / sh);
             e.setTexture("depthTex", depthTex);
         };
 
@@ -313,7 +315,7 @@ export class PostChain {
             // resolution or with the resolution-scale slider. 0.0024 is 3.5 px
             // at 1440p; against the pass's own 1.5 px early-out only pixels past
             // roughly three hundred metres run a gather at all.
-            e.setFloat("maxCoc", this.engine.getRenderHeight() * 0.0024);
+            e.setFloat("maxCoc", Math.max(1, this.engine.getRenderHeight()) * 0.0024);
             e.setTexture("sceneTex", this.history[this._k]);
             e.setTexture("depthTex", depthTex);
         };
@@ -355,6 +357,7 @@ export class PostChain {
      * @param {number} [focus] metres to the subject, for depth of field
      */
     update(dt, streak, focus) {
+        if (!Number.isFinite(dt) || dt < 0) dt = 0;
         this.time += dt;
         if (streak !== undefined) this.speedStreak = streak;
         if (focus !== undefined) {
@@ -364,8 +367,8 @@ export class PostChain {
         }
 
         const cam = this.camera;
-        const w = this.engine.getRenderWidth();
-        const h = this.engine.getRenderHeight();
+        const w = Math.max(1, this.engine.getRenderWidth());
+        const h = Math.max(1, this.engine.getRenderHeight());
         this._invRes.set(1 / w, 1 / h);
 
         // ---- unjittered matrices, for reprojection and for the sun ---------

@@ -478,7 +478,7 @@ export class Sandworm {
     this._sandOwed = 0;
 
     // 1. Buried bulge ahead of head (3 brushes)
-    if (this._emerge < 0.85) {
+    if (this._emerge < 0.85 && emergeRate >= -0.05) {
       const bx = ch.position.x + fx * 17, bz = ch.position.z + fz * 17;
       this._brush(f, bx, bz, 3.6, -0.38 * k, 0.30 * k, 0.2 * k, headYaw, 1.9, 0.9);
       this._brush(f, bx - rx * 3.8, bz - rz * 3.8, 1.8, 0, 0.32 * k, 0, headYaw, 2.2, 1.0);
@@ -495,12 +495,12 @@ export class Sandworm {
         const sdx = this._stationDir[i * 2], sdz = this._stationDir[i * 2 + 1];
         const syaw = Math.atan2(sdz, sdx);
         if (rising) this._brush(f, sx, sz, radiusAt(arc) * 1.05, 0.55 * amp, 0.65 * amp, 0.5 * amp, syaw, 1.5, 1.0);
-        else this._brush(f, sx, sz, radiusAt(arc) * 1.05, -0.78 * amp, 0.14 * amp, -0.3 * amp, syaw, 1.5, 1.0);
+        else this._brush(f, sx, sz, radiusAt(arc) * 1.05, -0.30 * amp, 0, -0.3 * amp, syaw, 1.5, 1.0);
       }
       // On dive, avalanche loose sand back up to groundY under the dismounting
       // rider so the rider steps onto filled sand instead of hovering over a deep pit.
-      if (!rising && this._emerge > 0.30) {
-        this._brush(f, ch.position.x, ch.position.z, 3.0, -0.90 * amp, 0.08 * amp, -0.4 * amp, headYaw, 1.5, 0.85);
+      if (!rising && this._emerge > 0.45) {
+        this._brush(f, ch.position.x, ch.position.z, 2.6, -0.22 * amp, 0, -0.4 * amp, headYaw, 1.5, 0.85);
       }
     }
 

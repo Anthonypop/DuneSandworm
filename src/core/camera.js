@@ -112,6 +112,10 @@ export class CameraRig {
      * @param {number} speed01 normalised speed for FOV widening
      */
     update(dt, targetPos, targetVel, lean, speed01, surf01 = 0) {
+        if (!Number.isFinite(dt) || dt < 0) dt = 0;
+        lean = Number.isFinite(lean) ? lean : 0;
+        speed01 = Number.isFinite(speed01) ? speed01 : 0;
+        surf01 = Number.isFinite(surf01) ? surf01 : 0;
         // ------------------------------------------------------------- look
         this.yaw += input.lookX;
         this.pitch = Scalar.Clamp(this.pitch + input.lookY, PITCH_MIN, PITCH_MAX);

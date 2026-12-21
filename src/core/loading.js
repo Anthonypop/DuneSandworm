@@ -12,6 +12,12 @@ const root = /** @type {HTMLElement} */ (document.getElementById("boot"));
 const hint = /** @type {HTMLElement} */ (document.getElementById("hint"));
 
 let progress = 0;
+let currentStage = "initialising";
+
+/** Return the name of the current boot stage for failure reporting. */
+export function stage() {
+    return currentStage;
+}
 
 /** Yield to the compositor so the loading screen repaints. */
 export function nextFrame() {
@@ -23,6 +29,7 @@ export function nextFrame() {
  * @param {number} to target progress, 0..1
  */
 export async function phase(text, to) {
+    currentStage = text;
     if (label) label.textContent = text;
     progress = Math.max(progress, to);
     if (bar) bar.style.width = (progress * 100).toFixed(1) + "%";

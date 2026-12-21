@@ -46,7 +46,7 @@ async function boot() {
     const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("view"));
 
     if (!navigator.gpu) {
-        loading.fail("WebGPU is not available in this browser.");
+        loading.fail(`Failed during ${loading.stage()}: WebGPU is not available in this browser.`);
         return;
     }
 
@@ -64,7 +64,7 @@ async function boot() {
         await engine.initAsync();
     } catch (err) {
         console.error(err);
-        loading.fail("WebGPU device initialisation failed.");
+        loading.fail(`Failed during ${loading.stage()}: ${err && err.message ? err.message : String(err)}`);
         return;
     }
 
@@ -178,12 +178,21 @@ async function boot() {
 
     const spice = new SpiceGame(character);
     spice.onRestart = () => {
+        character.position.set(0, 0, 0);
+        character.velocity.set(0, 0, 0);
+        character.prevVelocity.set(0, 0, 0);
+        character.acceleration.set(0, 0, 0);
+        character.facing = 0;
         character.emerge = 0;
         character.surf = 0;
         character.surfActive = false;
         character.snapToGround();
+        figure.figure._feetInited = false;
+        figure._needSettle = true;
         worm.reset();
         props.reset();
+        rig.yaw = 2.4;
+        rig.pitch = 0.17;
         rig.reset();
     };
     const audio = new GameAudio();
@@ -337,5 +346,5 @@ async function boot() {
 
 boot().catch((err) => {
     console.error(err);
-    loading.fail("Startup failed — see console.");
+    loading.fail(`Failed during ${loading.stage()}: ${err && err.message ? err.message : String(err)}`);
 });

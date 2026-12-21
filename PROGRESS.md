@@ -154,3 +154,38 @@ before push: 39a6b206448bdff31990f13cc5f5b954ab1886bd. Manifest excludes
 docs/company notes, same as round 10 ship. Anthony approves from Vercel
 screenshots: spawn, walking, surf emergence, riding feet contact close
 view, carve, character against both references, landmarks on horizon.
+
+## Round 12, Dec 21 2026, Second Engineering Team (5 Subagents)
+
+All three open bugs plus sand physics and QA hardening shipped across five scoped commits, each verified with offline numeric proofs, build checks, and live WebGPU 60 FPS player POV screenshot gates:
+
+1. Character grounding and boot contact (`7b3e5b6`):
+   - Added CPU mirror of `terrainFine` (`src/terrain/terrainFine.js`) and `surfaceHeightAt` / `surfaceNormalAt` so walking boots match the rendered sastrugi sand.
+   - Flattened boot soles in bind pose to 0.000 m, decoupled foot bones from torso pitch/roll, added dynamic pelvis IK reach clamping, and snapped frame-0 foot placement.
+   - Moved worm emergence (`emerge`, `wormCrestY = groundY + 1.55 m`, `wormSlope`, `surfaceY = max(groundY, wormCrestY)`) to a single source of truth in `controller.js` with a flat-top worm saddle so the worm smoothly scoops and lifts the rider from sand to 1.55 m above the dunes with <= 2.0 mm error across walking, emergence, full riding, and hard carving.
+   - Added elliptical boot contact shadows in `snow.fragment.wgsl` and `worm.fragment.wgsl`.
+   - Caught pointer-lock rejections cleanly and allowed right-click hold on canvas plus Space hold alias.
+   - Verified with `scripts/verify-contact.mjs` (15/15 checks pass) and live WebGPU Screenshot Gate 1.
+
+2. Closed watertight sandworm model and 3D camera clearance (`5128df5`):
+   - Removed the `step(spineT, 0.12)` double-offset bug in `lib/worm.wgsl` that tore a 5.74 m fold-back hole at `arc = 7.56 m` and flattened dorsal plates behind it.
+   - Rebuilt `wormGeometry.js` as a closed watertight 2-manifold (20,012 triangles, 0 open edges, 100% outward Babylon LH winding): rolled muscular mouth lip, curved ridged inner throat, opaque gullet plug, closed tail cap, 100 closed 3D curved fangs, and 33 closed 3D armored dorsal plates.
+   - Enabled hardware `backFaceCulling = true` across beauty, shadow depth, and prepass; removed backface normal flip; fixed inverted ring-groove darkening; wired 3-lobe jaw flare and saddle-masked peristaltic pulse.
+   - Upgraded spine to 2-pass true 3D tangent frames with rolling trailing coils and added zero-allocation `surfaceCeilingAt` and `pushOutCamera` capsule clearance in `camera.js` and `main.js`.
+   - Verified with `scripts/verify-worm.mjs` (24/24 checks pass) and live WebGPU Screenshot Gate 2.
+
+3. Sand physics, spray budget, and outboard worm bow waves (`db60da1`):
+   - Raised deformation caps (`maxDepth = 1.45`, `maxBerm = 0.95`), allowed negative depression for buried wormsign bulges with slump guard (`max(0.0, min(berm, dep))`), and added `stampCrater` and `emitSandBurst`.
+   - Fixed 90-degree brush yaw mismatch, station-local berm offsets, breach spray billboard sizing (`0.09..0.22 m` puffs + `0.028..0.058 m` clods), and continuous crest kick spray. Cut steady-state worm brush count from 37 to 15 (peak 22 / 96 cap).
+   - Repurposed `surfWake` via `row 2 .w` (`extraLat`) into outboard twin curling sand bow waves flanking the worm without clipping the worm back.
+   - Verified with live WebGPU Screenshot Gate 3.
+
+4. Blender-baked realistic destructible obstacles (`5cbbe32`):
+   - Added `tools/build_obstacles.py` run via Blender 5.3 headless to sculpt, bevel, decimate, and BVH-raycast-AO-bake 10 hero desert landmarks and 6 fractured debris chunks into `src/world/obstacleMeshes.js` (132 KB, 100% outward LH winding).
+   - Rewrote `src/world/props.js` and props WGSL shaders around a `256 x 3` RGBA32F `propTex` (128 intact monuments in 1 draw call, 96 pooled ballistic debris chunks in 0 idle / 1 active draw call), stratified weathered rock and GGX rusted metal shaders, worm smash collision, sand bursts, craters, camera trauma, procedural shatter audio (`audio.js` NaN `_acc` fix + `impact`), walking push-out with arch pass-through, and smooth rise-from-sand respawn.
+   - Verified with `scripts/verify-obstacles.mjs` (22/22 checks pass) and live WebGPU Screenshot Gate 4.
+
+5. QA hardening, post-dive refill calibration, and automated QA gate:
+   - Calibrated dive-collapse sand refill so dismounting lands cleanly on refilled sand (neither hovering over a pit nor buried in a mound), and reset player/camera cleanly to spawn on `R` restart.
+   - Added exact failing-stage boot reporting in `loading.js` and `main.js`, viewport 0-dim guards in `postChain.js`, `dt` finite guards in `camera.js`, and `npm run qa` (`scripts/qa-gate.mjs`, 19/19 checks pass).
+   - Verified with full `npm run qa`, `npm run build`, and Final WebGPU Screenshot Gate 5 (0 console errors).
