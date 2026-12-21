@@ -9,7 +9,10 @@ import { S } from "../core/settings.js";
 import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
-import { buildWormMesh, WORM_LENGTH, radiusAt, RIDER_ARC } from "./wormGeometry.js";
+import {
+  buildWormMesh, WORM_LENGTH, radiusAt, RIDER_ARC,
+  SADDLE_TOP_RATIO, SADDLE_FLAT_HALF, RIDE_CREST_ABOVE, WORM_BURY_DEPTH,
+} from "./wormGeometry.js";
 
 const STATIONS = 96;
 const WORM_CASCADES = 2;
@@ -33,6 +36,10 @@ export class Sandworm {
     this.dataTex.wrapU = Constants.TEXTURE_CLAMP_ADDRESSMODE;
     this.dataTex.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
     this.mesh = buildWormMesh(scene);
+    this._bootL = new Vector4(0, -1e6, 0, 0);
+    this._bootR = new Vector4(0, -1e6, 0, 0);
+    this._bootAxes = new Vector4(0, 1, 0, 1);
+    this._cum = new Float32Array(256);
     this.material = this._makeMaterial();
     this.mesh.material = this.material;
     this.mesh.renderingGroupId = 1;
@@ -62,7 +69,9 @@ export class Sandworm {
         "sunDir", "sunRadiance", "shR", "cascadeMatrices", "cascadeSplits", "cascadeParams",
         "shadowTexel", "shadowSoftness", "shadowBias", "wormAlbedo",
         "fogDensity", "fogHeightFalloff", "fogStart", "aerialStrength",
-        "ambientIntensity", "sssStrength", ...SPELL_LIGHT_UNIFORMS],
+        "ambientIntensity", "sssStrength",
+        "bootContactL", "bootContactR", "bootAxes",
+        ...SPELL_LIGHT_UNIFORMS],
       samplers: ["wormTex", "skyLUT", "cascade0", "cascade1", "cascade2"],
       shaderLanguage: ShaderLanguage.WGSL,
     });
@@ -71,6 +80,9 @@ export class Sandworm {
     mat.setTexture("skyLUT", this.sky.lut);
     for (let i = 0; i < CASCADE_COUNT; i++) mat.setTexture("cascade" + i, this.shadows.maps[i]);
     mat.setArray4("wormAlbedo", ALBEDO);
+    mat.setVector4("bootContactL", this._bootL);
+    mat.setVector4("bootContactR", this._bootR);
+    mat.setVector4("bootAxes", this._bootAxes);
     return mat;
   }
   _makeDepthMaterial(cascade) {
@@ -164,80 +176,110 @@ export class Sandworm {
   _writeSpine() {
     const hist = this._history;
     if (hist.length < 2) return false;
-    // cumulative lengths
-    const cum = [0];
-    for (let i = 1; i < hist.length; i++) {
-      const dx = hist[i][0]-hist[i-1][0], dy = hist[i][1]-hist[i-1][1], dz = hist[i][2]-hist[i-1][2];
-      cum.push(cum[i-1] + Math.sqrt(dx*dx+dy*dy+dz*dz));
+    const nHist = Math.min(hist.length, this._cum.length);
+    const cum = this._cum;
+    cum[0] = 0;
+    for (let i = 1; i < nHist; i++) {
+      const dx = hist[i][0] - hist[i - 1][0];
+      const dy = hist[i][1] - hist[i - 1][1];
+      const dz = hist[i][2] - hist[i - 1][2];
+      cum[i] = cum[i - 1] + Math.sqrt(dx * dx + dy * dy + dz * dz);
     }
-    const total = cum[cum.length-1];
+    const total = cum[nHist - 1];
+    const ch = this.controller;
+    const fx = Math.sin(ch.facing);
+    const fz = Math.cos(ch.facing);
+    const hasAnchor = Number.isFinite(ch.position.x) && Number.isFinite(ch.wormCrestY);
+    const wSlope = Number.isFinite(ch.wormSlope) ? ch.wormSlope : 0;
     let seg = 1;
     for (let i = 0; i < STATIONS; i++) {
       const t = i / (STATIONS - 1);
       const arc = t * WORM_LENGTH;
       const d = Math.min(arc, total);
-      while (seg < cum.length - 1 && cum[seg] < d) seg++;
-      const segLen = Math.max(cum[seg] - cum[seg-1], 1e-6);
-      const lt = Math.min(Math.max((d - cum[seg-1]) / segLen, 0), 1);
-      const a = hist[seg-1], b = hist[seg];
-      let x = a[0] + (b[0]-a[0]) * lt;
-      let y = a[1] + (b[1]-a[1]) * lt;
-      let z = a[2] + (b[2]-a[2]) * lt;
+      while (seg < nHist - 1 && cum[seg] < d) seg++;
+      const segLen = Math.max(cum[seg] - cum[seg - 1], 1e-6);
+      const lt = Math.min(Math.max((d - cum[seg - 1]) / segLen, 0), 1);
+      const a = hist[seg - 1], b = hist[seg];
+      let x = a[0] + (b[0] - a[0]) * lt;
+      let y = a[1] + (b[1] - a[1]) * lt;
+      let z = a[2] + (b[2] - a[2]) * lt;
       // extend straight past history end along last direction
       if (arc > total) {
-        const dx = b[0]-a[0], dz = b[2]-a[2];
-        const l = Math.max(Math.sqrt(dx*dx+dz*dz), 1e-6);
-        x = b[0] + dx/l * (arc-total); z = b[2] + dz/l * (arc-total); y = b[1];
+        const dx = b[0] - a[0], dz = b[2] - a[2];
+        const l = Math.max(Math.sqrt(dx * dx + dz * dz), 1e-6);
+        x = b[0] + (dx / l) * (arc - total);
+        z = b[2] + (dz / l) * (arc - total);
+        y = b[1];
       }
-      // FEET LOCK, round 11. The rider station crest is anchored to the
-      // rider feet: centre = foot height minus radius plus 1 cm contact.
-      // A Gaussian window around RIDER_ARC blends neighbours in, and sway,
-      // vertical undulation, bank and emergence sink all fade to zero
-      // inside the window, so the worm never leaves the feet while
-      // riding, carving, breaching or changing speed.
-      const ch = this.controller;
-      const lockW = Math.exp(-Math.pow((arc - RIDER_ARC) / 5.5, 2));
-      const riding = ch.surfActive || this._emerge > 0.55;
-      const lock = riding ? lockW : 0;
-      const groundY = this.terrain.heightAt(x, z);
+      // Flat-top lock window around RIDER_ARC: lock = 1.0 across the full
+      // saddle platform (±SADDLE_FLAT_HALF) whenever the worm is active,
+      // eliminating emergence snaps and drift.
+      const dArc = Math.max(0, Math.abs(arc - RIDER_ARC) - SADDLE_FLAT_HALF);
+      const lockW = Math.exp(-Math.pow(dArc / 5.0, 2));
+      const lock = lockW;
+      const free = 1 - lock;
+      const groundY = this.terrain.surfaceHeightAt
+        ? this.terrain.surfaceHeightAt(x, z)
+        : this.terrain.heightAt(x, z);
       const rad = radiusAt(arc);
       if (Number.isFinite(groundY)) {
-        const topAbove = arc < RIDER_ARC ? 1.45 + (0.01 - 1.45) * (arc / RIDER_ARC)
-          : 0.01 + (0.02 - 0.01) * Math.min((arc - RIDER_ARC) / 30, 1);
-        y = groundY + topAbove - rad;
-        const eRaw = Math.min(Math.max(this._emerge * 1.35 - t * 0.35, 0), 1);
+        let topAbove;
+        if (arc < RIDER_ARC) {
+          const u = arc / RIDER_ARC;
+          const s = u * u * (3 - 2 * u);
+          topAbove = 2.65 + (RIDE_CREST_ABOVE - 2.65) * s;
+        } else {
+          const u = Math.min(1, (arc - RIDER_ARC) / (WORM_LENGTH - RIDER_ARC));
+          const s = u * u * (3 - 2 * u);
+          topAbove = RIDE_CREST_ABOVE + (0.15 - RIDE_CREST_ABOVE) * s;
+        }
+        const eRaw = Math.min(Math.max(this._emerge * 1.15 - t * 0.15, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
-        y -= (1 - e) * (rad + 2.4) * (1 - lock);
+        const topY = groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + topAbove) * e;
+        y = topY - rad;
       }
-      let dirx = a[0]-b[0], dirz = a[2]-b[2];
-      const dl = Math.max(Math.sqrt(dirx*dirx+dirz*dirz), 1e-6);
-      dirx/=dl; dirz/=dl;
-      const rx = dirz, rz = -dirx;
-      const free = 1 - lock;
-      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc/14, 1) * free;
-      x += rx * sway; z += rz * sway;
-      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1) * free;
-      if (lock > 0 && Number.isFinite(ch.position.x) && Number.isFinite(ch.position.y)) {
-        const footY = ch.position.y;
-        // Saddle flatten in wormGeometry drops the crest 0.34*rad*0.38
-        // at the rider station; anchor includes it so the flattened
-        // hide itself touches the boot soles.
-        const saddleDrop = 0.34 * rad * 0.38 * lock;
-        const anchorY = footY + 0.01 - rad + saddleDrop;
-        x += (ch.position.x - x) * lock;
-        z += (ch.position.z - z) * lock;
+      let dirx = a[0] - b[0], dirz = a[2] - b[2];
+      const dl = Math.max(Math.sqrt(dirx * dirx + dirz * dirz), 1e-6);
+      dirx /= dl; dirz /= dl;
+      const swayRx = dirz, swayRz = -dirx;
+      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc / 14, 1) * free;
+      x += swayRx * sway;
+      z += swayRz * sway;
+      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc / 18, 1) * free;
+      if (lock > 0 && hasAnchor) {
+        const along = RIDER_ARC - arc;
+        const anchorX = ch.position.x + fx * along;
+        const anchorZ = ch.position.z + fz * along;
+        const anchorY = ch.wormCrestY + along * wSlope - rad * SADDLE_TOP_RATIO;
+        x += (anchorX - x) * lock;
+        z += (anchorZ - z) * lock;
         y += (anchorY - y) * lock;
-        if (Math.abs(arc - RIDER_ARC) < 0.4) this.contactError = (y + rad - 0.34 * rad * 0.38) - footY;
+        dirx += (fx - dirx) * lock;
+        dirz += (fz - dirz) * lock;
+        const dl2 = Math.hypot(dirx, dirz) || 1;
+        dirx /= dl2; dirz /= dl2;
+        if (Math.abs(arc - RIDER_ARC) < 0.4) {
+          this.contactError = (y + rad * SADDLE_TOP_RATIO) - ch.wormCrestY;
+        }
       }
-      this._stations[i*3] = x; this._stations[i*3+1] = y; this._stations[i*3+2] = z;
-      this._stationDir[i*2] = dirx; this._stationDir[i*2+1] = dirz;
-      const o = i*4;
-      this._texData[o]=x; this._texData[o+1]=y; this._texData[o+2]=z; this._texData[o+3]=arc;
-      const o1=(STATIONS+i)*4;
-      this._texData[o1]=rx; this._texData[o1+1]=0; this._texData[o1+2]=rz; this._texData[o1+3]=1;
-      const o2=(STATIONS*2+i)*4;
-      const bank = -this._lean * 0.5 * this._emerge * (1 - Math.exp(-Math.pow((arc - RIDER_ARC) / 5.5, 2)));
-      this._texData[o2]=rx*bank; this._texData[o2+1]=1; this._texData[o2+2]=rz*bank; this._texData[o2+3]=this._mouth;
+      // Orthonormal (right, up) frame: bank fades to 0 inside the saddle so
+      // up.y === 1.0 across the full rider deck and boots never tilt or gap.
+      const bank = -this._lean * 0.5 * this._emerge * (1 - lockW);
+      let uX = dirz * bank, uY = 1, uZ = -dirx * bank;
+      const uLen = Math.hypot(uX, uY, uZ) || 1;
+      uX /= uLen; uY /= uLen; uZ /= uLen;
+      let rX = uY * dirz, rY = uZ * dirx - uX * dirz, rZ = -uY * dirx;
+      const rLen = Math.hypot(rX, rY, rZ) || 1;
+      rX /= rLen; rY /= rLen; rZ /= rLen;
+
+      this._stations[i * 3] = x; this._stations[i * 3 + 1] = y; this._stations[i * 3 + 2] = z;
+      this._stationDir[i * 2] = dirx; this._stationDir[i * 2 + 1] = dirz;
+      const o = i * 4;
+      this._texData[o] = x; this._texData[o + 1] = y; this._texData[o + 2] = z; this._texData[o + 3] = arc;
+      const o1 = (STATIONS + i) * 4;
+      this._texData[o1] = rX; this._texData[o1 + 1] = rY; this._texData[o1 + 2] = rZ; this._texData[o1 + 3] = 1;
+      const o2 = (STATIONS * 2 + i) * 4;
+      this._texData[o2] = uX; this._texData[o2 + 1] = uY; this._texData[o2 + 2] = uZ; this._texData[o2 + 3] = this._mouth;
     }
     return true;
   }
@@ -336,12 +378,11 @@ export class Sandworm {
       && Number.isFinite(ch.position.z) && Number.isFinite(ch.facing) && Number.isFinite(ch.speed);
     if (!valid) { this.sync(); return; }
     const surfWant = ch.surfActive ? 1 : 0;
-    const eRate = surfWant > this._emerge ? 1.25 : 1.9; // slowly appears when sliding
     if (surfWant === 1 && !this._wasSurf) this._history.length = 0; // fresh press, align body to facing
     this._wasSurf = surfWant === 1;
-    this._emerge += (surfWant - this._emerge) * (1 - Math.exp(-eRate * simDt));
-    if (!Number.isFinite(this._emerge)) this._emerge = 0;
-    this._emerge = Math.min(Math.max(this._emerge, 0), 1);
+    // Single source of truth: read emergence directly from CharacterController
+    // so worm deck and rider boots are locked to the exact same value every frame.
+    this._emerge = Number.isFinite(ch.emerge) ? Math.min(Math.max(ch.emerge, 0), 1) : 0;
     if (this._emerge <= 0.015 && !ch.surfActive) {
       this.mesh.isVisible = false;
       this.sync();
@@ -395,6 +436,27 @@ export class Sandworm {
     this._sandReact(simDt, movedSand);
     this.sync();
   }
+  setBootContacts(bootContactFloat8, bootAxesFloat4) {
+    if (bootContactFloat8) {
+      this._bootL.set(
+        bootContactFloat8[0], bootContactFloat8[1],
+        bootContactFloat8[2], bootContactFloat8[3]
+      );
+      this._bootR.set(
+        bootContactFloat8[4], bootContactFloat8[5],
+        bootContactFloat8[6], bootContactFloat8[7]
+      );
+    }
+    if (bootAxesFloat4) {
+      this._bootAxes.set(
+        bootAxesFloat4[0], bootAxesFloat4[1],
+        bootAxesFloat4[2], bootAxesFloat4[3]
+      );
+    }
+    this.material.setVector4("bootContactL", this._bootL);
+    this.material.setVector4("bootContactR", this._bootR);
+    this.material.setVector4("bootAxes", this._bootAxes);
+  }
   sync() {
     const m = this.material, sky = this.sky, sh = this.shadows;
     m.setVector3("cameraPos", this._camPos);
@@ -410,13 +472,16 @@ export class Sandworm {
     m.setArray4("cascadeParams", sh.paramData);
     m.setFloat("shadowTexel", sh.texelSize);
     m.setFloat("shadowSoftness", 1.5);
-    m.setFloat("shadowBias", 0.018);
+    m.setFloat("shadowBias", 0.012);
     m.setFloat("fogDensity", S.fogDensity);
     m.setFloat("fogHeightFalloff", S.fogHeightFalloff);
     m.setFloat("fogStart", S.fogStart);
     m.setFloat("aerialStrength", S.aerialStrength);
     m.setFloat("ambientIntensity", S.ambientIntensity);
     m.setFloat("sssStrength", S.sssStrength);
+    m.setVector4("bootContactL", this._bootL);
+    m.setVector4("bootContactR", this._bootR);
+    m.setVector4("bootAxes", this._bootAxes);
     for (const d of this._depthMats) { d.setFloat("wormCount", STATIONS); d.setFloat("wormTime", this._time); }
     if (this.prepassMat) { this.prepassMat.setFloat("wormCount", STATIONS); this.prepassMat.setFloat("wormTime", this._time); }
   }

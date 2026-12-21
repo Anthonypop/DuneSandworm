@@ -38,7 +38,29 @@ uniform sssStrength: f32;
 uniform spellLightPos: array<vec4f, 4>;
 uniform spellLightCol: array<vec4f, 4>;
 uniform spellLightCount: f32;
+uniform bootContactL: vec4f;
+uniform bootContactR: vec4f;
+uniform bootAxes: vec4f;
 #include<snowShadowLookup>
+
+fn bootContactShadow(worldPos: vec3f, bootPos: vec4f, fwdXZ: vec2f) -> f32 {
+    let w = bootPos.w;
+    if (w < 0.001) { return 0.0; }
+    let dy = bootPos.y - worldPos.y;
+    if (dy < -0.08 || dy > 0.24) { return 0.0; }
+    let dXZ = worldPos.xz - bootPos.xz;
+    let fl = max(length(fwdXZ), 1e-4);
+    let fDir = fwdXZ / fl;
+    let rDir = vec2f(fDir.y, -fDir.x);
+    let along = dot(dXZ, fDir);
+    let across = dot(dXZ, rDir);
+    let halfLen = 0.19;
+    let halfWid = 0.10;
+    let e2 = (along * along) / (halfLen * halfLen) + (across * across) / (halfWid * halfWid);
+    let radial = exp(-e2 * 1.45) * smoothstep(2.2, 0.2, e2);
+    let vGate = smoothstep(-0.08, 0.0, dy) * smoothstep(0.24, 0.03, dy);
+    return clamp(radial * vGate * w, 0.0, 1.0) * 0.58;
+}
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
     let world = input.vWorld;
@@ -62,13 +84,19 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let dust = clamp(N.y, 0.0, 1.0);
     albedo = mix(albedo, vec3f(0.30, 0.20, 0.11), dust * 0.45 * f32(slot == 0));
     albedo *= 0.90 + 0.10 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-    let ao = clamp(input.vAux.y, 0.0, 1.0);
+    let bootOcc = min(
+        1.0,
+        bootContactShadow(world, uniforms.bootContactL, uniforms.bootAxes.xy)
+        + bootContactShadow(world, uniforms.bootContactR, uniforms.bootAxes.zw)
+    );
+    var ao = clamp(input.vAux.y, 0.0, 1.0) * (1.0 - bootOcc);
     let NdotL = dot(N, L);
     let NdotV = clamp(dot(N, V), 1e-4, 1.0);
     var shadow = 1.0;
     if (NdotL > -0.4) {
         shadow = sunShadow(world, geoN, input.vViewDist, ign(input.position.xy) * 6.28318530718);
     }
+    shadow *= (1.0 - bootOcc);
     let sun = uniforms.sunRadiance;
     let INV_PI = 0.31830988618;
     var color = albedo * INV_PI * sun * wrapDiffuse(NdotL, 0.22) * shadow;

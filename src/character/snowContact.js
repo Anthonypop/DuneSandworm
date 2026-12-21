@@ -74,11 +74,11 @@ export class SnowContact {
         this._prevX = ch.position.x;
         this._prevZ = ch.position.z;
 
-        if (ch.surf > 0.02) this._surf(dt, moved);
-        if (ch.surf < 0.98) this._walk(dt, moved);
+        if (ch.surf > 0.02 && ch.onWorm01 < 0.5) this._surf(dt, moved);
+        if (ch.surf < 0.98 && !ch.onWorm) this._walk(dt, moved);
 
-        // Footfalls fire regardless of mode; the gait suppresses them while
-        // surfing because the feet are on the board.
+        // Footfalls fire while walking on sand; suppressed while riding the worm.
+        if (ch.onWorm) return;
         const fig = this.figure;
         for (let i = 0; i < 2; i++) {
             let px, pz;

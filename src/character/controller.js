@@ -17,6 +17,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scalar } from "@babylonjs/core/Maths/math.scalar";
 import { input } from "../core/input.js";
 import { expDamp } from "../core/camera.js";
+import { RIDE_CREST_ABOVE, WORM_BURY_DEPTH } from "../worm/wormGeometry.js";
 
 const _wish = new Vector3();
 const _fwd = new Vector3();
@@ -104,7 +105,63 @@ export class CharacterController {
         this.groundY = 0;
         this.groundNormal = new Vector3(0, 1, 0);
 
+        /** Single source of truth for worm emergence (0 = buried, 1 = riding). */
+        this.emerge = 0;
+        this.wormCrestY = -WORM_BURY_DEPTH;
+        this.wormSlope = 0;
+        this.surfaceY = 0;
+        this.onWorm = false;
+        this.onWorm01 = 0;
+
         this._prevSpeed = 0;
+    }
+
+    /** Sample fine surface height at (x, z), falling back to macro height. */
+    _sampleHeight(x, z) {
+        return this.terrain.surfaceHeightAt
+            ? this.terrain.surfaceHeightAt(x, z)
+            : this.terrain.heightAt(x, z);
+    }
+
+    /** Sample fine surface normal at (x, z), falling back to macro normal. */
+    _sampleNormal(x, z, out) {
+        if (this.terrain.surfaceNormalAt) return this.terrain.surfaceNormalAt(x, z, out);
+        return this.terrain.normalAt(x, z, out);
+    }
+
+    /** Snap vertical state directly to the terrain surface (used at spawn / restart). */
+    snapToGround() {
+        const px = this.position.x;
+        const pz = this.position.z;
+        this.groundY = this._sampleHeight(px, pz);
+        this._sampleNormal(px, pz, this.groundNormal);
+        const fx = Math.sin(this.facing);
+        const fz = Math.cos(this.facing);
+        const hAhead = this._sampleHeight(px + fx * 1.2, pz + fz * 1.2);
+        const hBehind = this._sampleHeight(px - fx * 1.2, pz - fz * 1.2);
+        this.wormSlope = Scalar.Clamp((hAhead - hBehind) / 2.4, -0.45, 0.45);
+        const eSmooth = this.emerge * this.emerge * (3 - 2 * this.emerge);
+        this.wormCrestY = this.groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + RIDE_CREST_ABOVE) * eSmooth;
+        this.surfaceY = Math.max(this.groundY, this.wormCrestY);
+        this.position.y = this.surfaceY;
+        this.onWorm = this.wormCrestY >= this.groundY;
+        this.onWorm01 = Scalar.Clamp((this.wormCrestY - this.groundY + 0.04) / 0.12, 0, 1);
+    }
+
+    /** Reset riding/emergence state cleanly on game restart. */
+    reset() {
+        this.emerge = 0;
+        this.surf = 0;
+        this.surfActive = false;
+        this.lean = 0;
+        this.carve = 0;
+        this.streak01 = 0;
+        this.velocity.set(0, 0, 0);
+        this.prevVelocity.set(0, 0, 0);
+        this.acceleration.set(0, 0, 0);
+        this.speed = 0;
+        this.speed01 = 0;
+        this.snapToGround();
     }
 
     /**
@@ -112,8 +169,8 @@ export class CharacterController {
      * @param {import("../core/camera.js").CameraRig} rig
      */
     update(dt, rig) {
-        // NaN guard: dt 0 once poisoned lean, carve and camera roll forever
-        // through the acceleration division below. Never step with h = 0.
+        // Hard guard: never feed dt <= 0 or NaN into damping or acceleration division.
+        if (!Number.isFinite(dt) || dt <= 0) return;
         const h = Math.min(Math.max(dt, 1 / 240), 1 / 30);
 
         this.prevVelocity.copyFrom(this.velocity);
@@ -121,6 +178,13 @@ export class CharacterController {
 
         // Ease the surf blend — entering and exiting are transitions, not switches.
         this.surf = expDamp(this.surf, this.surfActive ? 1 : 0, this.surfActive ? 2.6 : 3.4, h);
+        const emergeNext = expDamp(this.emerge, this.surfActive ? 1 : 0, this.surfActive ? 1.85 : 2.4, h);
+        const maxEmergeStep = 0.60 * h;
+        this.emerge = Scalar.Clamp(
+            this.emerge + Scalar.Clamp(emergeNext - this.emerge, -maxEmergeStep, maxEmergeStep),
+            0,
+            1
+        );
 
         rig.getFlatForward(_fwd);
         rig.getFlatRight(_right);
@@ -128,14 +192,30 @@ export class CharacterController {
         if (this.surf > 0.5) this._surfStep(h, rig);
         else this._walkStep(h);
 
-        // ---------------------------------------------------- integrate + snap
+        // ---------------------------------------------------- integrate + clamp + snap
         this.position.x += this.velocity.x * h;
         this.position.z += this.velocity.z * h;
+        if (this.terrain.heightfield && this.terrain.heightfield.clampToPlayArea) {
+            this.terrain.heightfield.clampToPlayArea(this.position);
+        }
 
-        this.groundY = this.terrain.heightAt(this.position.x, this.position.z);
-        this.terrain.normalAt(this.position.x, this.position.z, this.groundNormal);
-        // Snap with a little softness so micro-ripples don't jitter the rig.
-        this.position.y = expDamp(this.position.y, this.groundY, 26, h);
+        const px = this.position.x;
+        const pz = this.position.z;
+        this.groundY = this._sampleHeight(px, pz);
+        this._sampleNormal(px, pz, this.groundNormal);
+
+        const fx = Math.sin(this.facing);
+        const fz = Math.cos(this.facing);
+        const hAhead = this._sampleHeight(px + fx * 1.2, pz + fz * 1.2);
+        const hBehind = this._sampleHeight(px - fx * 1.2, pz - fz * 1.2);
+        this.wormSlope = Scalar.Clamp((hAhead - hBehind) / 2.4, -0.45, 0.45);
+
+        const eSmooth = this.emerge * this.emerge * (3 - 2 * this.emerge);
+        this.wormCrestY = this.groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + RIDE_CREST_ABOVE) * eSmooth;
+        this.surfaceY = Math.max(this.groundY, this.wormCrestY);
+        this.position.y = this.surfaceY;
+        this.onWorm = this.wormCrestY >= this.groundY;
+        this.onWorm01 = Scalar.Clamp((this.wormCrestY - this.groundY + 0.04) / 0.12, 0, 1);
 
         // --------------------------------------------------------- bookkeeping
         this.speed = Math.hypot(this.velocity.x, this.velocity.z);
@@ -257,7 +337,7 @@ export class CharacterController {
         // travelling at nineteen metres a second. The gait is distance-driven, so
         // it answered that with a twelve-hertz cadence and the legs blurred. A
         // sprint is the fastest thing anyone walks at; above it, glide.
-        this.stepping = this.surf <= 0.5 && this.speed <= RUN_SPEED * 1.2;
+        this.stepping = this.surf <= 0.5 && !this.onWorm && this.speed <= RUN_SPEED * 1.2;
         if (!this.stepping) {
             this.gaitPhase = 0;
             return;

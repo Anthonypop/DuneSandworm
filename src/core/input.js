@@ -30,6 +30,7 @@ export const input = {
 };
 
 const keys = Object.create(null);
+let rmbDown = false;
 
 const LOOK_SCALE = 0.0022;
 
@@ -44,7 +45,12 @@ export function initInput(canvas, hooks) {
     onToggleOverlay = hooks?.onToggleOverlay ?? null;
 
     canvas.addEventListener("click", () => {
-        if (!input.locked) canvas.requestPointerLock();
+        if (!input.locked) {
+            try {
+                const p = canvas.requestPointerLock?.();
+                if (p && p.catch) p.catch(() => {});
+            } catch {}
+        }
     });
 
     document.addEventListener("pointerlockchange", () => {
@@ -52,6 +58,7 @@ export function initInput(canvas, hooks) {
         if (!input.locked) {
             // Drop held state so the character doesn't run off while unfocused.
             for (const k in keys) keys[k] = false;
+            rmbDown = false;
             input.surf = false;
             input.spellHeld2 = false;
         }
@@ -66,12 +73,17 @@ export function initInput(canvas, hooks) {
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
     document.addEventListener("mousedown", (e) => {
-        if (!input.locked) return;
-        if (e.button === 2) input.surf = true;
+        if (e.button === 2 && (input.locked || e.target === canvas)) {
+            rmbDown = true;
+            input.surf = true;
+        }
     });
 
     document.addEventListener("mouseup", (e) => {
-        if (e.button === 2) input.surf = false;
+        if (e.button === 2) {
+            rmbDown = false;
+            input.surf = !!keys.Space;
+        }
     });
 
     document.addEventListener(
@@ -91,8 +103,14 @@ export function initInput(canvas, hooks) {
             onToggleOverlay?.();
             return;
         }
+        if (e.code === "Space") {
+            e.preventDefault();
+        }
         if (e.repeat) return;
         keys[e.code] = true;
+        if (e.code === "Space") {
+            input.surf = true;
+        }
 
         const n = SPELL_KEYS[e.code];
         if (n) {
@@ -103,11 +121,15 @@ export function initInput(canvas, hooks) {
 
     window.addEventListener("keyup", (e) => {
         keys[e.code] = false;
+        if (e.code === "Space") {
+            input.surf = rmbDown;
+        }
         if (SPELL_KEYS[e.code] === 2) input.spellHeld2 = false;
     });
 
     window.addEventListener("blur", () => {
         for (const k in keys) keys[k] = false;
+        rmbDown = false;
         input.surf = false;
         input.spellHeld2 = false;
     });

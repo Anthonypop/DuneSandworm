@@ -271,7 +271,10 @@ function tube(B, points, r0, r1, matId) {
  * covers the shoulders. What is genuinely on screen is the hood silhouette, the
  * boots, and the forearms, so that is where the ring counts go.
  */
-export function buildBody(scene) {
+/**
+ * Assemble raw bind-pose body geometry (shared by `buildBody` and offline verification).
+ */
+export function buildBodyData() {
     const B = new Builder();
 
     // ---- torso ------------------------------------------------------------
@@ -581,18 +584,41 @@ export function buildBody(scene) {
 
         // The boot runs along the foot's own axis, so it swings with the ankle
         // roll rather than being a block bolted to the shin.
+        // Rings 0..4 have a flat sole at exact y = 0.000 m in bind pose; ring 5
+        // toe tip carries a +0.004 m rocker while ankle sits at y = 0.090 m.
         const boot = [
-            ring(s * 0.100, 0.055, -0.088, 0.046, 0.052, 0.35, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.058, -0.050, 0.056, 0.066, 0.38, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.054, 0.010, 0.058, 0.060, 0.42, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.048, 0.078, 0.056, 0.050, 0.45, [ft, 1, 0, 0]),
-            ring(s * 0.108, 0.046, 0.175, 0.052, 0.044, 0.48, [ft, 1, 0, 0]),
-            ring(s * 0.108, 0.045, 0.235, 0.030, 0.028, 0.48, [ft, 1, 0, 0]),
+            ring(s * 0.100, 0.052, -0.088, 0.046, 0.052, 0.35, [ft, 1, 0, 0]),
+            ring(s * 0.100, 0.058, -0.050, 0.056, 0.058, 0.38, [ft, 1, 0, 0]),
+            ring(s * 0.100, 0.056, 0.010, 0.058, 0.056, 0.42, [ft, 1, 0, 0]),
+            ring(s * 0.100, 0.048, 0.078, 0.056, 0.048, 0.45, [ft, 1, 0, 0]),
+            ring(s * 0.108, 0.042, 0.175, 0.052, 0.042, 0.48, [ft, 1, 0, 0]),
+            ring(s * 0.108, 0.032, 0.235, 0.030, 0.028, 0.48, [ft, 1, 0, 0]),
         ];
+        const bootStartVert = B.pos.length / 3;
         loft(B, boot, M_LEATHER, [0, 1, 0], true, true);
+        // Flatten the bottom sole vertices (with ref = [0,1,0], W points downward so
+        // s = 0, 1, SEG - 1 form the flat underside of each cross-section ring).
+        for (let r = 0; r < boot.length; r++) {
+            const soleY = r < 5 ? 0.0 : 0.004;
+            for (let si = 0; si < SEG; si++) {
+                const vi = bootStartVert + r * SEG + si;
+                const a = (si / SEG) * Math.PI * 2;
+                const ca = Math.cos(a);
+                const yIdx = vi * 3 + 1;
+                if (ca > 0.72) {
+                    B.pos[yIdx] = soleY;
+                } else if (B.pos[yIdx] < soleY) {
+                    B.pos[yIdx] = soleY;
+                }
+            }
+        }
     }
 
-    return finishSkinned(scene, "charBody", B);
+    return B;
+}
+
+export function buildBody(scene) {
+    return finishSkinned(scene, "charBody", buildBodyData());
 }
 
 /**

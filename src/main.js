@@ -130,7 +130,7 @@ async function boot() {
 
     const character = new CharacterController(terrain);
     character.position.set(0, 0, 0);
-    character.position.y = terrain.heightAt(0, 0);
+    character.snapToGround();
 
     // The figure: skeleton, garment simulation, shell fur.
     const figure = new Character(scene, terrain, sky, shadows, character);
@@ -174,7 +174,14 @@ async function boot() {
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
     const spice = new SpiceGame(character);
-    spice.onRestart = () => { worm.reset(); rig.reset(); };
+    spice.onRestart = () => {
+        character.emerge = 0;
+        character.surf = 0;
+        character.surfActive = false;
+        character.snapToGround();
+        worm.reset();
+        rig.reset();
+    };
     const audio = new GameAudio();
     const overlay = new Overlay({ rig, character });
     initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
@@ -187,6 +194,8 @@ async function boot() {
     await terrain.warmUp();
     terrain.update(rig.camera.position, character.position, 0);
     figure.update(0);
+    terrain.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
+    worm.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
     figure.sync(rig.camera.position);
     await figure.warmUp();
     spray.update(0, rig.camera.position);
@@ -241,6 +250,8 @@ async function boot() {
         // at the boot's actual planted position, which only exists once the
         // figure has been solved.
         figure.update(dt);
+        terrain.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
+        worm.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
         contact.update(dt);
         const tChar = performance.now();
 

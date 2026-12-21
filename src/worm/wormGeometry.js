@@ -19,6 +19,10 @@ const PROFILE = [
 ];
 // Rider saddle station: feet lock here, crest flattened, plates absent.
 export const RIDER_ARC = 13;
+export const SADDLE_TOP_RATIO = 1 - 0.34 * 0.38; // 0.8708
+export const SADDLE_FLAT_HALF = 1.2;
+export const RIDE_CREST_ABOVE = 1.55;
+export const WORM_BURY_DEPTH = 2.60;
 export function radiusAt(arc) {
   for (let i = 1; i < PROFILE.length; i++) {
     if (arc <= PROFILE[i][0]) {
@@ -46,22 +50,34 @@ export function buildWormMesh(scene) {
     // Deep ring grooves every 1.35 m, armored plate swell between them.
     const groovePhase = (arc / 1.35) % 1;
     const groove = Math.exp(-Math.pow((groovePhase - 0.12) / 0.10, 2));
-    const saddle = Math.exp(-Math.pow((arc - RIDER_ARC) / 3.2, 2));
+    const dS = Math.max(0, Math.abs(arc - RIDER_ARC) - SADDLE_FLAT_HALF);
+    const saddle = Math.exp(-Math.pow(dS / 2.8, 2));
     for (let i = 0; i <= RADIAL; i++) {
       const a = (i / RADIAL) * Math.PI * 2;
       const cx = Math.sin(a), cy = Math.cos(a);
       const mat = arc < 1.6 ? 1 : 0;
-      const plate = 1 + 0.018 * Math.sin(a * 9 + arc * 0.7);
+      const plate = 1 + 0.018 * Math.sin(a * 9 + arc * 0.7) * (1 - saddle);
       let rr = r * (1 - 0.075 * groove * (1 - saddle)) * plate;
       let px = cx * rr, py = cy * rr;
-      // Saddle: flatten the crest where boots plant, widen the back.
-      if (cy > 0.55) {
-        const flat = saddle * (cy - 0.55) / 0.45;
-        py -= flat * 0.34 * r * 0.38;
-        px *= 1 + flat * 0.16;
+      let nx = cx, ny = cy;
+      // Saddle: flat top cap (cy > 0.96, |px| <= 0.52 m) at exact r * SADDLE_TOP_RATIO,
+      // with smooth shoulder blend across 0.55 < cy <= 0.96.
+      if (cy > 0.96) {
+        py = py + (r * SADDLE_TOP_RATIO - py) * saddle;
+        px *= 1 + saddle * 0.16;
+        nx = cx * (1 - saddle);
+        ny = cy + (1 - cy) * saddle;
+        const nl = Math.hypot(nx, ny) || 1;
+        nx /= nl; ny /= nl;
+      } else if (cy > 0.55) {
+        const u = (cy - 0.55) / (0.96 - 0.55);
+        const sBlend = u * u * (3 - 2 * u);
+        const shoulderPy = cy * rr + (r * SADDLE_TOP_RATIO - 0.96 * rr) * sBlend;
+        py = py + (shoulderPy - py) * saddle;
+        px *= 1 + saddle * sBlend * 0.16;
       }
       const ao = (0.72 + 0.28 * cy) * (1 - 0.38 * groove * (1 - saddle));
-      row.push(push(px, py, -arc, cx, cy, 0,
+      row.push(push(px, py, -arc, nx, ny, 0,
         (i / RADIAL) * 2 * Math.PI * r, arc, mat, ao, arc, a, rr));
     }
     rows.push(row);

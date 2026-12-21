@@ -80,7 +80,14 @@ const UPPER_LEN = 0.28;
 const FORE_LEN = 0.26;
 
 /** Pelvis height above the feet in the bind pose. */
-const HIP_HEIGHT = 0.95;
+const HIP_HEIGHT = 0.935;
+/** Ankle joint height above the flat boot sole in bind pose. */
+const ANKLE_H = 0.090;
+/** Subtle sole settle into loose sand / rigid worm hide, metres. */
+const WALK_SINK = 0.002;
+const RIDE_SINK = 0.000;
+/** Maximum hip-to-ankle reach before dynamic pelvis lowering kicks in (THIGH+SHIN = 0.810). */
+const MAX_LEG_REACH = 0.795;
 
 // ------------------------------------------------------- module-scope scratch
 const _axes = new Float32Array(9);   // X, Y, Z of a composed basis
@@ -88,6 +95,15 @@ const _p = new Float32Array(3);
 const _knee = new Float32Array(3);
 const _hip = new Float32Array(3);
 const _sh = new Float32Array(3);
+const _nrm = {
+    x: 0, y: 1, z: 0,
+    set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; },
+    normalize() {
+        const l = Math.hypot(this.x, this.y, this.z) || 1;
+        this.x /= l; this.y /= l; this.z /= l;
+        return this;
+    },
+};
 
 /**
  * Compose an orthonormal basis from yaw, then pitch about its own right axis,
@@ -203,9 +219,15 @@ export class Figure {
         this.footNormal = new Float32Array([0, 1, 0, 0, 1, 0]);
         /** 1 while the foot carries weight, 0 mid-swing. Eased. */
         this.footWeight = new Float32Array([1, 1]);
+        this._swingToe = new Float32Array(2);
         this._wasStance = [true, true];
         /** Set for one frame when a foot touches down. Drives spray and splats. */
         this.touchdown = [false, false];
+        this._feetInited = false;
+        /** World boot sole centers + weights: [lx,ly,lz,lw, rx,ry,rz,rw]. */
+        this.bootContact = new Float32Array([0, -1e6, 0, 0, 0, -1e6, 0, 0]);
+        /** World boot forward XZ axes: [lfx,lfz, rfx,rfz]. */
+        this.bootAxes = new Float32Array([0, 1, 0, 1]);
 
         // ------------------------------------------------- smoothed pose state
         this.hipY = HIP_HEIGHT;
@@ -217,11 +239,22 @@ export class Figure {
         this.hoodYaw = 0;
         this.hoodPitch = 0;
         this.armPhase = 0;
-        /** How far the figure has settled into the snow, metres. */
-        this.sink = 0.04;
+        /** How far the figure settles into sand, metres. */
+        this.sink = WALK_SINK;
 
         this._t = 0;
         this._prevGait = 0;
+    }
+
+    _sampleHeight(x, z) {
+        return this.terrain.surfaceHeightAt
+            ? this.terrain.surfaceHeightAt(x, z)
+            : this.terrain.heightAt(x, z);
+    }
+
+    _sampleNormal(x, z, out) {
+        if (this.terrain.surfaceNormalAt) return this.terrain.surfaceNormalAt(x, z, out);
+        return this.terrain.normalAt(x, z, out);
     }
 
     /**
@@ -230,7 +263,7 @@ export class Figure {
      * @param {import("./controller.js").CharacterController} ch
      */
     update(dt, ch) {
-        const h = Math.min(dt, 1 / 30);
+        const h = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 1 / 30) : 0;
         this._t += h;
 
         const surf = ch.surf;
@@ -268,26 +301,53 @@ export class Figure {
             (1 - surf) * (-0.028 * run * (0.5 - 0.5 * Math.cos(4 * Math.PI * ch.gaitPhase)));
         this.bob = damp(this.bob, bobWant, 18, h);
 
-        // Crouch: a little at running speed, a lot on the board.
+        // Crouch: a little at running speed, a lot on the worm saddle.
         const crouch = 0.035 * run + surf * (0.13 + 0.05 * ch.speed01);
         this.hipY = damp(this.hipY, HIP_HEIGHT - crouch, 9, h);
-
-        // The figure settles into the snow it is standing on. Reading the real
-        // depth would mean a GPU readback; this is the same number the contact
-        // brushes are writing, held on the CPU.
-        this.sink = damp(this.sink, 0.045 + surf * 0.055, 4, h);
+        this.sink = ch.onWorm ? RIDE_SINK : WALK_SINK;
 
         // ------------------------------------------------------------- spine
-        const gx = ch.position.x;
-        const gz = ch.position.z;
-        const groundY = this.terrain.heightAt(gx, gz);
+        const rgtX = Math.cos(ch.facing);
+        const rgtZ = -Math.sin(ch.facing);
+        const hipShift = ch.lean * 0.06 * surf;
+        const gx = ch.position.x + rgtX * hipShift;
+        const gz = ch.position.z + rgtZ * hipShift;
+        const surfaceY = Number.isFinite(ch.surfaceY)
+            ? ch.surfaceY
+            : this._sampleHeight(ch.position.x, ch.position.z);
 
-        const rootY = groundY - this.sink + this.hipY + this.bob;
+        let rootY = surfaceY + this.hipY + this.bob;
 
         composeBasis(ch.facing, this.pitch, this.roll);
         const rX = _axes[0], rY = _axes[1], rZ = _axes[2];
         const uX = _axes[3], uY = _axes[4], uZ = _axes[5];
         const fX = _axes[6], fY = _axes[7], fZ = _axes[8];
+
+        // Dynamic pelvis reach clamp: ensure neither stance/riding leg ever
+        // exceeds MAX_LEG_REACH (0.795 m) on steep dunes or hard carves.
+        for (let f = 0; f < 2; f++) {
+            if (!this._wasStance[f] && surf < 0.01) continue;
+            const fo = f * 3;
+            const ax = this.footPos[fo] + this.footNormal[fo] * ANKLE_H;
+            const ay = this.footPos[fo + 1] + this.footNormal[fo + 1] * ANKLE_H;
+            const az = this.footPos[fo + 2] + this.footNormal[fo + 2] * ANKLE_H;
+            const side = f === 0 ? -0.10 : 0.10;
+            const hx = gx + rX * side - uX * 0.05;
+            const hy = rootY + rY * side - uY * 0.05;
+            const hz = gz + rZ * side - uZ * 0.05;
+            const dx = ax - hx;
+            const dy = hy - ay;
+            const dz = az - hz;
+            const dist = Math.hypot(dx, dy, dz);
+            if (dist > MAX_LEG_REACH) {
+                const horiz2 = dx * dx + dz * dz;
+                const maxDy = horiz2 < MAX_LEG_REACH * MAX_LEG_REACH
+                    ? Math.sqrt(MAX_LEG_REACH * MAX_LEG_REACH - horiz2)
+                    : 0;
+                const allowedRootY = ay + maxDy - rY * side + uY * 0.05;
+                if (allowedRootY < rootY) rootY = allowedRootY;
+            }
+        }
 
         // Pelvis. Its yaw counter-rotates against the shoulders during a stride,
         // which is most of what stops a procedural walk reading as a shop dummy.
@@ -336,8 +396,8 @@ export class Figure {
         this._poseArms(h, ch, chestX, chestY, chestZ, cRx, cRy, cRz, cUx, cUy, cUz, cFx, cFy, cFz);
 
         // -------------------------------------------------------------- legs
-        this._poseLeg(0, gx, rootY, gz, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ);
-        this._poseLeg(1, gx, rootY, gz, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ);
+        this._poseLeg(0, ch, gx, rootY, gz, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ);
+        this._poseLeg(1, ch, gx, rootY, gz, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ);
 
         // ------------------------------------------------------------- skin
         for (let b = 0; b < BONE_COUNT; b++) {
@@ -345,6 +405,24 @@ export class Figure {
             this.joint[b * 3] = this.world[b * 16 + 12];
             this.joint[b * 3 + 1] = this.world[b * 16 + 13];
             this.joint[b * 3 + 2] = this.world[b * 16 + 14];
+        }
+
+        // Exact world boot sole centers & forward XZ axes for analytic contact shadows.
+        for (let f = 0; f < 2; f++) {
+            const s = f === 0 ? -1 : 1;
+            const footB = f === 0 ? B_FOOT_L : B_FOOT_R;
+            const mOff = footB * 16;
+            xformPoint(this.skin, mOff, s * 0.102, 0.0, 0.065, _p, 0);
+            const bo = f * 4;
+            this.bootContact[bo] = _p[0];
+            this.bootContact[bo + 1] = _p[1];
+            this.bootContact[bo + 2] = _p[2];
+            this.bootContact[bo + 3] = this.footWeight[f];
+            const fxw = this.world[mOff + 4];
+            const fzw = this.world[mOff + 6];
+            const fl = Math.hypot(fxw, fzw) || 1;
+            this.bootAxes[f * 2] = fxw / fl;
+            this.bootAxes[f * 2 + 1] = fzw / fl;
         }
     }
 
@@ -373,16 +451,58 @@ export class Figure {
         const fwdX = Math.sin(ch.facing), fwdZ = Math.cos(ch.facing);
         const rgtX = Math.cos(ch.facing), rgtZ = -Math.sin(ch.facing);
 
-        // Half a stride ahead, scaled by speed — this is the step length, and it
-        // has to match the controller's stride or the feet skate.
-        const half = 0.34 + 0.42 * run;
-        // The controller owns this decision — see `stepping` there. Re-deriving
-        // it from `surf` here is how the feet and the footprints end up
-        // disagreeing about whether the character is walking.
+        // Worm saddle normal (shared across both boots when riding).
+        const wSlope = Number.isFinite(ch.wormSlope) ? ch.wormSlope : 0;
+        const wCrestY = Number.isFinite(ch.wormCrestY) ? ch.wormCrestY : -1e6;
+        const wNl = Math.hypot(-fwdX * wSlope, 1, -fwdZ * wSlope) || 1;
+        const wNx = (-fwdX * wSlope) / wNl;
+        const wNy = 1 / wNl;
+        const wNz = (-fwdZ * wSlope) / wNl;
+
+        // Frame-0 initialization: place both soles directly on the active surface
+        // so the very first rendered frame has zero hover or sink.
+        if (!this._feetInited) {
+            for (let f = 0; f < 2; f++) {
+                const side = f === 0 ? -0.105 : 0.105;
+                const sx = ch.position.x + rgtX * side + fwdX * 0.02;
+                const sz = ch.position.z + rgtZ * side + fwdZ * 0.02;
+                const sandY = this._sampleHeight(sx, sz) - WALK_SINK;
+                const alongLocal = (sx - ch.position.x) * fwdX + (sz - ch.position.z) * fwdZ;
+                const wormY = wCrestY + alongLocal * wSlope - RIDE_SINK;
+                const o = f * 3;
+                const activeY = Math.max(sandY, wormY);
+                this.plant[o] = sx;
+                this.plant[o + 1] = activeY;
+                this.plant[o + 2] = sz;
+                this.footPos[o] = sx;
+                this.footPos[o + 1] = activeY;
+                this.footPos[o + 2] = sz;
+                if (wormY >= sandY) {
+                    this.footNormal[o] = wNx;
+                    this.footNormal[o + 1] = wNy;
+                    this.footNormal[o + 2] = wNz;
+                } else {
+                    this._sampleNormal(sx, sz, _nrm);
+                    this.footNormal[o] = _nrm.x;
+                    this.footNormal[o + 1] = _nrm.y;
+                    this.footNormal[o + 2] = _nrm.z;
+                }
+                this.footWeight[f] = 1;
+                this._wasStance[f] = true;
+            }
+            this._feetInited = true;
+        }
+
+        // Half a stance travel ahead, symmetric about the hip so stance runs
+        // from +half at touchdown to ~-half at push-off without overstretching IK.
+        const half = 0.24 + 0.14 * run;
+        const maxFootHoriz = 0.48;
+        // The controller owns this decision — see `stepping` there.
         const moving = speed > 0.2 && ch.stepping;
 
         for (let f = 0; f < 2; f++) {
             const side = f === 0 ? -0.105 : 0.105;
+            const o = f * 3;
             // Left foot leads; the right is half a cycle behind.
             const ph = (ch.gaitPhase + (f === 0 ? 0 : 0.5)) % 1;
             const stance = !moving || ph < duty;
@@ -391,70 +511,117 @@ export class Figure {
             const nx = ch.position.x + fwdX * half + rgtX * side;
             const nz = ch.position.z + fwdZ * half + rgtZ * side;
 
+            let swingY = 0;
             if (stance) {
                 if (!this._wasStance[f]) {
-                    // Touchdown. This is the only line in the file that writes a
-                    // plant position.
-                    this.plant[f * 3] = nx;
-                    this.plant[f * 3 + 1] = this.terrain.heightAt(nx, nz) - this.sink * 0.7;
-                    this.plant[f * 3 + 2] = nz;
-                    this.touchdown[f] = true;
+                    // Touchdown: freeze plant XZ on sand.
+                    this.plant[o] = nx;
+                    this.plant[o + 1] = this._sampleHeight(nx, nz) - WALK_SINK;
+                    this.plant[o + 2] = nz;
+                    this.touchdown[f] = !ch.onWorm;
                 } else {
                     this.touchdown[f] = false;
                 }
                 if (!moving) {
-                    // Standing: ease the feet back under the hips rather than
-                    // leaving them wherever the last stride dropped them.
                     const sx = ch.position.x + rgtX * side + fwdX * 0.02;
                     const sz = ch.position.z + rgtZ * side + fwdZ * 0.02;
-                    this.plant[f * 3] = damp(this.plant[f * 3], sx, 7, h);
-                    this.plant[f * 3 + 2] = damp(this.plant[f * 3 + 2], sz, 7, h);
-                    this.plant[f * 3 + 1] = damp(
-                        this.plant[f * 3 + 1],
-                        this.terrain.heightAt(this.plant[f * 3], this.plant[f * 3 + 2]) - this.sink * 0.7,
-                        7, h
-                    );
+                    if (!ch.stepping) {
+                        // Riding or high-speed glide: keep base stance directly under
+                        // the hips so easing out of surf never drags feet behind.
+                        this.plant[o] = sx;
+                        this.plant[o + 2] = sz;
+                    } else {
+                        // Standing: ease the feet back under the hips.
+                        this.plant[o] = damp(this.plant[o], sx, 7, h);
+                        this.plant[o + 2] = damp(this.plant[o + 2], sz, 7, h);
+                    }
+                    this.plant[o + 1] = this._sampleHeight(this.plant[o], this.plant[o + 2]) - WALK_SINK;
                 }
-                this.footPos[f * 3] = this.plant[f * 3];
-                this.footPos[f * 3 + 1] = this.plant[f * 3 + 1];
-                this.footPos[f * 3 + 2] = this.plant[f * 3 + 2];
+                // Physical reach guard: on start-from-standstill or sharp acceleration,
+                // keep the planted foot within anatomical leg reach of the hip so IK
+                // never hyperextends.
+                const hipRefX = ch.position.x + rgtX * side;
+                const hipRefZ = ch.position.z + rgtZ * side;
+                const pdx = this.plant[o] - hipRefX;
+                const pdz = this.plant[o + 2] - hipRefZ;
+                const pDist = Math.hypot(pdx, pdz);
+                if (pDist > maxFootHoriz) {
+                    const k = maxFootHoriz / pDist;
+                    this.plant[o] = hipRefX + pdx * k;
+                    this.plant[o + 2] = hipRefZ + pdz * k;
+                    this.plant[o + 1] = this._sampleHeight(this.plant[o], this.plant[o + 2]) - WALK_SINK;
+                }
+                this.footPos[o] = this.plant[o];
+                this.footPos[o + 2] = this.plant[o + 2];
                 this.footWeight[f] = damp(this.footWeight[f], 1, 22, h);
             } else {
                 this.touchdown[f] = false;
-                // Swing: from the plant it is leaving to the plant it is heading
-                // for, on an arc. `nx/nz` keeps updating as the body moves, so
-                // the foot is always aimed at where the body will actually be.
+                // Swing: arc from previous plant to target landing.
                 const s = (ph - duty) / (1 - duty);
                 const e = s * s * (3 - 2 * s);
-                const ny = this.terrain.heightAt(nx, nz) - this.sink * 0.7;
-                const px = this.plant[f * 3], py = this.plant[f * 3 + 1], pz = this.plant[f * 3 + 2];
-                this.footPos[f * 3] = px + (nx - px) * e;
-                this.footPos[f * 3 + 2] = pz + (nz - pz) * e;
-                this.footPos[f * 3 + 1] =
-                    py + (ny - py) * e + Math.sin(Math.PI * s) * (0.055 + 0.12 * run);
+                const ny = this._sampleHeight(nx, nz) - WALK_SINK;
+                const px = this.plant[o], py = this.plant[o + 1], pz = this.plant[o + 2];
+                let fxS = px + (nx - px) * e;
+                let fzS = pz + (nz - pz) * e;
+                const hipRefX = ch.position.x + rgtX * side;
+                const hipRefZ = ch.position.z + rgtZ * side;
+                const sdx = fxS - hipRefX;
+                const sdz = fzS - hipRefZ;
+                const sDist = Math.hypot(sdx, sdz);
+                if (sDist > maxFootHoriz) {
+                    const k = maxFootHoriz / sDist;
+                    fxS = hipRefX + sdx * k;
+                    fzS = hipRefZ + sdz * k;
+                }
+                this.footPos[o] = fxS;
+                this.footPos[o + 2] = fzS;
+                swingY = py + (ny - py) * e + Math.sin(Math.PI * s) * (0.055 + 0.12 * run);
                 this.footWeight[f] = damp(this.footWeight[f], 0, 22, h);
             }
 
-            this._wasStance[f] = stance;
-        }
-
-        // Surfing: both feet ride the board, offset along the body's long axis
-        // and rotated across the direction of travel. Blended in, never snapped.
-        if (surf > 0.001) {
-            for (let f = 0; f < 2; f++) {
-                // Wide and staggered: feet apart across the direction of travel
-                // for lateral stability, with the leading foot a little ahead.
-                const lateral = f === 0 ? -0.17 : 0.17;
-                const along = f === 0 ? 0.11 : -0.11;
-                const sx = ch.position.x + fwdX * along + rgtX * lateral;
-                const sz = ch.position.z + fwdZ * along + rgtZ * lateral;
-                const sy = this.terrain.heightAt(sx, sz) - this.sink;
-                const o = f * 3;
-                this.footPos[o] += (sx - this.footPos[o]) * surf;
-                this.footPos[o + 1] += (sy - this.footPos[o + 1]) * surf;
-                this.footPos[o + 2] += (sz - this.footPos[o + 2]) * surf;
+            // Riding stance blends XZ smoothly onto the worm saddle deck.
+            if (surf > 0.001) {
+                const lateral = f === 0 ? -0.19 : 0.19;
+                const along = f === 0 ? 0.14 : -0.14;
+                const rx = ch.position.x + fwdX * along + rgtX * lateral;
+                const rz = ch.position.z + fwdZ * along + rgtZ * lateral;
+                this.footPos[o] += (rx - this.footPos[o]) * surf;
+                this.footPos[o + 2] += (rz - this.footPos[o + 2]) * surf;
                 this.footWeight[f] = Math.max(this.footWeight[f], surf);
             }
+
+            // Evaluate BOTH sand and worm surfaces at the final foot XZ.
+            const fx = this.footPos[o];
+            const fz = this.footPos[o + 2];
+            const sandY = this._sampleHeight(fx, fz) - WALK_SINK;
+            const alongLocal = (fx - ch.position.x) * fwdX + (fz - ch.position.z) * fwdZ;
+            const wormY = wCrestY + alongLocal * wSlope - RIDE_SINK;
+            const activeY = Math.max(sandY, wormY);
+
+            if (stance) {
+                this.footPos[o + 1] = activeY;
+                this._swingToe[f] = 0;
+            } else {
+                // Swing arc always clears both sand and any rising worm deck.
+                const s = (ph - duty) / (1 - duty);
+                const arcClear = activeY + Math.sin(Math.PI * s) * (0.055 + 0.12 * run);
+                const liftedY = Math.max(swingY, arcClear);
+                this.footPos[o + 1] = liftedY + (activeY - liftedY) * surf;
+                this._swingToe[f] = Math.sin(Math.PI * s) * 0.55 * (1 - surf);
+            }
+
+            if (wormY >= sandY) {
+                this.footNormal[o] = wNx;
+                this.footNormal[o + 1] = wNy;
+                this.footNormal[o + 2] = wNz;
+            } else {
+                this._sampleNormal(fx, fz, _nrm);
+                this.footNormal[o] = _nrm.x;
+                this.footNormal[o + 1] = _nrm.y;
+                this.footNormal[o + 2] = _nrm.z;
+            }
+
+            this._wasStance[f] = stance;
         }
     }
 
@@ -465,7 +632,7 @@ export class Figure {
      * in a perfectly sagittal plane looks mechanical — real legs track slightly
      * wide of the hip.
      */
-    _poseLeg(f, rootX, rootY, rootZ, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ) {
+    _poseLeg(f, ch, rootX, rootY, rootZ, rX, rY, rZ, uX, uY, uZ, fX, fY, fZ) {
         const side = f === 0 ? -0.10 : 0.10;
         const hipB = f === 0 ? B_THIGH_L : B_THIGH_R;
         const shinB = f === 0 ? B_SHIN_L : B_SHIN_R;
@@ -476,9 +643,28 @@ export class Figure {
         _hip[1] = rootY + rY * side - uY * 0.05;
         _hip[2] = rootZ + rZ * side - uZ * 0.05;
 
-        const ax = this.footPos[f * 3];
-        const ay = this.footPos[f * 3 + 1] + 0.09; // ankle sits above the sole
-        const az = this.footPos[f * 3 + 2];
+        const fo = f * 3;
+        const nX = this.footNormal[fo];
+        const nY = this.footNormal[fo + 1];
+        const nZ = this.footNormal[fo + 2];
+
+        // Offset ankle from sole along the active surface normal by ANKLE_H (0.090 m).
+        let ax = this.footPos[fo] + nX * ANKLE_H;
+        let ay = this.footPos[fo + 1] + nY * ANKLE_H;
+        let az = this.footPos[fo + 2] + nZ * ANKLE_H;
+
+        // Airborne swing foot reach guard: pull inside MAX_LEG_REACH along hip→ankle
+        // so running downhill never hyperextends the swinging leg.
+        if (!this._wasStance[f] && ch.surf < 0.01) {
+            const dxA = ax - _hip[0], dyA = ay - _hip[1], dzA = az - _hip[2];
+            const distA = Math.hypot(dxA, dyA, dzA);
+            if (distA > MAX_LEG_REACH) {
+                const k = MAX_LEG_REACH / distA;
+                ax = _hip[0] + dxA * k;
+                ay = _hip[1] + dyA * k;
+                az = _hip[2] + dzA * k;
+            }
+        }
 
         const outward = f === 0 ? -0.22 : 0.22;
         solveTwoBone(
@@ -498,14 +684,27 @@ export class Figure {
             fX, fY, fZ
         );
 
-        // The foot rolls: flat while loaded, toe-down through the swing. The
-        // ground normal is folded in so a foot on a dune face lies along it.
-        const w = this.footWeight[f];
-        const toeDown = (1 - w) * 0.55;
+        // Build foot bone strictly from active surface normal + footYaw + swing toeDown
+        // (never from torso pitch/roll), keeping soles 100% flush with sand and worm hide.
+        const footYaw = ch.facing + (f === 0 ? -0.20 : 0.20) * ch.surf;
+        const yFx = Math.sin(footYaw);
+        const yFz = Math.cos(footYaw);
+        const dDotN = yFx * nX + yFz * nZ;
+        let tFx = yFx - nX * dDotN;
+        let tFy = -nY * dDotN;
+        let tFz = yFz - nZ * dDotN;
+        const tFl = Math.hypot(tFx, tFy, tFz) || 1;
+        tFx /= tFl; tFy /= tFl; tFz /= tFl;
+
+        const toeDown = this._swingToe[f];
         const c = Math.cos(toeDown), s = Math.sin(toeDown);
-        // Rotate the foot's forward axis down about the body's right axis.
-        const dx = fX * c - uX * s, dy = fY * c - uY * s, dz = fZ * c - uZ * s;
-        this._setBone(footB, ax, ay, az, dx, dy, dz, uX, uY, uZ);
+        const dx = tFx * c - nX * s;
+        const dy = tFy * c - nY * s;
+        const dz = tFz * c - nZ * s;
+        const ux = nX * c + tFx * s;
+        const uy = nY * c + tFy * s;
+        const uz = nZ * c + tFz * s;
+        this._setBone(footB, ax, ay, az, dx, dy, dz, ux, uy, uz);
     }
 
     /**

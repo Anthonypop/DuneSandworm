@@ -419,12 +419,12 @@ export class ClothSolver {
 
         for (let s = 0; s < steps; s++) {
             for (let i = 0; i < this.panels.length; i++) {
-                this._step(this.panels[i], h, fig);
+                this._step(this.panels[i], h, fig, ch);
             }
         }
     }
 
-    _step(p, h, fig) {
+    _step(p, h, fig, ch) {
         const n = p.count;
         const pos = p.pos;
         const prev = p.prev;
@@ -481,7 +481,7 @@ export class ClothSolver {
             this._anchors(p, h);
             this._distance(p, it);
         }
-        this._collide(p, fig);
+        this._collide(p, fig, ch);
     }
 
     /** Pull each particle toward its skinned target at its own rate. */
@@ -538,8 +538,8 @@ export class ClothSolver {
         }
     }
 
-    /** Push particles out of the body capsules and off the snow. */
-    _collide(p, fig) {
+    /** Push particles out of the body capsules and off the snow or worm saddle. */
+    _collide(p, fig, ch) {
         const n = p.count;
         const pos = p.pos;
         const joint = fig.joint;
@@ -570,14 +570,27 @@ export class ClothSolver {
             }
         }
 
-        // The hem rides on the snow rather than through it. Only the bottom rows
-        // check, because that is the only place it can happen and `heightAt` is
-        // a filtered lookup, not free.
+        // The hem rides on the sand or raised worm saddle rather than through it.
         if (p.groundRows > 0) {
             const start = (p.rows - p.groundRows) * p.cols;
+            const useWorm = !!(ch && ch.onWorm);
+            const fwdX = useWorm ? Math.sin(ch.facing) : 0;
+            const fwdZ = useWorm ? Math.cos(ch.facing) : 1;
+            const wCrestY = useWorm ? ch.wormCrestY : -1e6;
+            const wSlope = useWorm ? ch.wormSlope : 0;
             for (let k = start; k < n; k++) {
                 const o = k * 3;
-                const g = this.terrain.heightAt(pos[o], pos[o + 2]) + 0.012;
+                const px = pos[o];
+                const pz = pos[o + 2];
+                let surfY = this.terrain.surfaceHeightAt
+                    ? this.terrain.surfaceHeightAt(px, pz)
+                    : this.terrain.heightAt(px, pz);
+                if (useWorm) {
+                    const along = (px - ch.position.x) * fwdX + (pz - ch.position.z) * fwdZ;
+                    const wormDeckY = wCrestY + along * wSlope;
+                    if (wormDeckY > surfY) surfY = wormDeckY;
+                }
+                const g = surfY + 0.012;
                 if (pos[o + 1] < g) pos[o + 1] = g;
             }
         }

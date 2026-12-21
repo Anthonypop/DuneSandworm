@@ -14,6 +14,7 @@ import { ProceduralTexture } from "@babylonjs/core/Materials/Textures/Procedural
 import { Constants } from "@babylonjs/core/Engines/constants";
 
 import { Heightfield, WORLD_SIZE } from "./heightfield.js";
+import { terrainFineHeight } from "./terrainFine.js";
 import { DeformationField } from "./deformation.js";
 import {
     buildClipmapMesh,
@@ -75,6 +76,10 @@ export class Terrain {
 
         this.mesh = buildClipmapMesh(scene);
 
+        this._bootL = new Vector4(0, -1e6, 0, 0);
+        this._bootR = new Vector4(0, -1e6, 0, 0);
+        this._bootAxes = new Vector4(0, 1, 0, 1);
+
         this.material = this._makeSnowMaterial();
         this.mesh.material = this.material;
 
@@ -106,6 +111,7 @@ export class Terrain {
                     "fogDensity", "fogHeightFalloff", "fogStart", "aerialStrength",
                     "deformCenter", "deformSize", "deformTexel", "deformDepthScale",
                     "ambientIntensity", "debugMode", "screenSize",
+                    "bootContactL", "bootContactR", "bootAxes",
                     ...SPELL_LIGHT_UNIFORMS,
                 ],
                 samplers: [
@@ -124,6 +130,9 @@ export class Terrain {
         for (let i = 0; i < CASCADE_COUNT; i++) {
             mat.setTexture("cascade" + i, this.shadows.maps[i]);
         }
+        mat.setVector4("bootContactL", this._bootL);
+        mat.setVector4("bootContactR", this._bootR);
+        mat.setVector4("bootAxes", this._bootAxes);
         return mat;
     }
 
@@ -328,6 +337,9 @@ export class Terrain {
             this.scene.getEngine().getRenderHeight()
         );
         m.setVector2("screenSize", _screen);
+        m.setVector4("bootContactL", this._bootL);
+        m.setVector4("bootContactR", this._bootR);
+        m.setVector4("bootAxes", this._bootAxes);
         m.wireframe = S.wireframe;
 
         // ---- depth prepass ----------------------------------------------
@@ -371,6 +383,33 @@ export class Terrain {
         }
     }
 
+    /**
+     * Push world-space boot sole contacts for analytic contact shadows on sand.
+     * @param {Float32Array} bootContactFloat8 [lx,ly,lz,lw, rx,ry,rz,rw]
+     * @param {Float32Array} bootAxesFloat4 [lfx,lfz, rfx,rfz]
+     */
+    setBootContacts(bootContactFloat8, bootAxesFloat4) {
+        if (bootContactFloat8) {
+            this._bootL.set(
+                bootContactFloat8[0], bootContactFloat8[1],
+                bootContactFloat8[2], bootContactFloat8[3]
+            );
+            this._bootR.set(
+                bootContactFloat8[4], bootContactFloat8[5],
+                bootContactFloat8[6], bootContactFloat8[7]
+            );
+        }
+        if (bootAxesFloat4) {
+            this._bootAxes.set(
+                bootAxesFloat4[0], bootAxesFloat4[1],
+                bootAxesFloat4[2], bootAxesFloat4[3]
+            );
+        }
+        this.material.setVector4("bootContactL", this._bootL);
+        this.material.setVector4("bootContactR", this._bootR);
+        this.material.setVector4("bootAxes", this._bootAxes);
+    }
+
     /** @param {number} x @param {number} z */
     heightAt(x, z) {
         return this.heightfield.heightAt(x, z);
@@ -379,6 +418,39 @@ export class Terrain {
     /** @param {number} x @param {number} z @param {Vector3} out */
     normalAt(x, z, out) {
         return this.heightfield.normalAt(x, z, out);
+    }
+
+    /**
+     * Macro + analytic fine surface height, matching clipmap ring 0 vertices.
+     * @param {number} x @param {number} z
+     */
+    surfaceHeightAt(x, z) {
+        const hf = this.heightfield;
+        const hC = hf.heightAt(x, z);
+        const wd = 3.0;
+        const lap = (
+            hf.heightAt(x - wd, z) +
+            hf.heightAt(x + wd, z) +
+            hf.heightAt(x, z - wd) +
+            hf.heightAt(x, z + wd) -
+            4 * hC
+        ) / (wd * wd);
+        const exposure = Math.max(0, Math.min(1, 0.5 - lap * 2.2));
+        const windAngle = (S.windDirection * Math.PI) / 180;
+        return hC + terrainFineHeight(x, z, windAngle, exposure, S.sastrugiStrength);
+    }
+
+    /**
+     * Fine-surface normal via central differences of `surfaceHeightAt`.
+     * @param {number} x @param {number} z @param {Vector3} out
+     */
+    surfaceNormalAt(x, z, out) {
+        const e = 0.08;
+        const hx = this.surfaceHeightAt(x + e, z) - this.surfaceHeightAt(x - e, z);
+        const hz = this.surfaceHeightAt(x, z + e) - this.surfaceHeightAt(x, z - e);
+        out.set(-hx / (2 * e), 1, -hz / (2 * e));
+        out.normalize();
+        return out;
     }
 
     dispose() {

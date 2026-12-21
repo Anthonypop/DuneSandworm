@@ -86,6 +86,10 @@ uniform ambientIntensity: f32;
 uniform debugMode: f32;
 uniform screenSize: vec2f;
 
+uniform bootContactL: vec4f;
+uniform bootContactR: vec4f;
+uniform bootAxes: vec4f;
+
 // Spell lights. See `lib/spellLights.wgsl`; zero-count on almost every frame.
 uniform spellLightPos: array<vec4f, 4>;
 uniform spellLightCol: array<vec4f, 4>;
@@ -172,6 +176,25 @@ fn detailNormal(
         n = normalize(mix(n, (a * w.z + b * w.x + n * w.y) / sum, blendSteep));
     }
     return n;
+}
+
+fn bootContactShadow(worldPos: vec3f, bootPos: vec4f, fwdXZ: vec2f) -> f32 {
+    let w = bootPos.w;
+    if (w < 0.001) { return 0.0; }
+    let dy = bootPos.y - worldPos.y;
+    if (dy < -0.08 || dy > 0.24) { return 0.0; }
+    let dXZ = worldPos.xz - bootPos.xz;
+    let fl = max(length(fwdXZ), 1e-4);
+    let fDir = fwdXZ / fl;
+    let rDir = vec2f(fDir.y, -fDir.x);
+    let along = dot(dXZ, fDir);
+    let across = dot(dXZ, rDir);
+    let halfLen = 0.19;
+    let halfWid = 0.10;
+    let e2 = (along * along) / (halfLen * halfLen) + (across * across) / (halfWid * halfWid);
+    let radial = exp(-e2 * 1.45) * smoothstep(2.2, 0.2, e2);
+    let vGate = smoothstep(-0.08, 0.0, dy) * smoothstep(0.24, 0.03, dy);
+    return clamp(radial * vGate * w, 0.0, 1.0) * 0.58;
 }
 
 @fragment
@@ -387,8 +410,15 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     // find and what it returns is dominated by its own view-dependent bias — a
     // broad, soft darkening keyed to distance from the camera, which slides
     // across the ground when the camera moves and nothing else does.
+    let bootOcc = min(
+        1.0,
+        bootContactShadow(world, uniforms.bootContactL, uniforms.bootAxes.xy)
+        + bootContactShadow(world, uniforms.bootContactR, uniforms.bootAxes.zw)
+    );
+
     var ao = mix(1.0, cavity, 0.35 * (1.0 - smoothstep(0.02, 0.25, footprint)))
-           * (1.0 - clamp(deformDepth * 1.9, 0.0, 1.0) * 0.38);
+           * (1.0 - clamp(deformDepth * 1.9, 0.0, 1.0) * 0.38)
+           * (1.0 - bootOcc);
 
     // ------------------------------------------------------------- lighting
     let NdotL = dot(N, L);
@@ -403,6 +433,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     if (NdotL > -0.35) {
         shadow = sunShadow(world, geoN, viewDist, noiseRot);
     }
+    shadow *= (1.0 - bootOcc);
 
     let sunRadiance = uniforms.sunRadiance;
     const INV_PI: f32 = 0.31830988618;
