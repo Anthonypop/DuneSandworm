@@ -155,7 +155,11 @@ docs/company notes, same as round 10 ship. Anthony approves from Vercel
 screenshots: spawn, walking, surf emergence, riding feet contact close
 view, carve, character against both references, landmarks on horizon.
 
-## Round 12, Dec 21 2026, Second Engineering Team (5 Subagents)
+## Round 12 (Muse Team), Dec 21 2026
+
+Muse cloud team pushed `aa5b6d9` ("Round 12: planted rider on raised worm crest, closed hollow worm, breakable ultra detail obstacles") plus `docs/antigravity-join-prompt.md` while Antigravity Team 2 worked in parallel on Windows with local Blender 5.3 and live 60 FPS WebGPU screenshots. Merged cleanly into `main`, preserving `docs/antigravity-join-prompt.md` and shipping Team 2's fully verified Blender-baked + WebGPU-tested implementation below.
+
+## Round 12b, Dec 21 2026, Second Engineering Team (Antigravity, 5 Subagents)
 
 All three open bugs plus sand physics and QA hardening shipped across five scoped commits, each verified with offline numeric proofs, build checks, and live WebGPU 60 FPS player POV screenshot gates:
 
