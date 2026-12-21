@@ -188,7 +188,7 @@ export class CameraRig {
                 const y = this.pivot.y + (_desired.y - this.pivot.y) * t;
                 // Clearance eases in along the arm so it does not shove the
                 // camera up merely for being near the player's own feet.
-                const gh = this.groundAt(x, z) + (this.groundClearance + 0.9 * Math.min(Math.max(surf01, 0), 1)) * (0.35 + 0.65 * t);
+                const gh = this.groundAt(x, z) + (this.groundClearance + 1.7 * Math.min(Math.max(surf01, 0), 1)) * (0.35 + 0.65 * t);
                 const d = gh - y;
                 if (d > need) need = d;
             }

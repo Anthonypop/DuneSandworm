@@ -48,7 +48,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let alb4 = uniforms.propsAlbedo[slot];
     var albedo = alb4.rgb;
     let roughness = alb4.a;
-    // sand dusting on up-facing hide, darker belly
+    // Ultra detail weathering, round 12: rock strata bands, grain,
+    // rust streaks running down metal, crystal facet sparkle.
+    let grain = noise3(world * 2.6) * 0.5 + noise3(world * 11.0) * 0.5;
+    albedo *= 0.78 + 0.44 * grain;
+    if (slot == 0 || slot == 1) {
+        let strata = 0.5 + 0.5 * sin(world.y * 2.1 + noise3(world * 0.35) * 5.0);
+        albedo *= 0.82 + 0.30 * strata;
+        let crack = smoothstep(0.46, 0.5, abs(noise3(world * 0.9) - 0.5));
+        albedo *= 0.72 + 0.28 * crack;
+    }
+    if (slot == 2 || slot == 3) {
+        let streak = noise3(vec3f(world.x * 3.0, world.y * 0.25, world.z * 3.0));
+        albedo = mix(albedo, vec3f(0.32, 0.15, 0.06), smoothstep(0.55, 0.85, streak) * 0.55);
+        let panel = step(0.92, fract(world.y * 0.5)) + step(0.92, fract((world.x + world.z) * 0.35));
+        albedo *= 1.0 - clamp(panel, 0.0, 1.0) * 0.35;
+    }
+    if (slot == 6) {
+        albedo *= 0.85 + 0.7 * pow(grain, 3.0);
+    }
+    // sand dusting on up-facing surfaces, darker base contact band
     let dust = clamp(N.y, 0.0, 1.0);
     albedo = mix(albedo, vec3f(0.30, 0.20, 0.11), dust * 0.35);
     albedo *= 0.90 + 0.10 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);

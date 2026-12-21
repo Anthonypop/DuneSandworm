@@ -57,6 +57,10 @@ export class CharacterController {
         /** 0 = walking, 1 = fully surfing. Eased. */
         this.surf = 0;
         this.surfActive = false;
+        // Metres the worm crest lifts the rider above terrain while
+        // riding. Written by the worm from its emergence value, read by
+        // controller and figure so boots and crest rise together.
+        this.rideLift = 0;
 
         /**
          * 0 = not casting, 1 = fully in the bending stance. Written by the spell
@@ -135,7 +139,7 @@ export class CharacterController {
         this.groundY = this.terrain.heightAt(this.position.x, this.position.z);
         this.terrain.normalAt(this.position.x, this.position.z, this.groundNormal);
         // Snap with a little softness so micro-ripples don't jitter the rig.
-        this.position.y = expDamp(this.position.y, this.groundY, 26, h);
+        this.position.y = expDamp(this.position.y, this.groundY + (this.rideLift || 0), 26, h);
 
         // --------------------------------------------------------- bookkeeping
         this.speed = Math.hypot(this.velocity.x, this.velocity.z);

@@ -52,7 +52,7 @@ export function buildWormMesh(scene) {
       const cx = Math.sin(a), cy = Math.cos(a);
       const mat = arc < 1.6 ? 1 : 0;
       const plate = 1 + 0.018 * Math.sin(a * 9 + arc * 0.7);
-      let rr = r * (1 - 0.075 * groove * (1 - saddle)) * plate;
+      let rr = r * (1 - 0.075 * groove * (1 - saddle) * Math.min(arc / 1.2, 1)) * (arc < 0.01 ? 1 : plate);
       let px = cx * rr, py = cy * rr;
       // Saddle: flatten the crest where boots plant, widen the back.
       if (cy > 0.55) {
@@ -81,7 +81,7 @@ export function buildWormMesh(scene) {
       const a = (i / RADIAL) * Math.PI * 2;
       const cx = Math.sin(a), cy = Math.cos(a);
       row.push(push(cx * r, cy * r, z, -cx, -cy, 0.35,
-        (i / RADIAL) * 2 * Math.PI * r, -z, 2, ao, Math.max(0, -z * 0.4), a, r));
+        (i / RADIAL) * 2 * Math.PI * r, -z, 2, ao, 0, a, r));
     }
     mrows.push(row);
   }
@@ -91,6 +91,14 @@ export function buildWormMesh(scene) {
       idx.push(a, b, c, b, d, c);
     }
   }
+  // throat cap: disc sealing the funnel end, dark flesh
+  const throatC = push(0, 0, -6.05, 0, 0, 1, 0, 6, 2, 0.03, 0, 0, 0.05);
+  const throatRow = mrows[mrows.length - 1];
+  for (let i = 0; i < RADIAL; i++) idx.push(throatRow[i], throatRow[i + 1], throatC);
+  // tail cap: fan sealing the last body ring
+  const tailC = push(0, 0, -WORM_LENGTH - 0.05, 0, 0, -1, 0, WORM_LENGTH, 0, 0.6, WORM_LENGTH, 0, 0.02);
+  const tailRow = rows[rows.length - 1];
+  for (let i = 0; i < RADIAL; i++) idx.push(tailRow[i + 1], tailRow[i], tailC);
   // teeth: three staggered rows of cones angled toward throat
   const toothRows = [[-0.25, 2.76, 34, 1.05], [-1.3, 2.36, 28, 0.82], [-2.5, 1.86, 22, 0.60], [-3.7, 1.32, 16, 0.42]];
   for (let tr = 0; tr < toothRows.length; tr++) {
@@ -100,10 +108,11 @@ export function buildWormMesh(scene) {
       const cx = Math.sin(a), cy = Math.cos(a);
       const tx = Math.cos(a), ty = -Math.sin(a);
       const bw = 0.16;
-      const b0 = push(cx * r - tx * bw, cy * r - ty * bw, z, cx, cy, 0, 0, 0, 3, 0.8, 0.3, a, r);
-      const b1 = push(cx * r + tx * bw, cy * r + ty * bw, z, cx, cy, 0, 0, 0, 3, 0.8, 0.3, a, r);
-      const tip = push(cx * (r - len * 0.55), cy * (r - len * 0.55), z - len, -cx, -cy, -0.4, 0, len, 3, 0.95, 0.5, a, r);
-      idx.push(b0, tip, b1);
+      const b0 = push(cx * r - tx * bw, cy * r - ty * bw, z, cx, cy, 0, 0, 0, 3, 0.8, 0, a, r);
+      const b1 = push(cx * r + tx * bw, cy * r + ty * bw, z, cx, cy, 0, 0, 0, 3, 0.8, 0, a, r);
+      const b2 = push(cx * (r + bw), cy * (r + bw), z - bw * 1.6, cx, cy, 0, 0, 0, 3, 0.7, 0, a, r);
+      const tip = push(cx * (r - len * 0.55), cy * (r - len * 0.55), z - len, -cx, -cy, -0.4, 0, len, 3, 0.95, 0, a, r);
+      idx.push(b1, tip, b0, b2, tip, b1, b0, tip, b2, b2, b1, b0);
     }
   }
   // Dorsal armor plates along the crest, absent at the rider saddle so

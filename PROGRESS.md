@@ -154,3 +154,41 @@ before push: 39a6b206448bdff31990f13cc5f5b954ab1886bd. Manifest excludes
 docs/company notes, same as round 10 ship. Anthony approves from Vercel
 screenshots: spawn, walking, surf emergence, riding feet contact close
 view, carve, character against both references, landmarks on horizon.
+
+## Round 12, Dec 21 2026, floating character, hollow worm, breaking obstacles
+
+Anthony bugs 16:57 HKT: character floats on sand rather than planted on
+sandworm, worm model reads hollow. Orders: all 101 agents on code,
+overlapping waves, zero idle design. Then: worm breaks obstacles.
+Then: obstacles ultra realistic, Blender MCP setup request.
+
+Root cause float: round 11 crest profile put saddle 0.01 m above
+terrain and body behind rider 0.01 to 0.02 m, worm flush buried, only
+0.45 m width visible on a 5.16 m body. Contact test anchored crest to
+controller Y at terrain level and missed sole sink and visual burial.
+Employee r12-001 also found lock gate dropping crest 1.6 m in one frame
+on release at emergence 0.55.
+Fix: rideLift 0.95 m following emergence smoothstep, controller and
+figure lift together, crest profile head 2.35 m, saddle 0.95 m, tail
+0.30 m above terrain, continuous lock fading with emergence, anchor
+sole line terrain plus lift minus 0.06, crest plants 1.5 cm into sole
+line, surf sink 0.065, walking sole sink 3.1 cm.
+Hollow fix: mouth funnel arc zero placement sealing rim, throat cap,
+tail cap, body winding outward, mouth winding inward facing, solid
+tetra teeth, plate winding flip, backFaceCulling true on beauty, depth
+and prepass worm materials.
+Obstacles break: registry of 141 obstacles with vertex ranges, head and
+rider station collision, emerge and speed gated, hide plus pooled 240
+debris tetra physics gravity spin land sink recycle, respawn 45 to 75 s
+away from rider, trauma shake scaled by height, crunch audio, crystal
+spice bonus.
+Ultra detail: prism five-ring displaced loft with strata AO, fragment
+weathering strata crack rust streak panel grain crystal sparkle.
+Blender: tools/blender_obstacles.py pipeline ready, headless install
+attempt on VM recorded in final report. Anthony Windows Blender MCP
+needs add-on plus client plus server on his machine, cloud VM cannot
+reach his localhost socket without a bridge.
+Swarm: wave 1 audit 100 employees overlapping concurrency 25 refill on
+completion, wave 2 verification 100 employees same design.
+Test: docs/company/r12-contact-test.mjs sole versus crest, crest above
+sand, winding, caps, culling.

@@ -66,7 +66,7 @@ export class Sandworm {
       samplers: ["wormTex", "skyLUT", "cascade0", "cascade1", "cascade2"],
       shaderLanguage: ShaderLanguage.WGSL,
     });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     mat.setTexture("skyLUT", this.sky.lut);
     for (let i = 0; i < CASCADE_COUNT; i++) mat.setTexture("cascade" + i, this.shadows.maps[i]);
@@ -81,7 +81,7 @@ export class Sandworm {
         samplers: ["wormTex"], shaderLanguage: ShaderLanguage.WGSL,
         defines: ["WORM_CASCADE " + cascade],
       });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     this._depthMats.push(mat);
     return mat;
@@ -94,7 +94,7 @@ export class Sandworm {
         uniforms: ["viewProjection", "wormCount", "wormTime"],
         samplers: ["wormTex"], shaderLanguage: ShaderLanguage.WGSL,
       });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     this.prepassMat = mat;
     depth.registerCaster(this.mesh, mat);
@@ -197,13 +197,18 @@ export class Sandworm {
       // riding, carving, breaching or changing speed.
       const ch = this.controller;
       const lockW = Math.exp(-Math.pow((arc - RIDER_ARC) / 5.5, 2));
-      const riding = ch.surfActive || this._emerge > 0.55;
-      const lock = riding ? lockW : 0;
+      // Continuous lock: fades with emergence itself, so dive keeps
+      // crest glued while lift lowers. A hard gate dropped the crest
+      // 1.6 m in one frame on release, employee r12-001.
+      const lock = lockW * Math.min(Math.max(this._emerge * 6, 0), 1);
       const groundY = this.terrain.heightAt(x, z);
       const rad = radiusAt(arc);
       if (Number.isFinite(groundY)) {
-        const topAbove = arc < RIDER_ARC ? 1.45 + (0.01 - 1.45) * (arc / RIDER_ARC)
-          : 0.01 + (0.02 - 0.01) * Math.min((arc - RIDER_ARC) / 30, 1);
+        // Crest height above terrain: head high, rider saddle 0.95 m up
+        // so the body reads under the boots, tail tapering into sand.
+        // Round 11 put the saddle 0.01 m above terrain, flush buried.
+        const topAbove = arc < RIDER_ARC ? 2.35 + (0.95 - 2.35) * (arc / RIDER_ARC)
+          : 0.95 + (-0.05 - 0.95) * Math.min((arc - RIDER_ARC) / 50, 1);
         y = groundY + topAbove - rad;
         const eRaw = Math.min(Math.max(this._emerge * 1.35 - t * 0.35, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
@@ -218,7 +223,10 @@ export class Sandworm {
       x += rx * sway; z += rz * sway;
       y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1) * free;
       if (lock > 0 && Number.isFinite(ch.position.x) && Number.isFinite(ch.position.y)) {
-        const footY = ch.position.y;
+        // Sole sits sink below controller Y; crest plants 1.5 cm into
+        // the boot sole line so contact reads in screenshots.
+        const footY = this.terrain.heightAt(ch.position.x, ch.position.z)
+          + (ch.rideLift || 0) - 0.06;
         // Saddle flatten in wormGeometry drops the crest 0.34*rad*0.38
         // at the rider station; anchor includes it so the flattened
         // hide itself touches the boot soles.
@@ -342,6 +350,10 @@ export class Sandworm {
     this._emerge += (surfWant - this._emerge) * (1 - Math.exp(-eRate * simDt));
     if (!Number.isFinite(this._emerge)) this._emerge = 0;
     this._emerge = Math.min(Math.max(this._emerge, 0), 1);
+    // Rider lift follows emergence exactly: worm rises, character
+    // rises with it, crest stays glued to soles every frame.
+    const eSm = this._emerge * this._emerge * (3 - 2 * this._emerge);
+    ch.rideLift = 0.95 * eSm;
     if (this._emerge <= 0.015 && !ch.surfActive) {
       this.mesh.isVisible = false;
       this.sync();
@@ -423,6 +435,7 @@ export class Sandworm {
   reset() {
     this._history.length = 0;
     this._emerge = 0;
+    if (this.controller) this.controller.rideLift = 0;
     this._seeded = false;
     this.mesh.isVisible = false;
   }

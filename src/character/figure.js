@@ -275,12 +275,12 @@ export class Figure {
         // The figure settles into the snow it is standing on. Reading the real
         // depth would mean a GPU readback; this is the same number the contact
         // brushes are writing, held on the CPU.
-        this.sink = damp(this.sink, 0.045 + surf * 0.055, 4, h);
+        this.sink = damp(this.sink, 0.045 + surf * 0.02, 4, h);
 
         // ------------------------------------------------------------- spine
         const gx = ch.position.x;
         const gz = ch.position.z;
-        const groundY = this.terrain.heightAt(gx, gz);
+        const groundY = this.terrain.heightAt(gx, gz) + (ch.rideLift || 0);
 
         const rootY = groundY - this.sink + this.hipY + this.bob;
 
@@ -448,7 +448,7 @@ export class Figure {
                 const along = f === 0 ? 0.11 : -0.11;
                 const sx = ch.position.x + fwdX * along + rgtX * lateral;
                 const sz = ch.position.z + fwdZ * along + rgtZ * lateral;
-                const sy = this.terrain.heightAt(sx, sz) - this.sink;
+                const sy = this.terrain.heightAt(sx, sz) + (ch.rideLift || 0) - this.sink;
                 const o = f * 3;
                 this.footPos[o] += (sx - this.footPos[o]) * surf;
                 this.footPos[o + 1] += (sy - this.footPos[o + 1]) * surf;

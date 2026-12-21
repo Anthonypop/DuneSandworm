@@ -54,6 +54,29 @@ export class GameAudio {
     this.muted = !!m;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.03);
   }
+  crunch(size01) {
+    if (!this.ctx || this.muted) return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const len = Math.floor(ctx.sampleRate * 0.35);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        last = last * 0.72 + white * 0.28;
+        data[i] = last * Math.pow(1 - i / len, 1.6);
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = "lowpass"; filt.frequency.value = 300 + size01 * 500;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.25 + size01 * 0.55, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      src.connect(filt).connect(gain).connect(this.master);
+      src.start();
+    } catch (err) { /* crunch is garnish, never break the loop */ }
+  }
   update(speed01, dt) {
     if (!this.ctx || !this.windGain || !this.rumbleGain) return;
     this._acc += Number.isFinite(dt) && dt > 0 ? dt : 1 / 60;

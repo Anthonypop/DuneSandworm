@@ -175,6 +175,15 @@ async function boot() {
 
     const spice = new SpiceGame(character);
     spice.onRestart = () => { worm.reset(); rig.reset(); };
+    props.onBreak = (ob) => {
+        const size01 = Math.min(1, ob.height / 22);
+        rig.addTrauma(0.18 + size01 * 0.55);
+        audio.crunch(size01);
+        if (ob.kind === "crystal" && spice.count < spice.total) {
+            spice.count++;
+            spice.elMsg.textContent = "SPICE BONUS " + spice.count + " / " + spice.total;
+        }
+    };
     const audio = new GameAudio();
     const overlay = new Overlay({ rig, character });
     initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
@@ -263,6 +272,7 @@ async function boot() {
         // Worm before terrain: its sand-reaction brushes land in the
         // deformation staging array before the simulation pass runs.
         worm.update(dt, rig.camera.position);
+        props.update(dt, character, worm);
         props.sync(rig.camera.position);
         terrain.update(rig.camera.position, character.position, dt);
         const tTerrain = performance.now();
