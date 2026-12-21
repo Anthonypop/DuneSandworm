@@ -183,6 +183,7 @@ async function boot() {
         character.surfActive = false;
         character.snapToGround();
         worm.reset();
+        props.reset();
         rig.reset();
     };
     const audio = new GameAudio();
@@ -224,9 +225,10 @@ async function boot() {
         scene.render();
         await loading.nextFrame();
     }
-    // Only now: the spell meshes had to be standing *through* those frames for
-    // their render pipelines to exist. See `WaterBody.warmUp`.
+    // Only now: the spell and debris meshes had to be standing *through* those
+    // frames for their render pipelines to exist. See `WaterBody.warmUp`.
     spells.finishWarmUp();
+    props.finishWarmUp();
 
     // ------------------------------------------------------------- run loop
     let prev = performance.now();
@@ -249,6 +251,7 @@ async function boot() {
 
         character.update(dt, rig);
         terrain.heightfield.clampToPlayArea(character.position);
+        props.resolveWalkCollision(character, worm);
         // Pose and simulate before the contact pass: the footprints are stamped
         // at the boot's actual planted position, which only exists once the
         // figure has been solved.
@@ -280,7 +283,7 @@ async function boot() {
         const tSpells = performance.now();
         // Sync worm uniforms after shadow refit so cascade matrices & cameraPos are current.
         worm.sync(rig.camera.position);
-        props.sync(rig.camera.position);
+        props.update(dt, rig.camera.position, worm, character, rig, spray, audio);
         terrain.update(rig.camera.position, character.position, dt);
         const tTerrain = performance.now();
         // After the shadow refit, so the figure's uniforms carry this frame's

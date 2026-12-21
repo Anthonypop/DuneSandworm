@@ -26,6 +26,7 @@ import crystalLib from "./lib/crystal.wgsl?raw";
 import postCommonLib from "./lib/postCommon.wgsl?raw";
 import ridgeLib from "./lib/ridge.wgsl?raw";
 import wormLib from "./lib/worm.wgsl?raw";
+import propsLib from "./lib/props.wgsl?raw";
 
 import heightBakeFrag from "./heightBake.fragment.wgsl?raw";
 import auxBakeFrag from "./auxBake.fragment.wgsl?raw";
@@ -92,6 +93,7 @@ const INCLUDES = {
     snowPostCommon: postCommonLib,
     snowRidge: ridgeLib,
     snowWorm: wormLib,
+    snowProps: propsLib,
 };
 
 const SHADERS = {
