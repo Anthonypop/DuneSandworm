@@ -173,11 +173,11 @@ function makeRobe() {
             // Cut high at the front and long at the back. Ankle length all the
             // way round hides the boots, and with the boots hidden the entire
             // foot-planting solve is invisible.
-            const hemY = 0.340 + 0.180 * ca - 0.048 * Math.sin(a * 7 + 0.6);
+            const hemY = 0.430 + 0.260 * ca - 0.040 * Math.sin(a * 7 + 0.6); // reference layered skirt, high front, long back layers
             const y = 0.990 + (hemY - 0.990) * v;
 
-            const rx = (0.152 + (0.302 - 0.152) * f) * pleat;
-            const rz = (0.124 + (0.280 - 0.124) * f * (1 - 0.12 * ca)) * pleat;
+            const rx = (0.150 + (0.330 - 0.150) * f) * pleat;
+            const rz = (0.122 + (0.315 - 0.122) * f * (1 - 0.12 * ca)) * pleat;
 
             const o = (j * p.cols + i) * 3;
             p.bindPos[o] = rx * sa;
@@ -211,10 +211,10 @@ function makeMantle() {
     // shoulders (0.176 across) and the top of the mantle only emerges at the
     // shoulder line, which reads as a flat plate bolted to the chest.
     const RAD = [
-        [0.00, 0.176, 0.148],
-        [0.20, 0.222, 0.176],
-        [0.55, 0.228, 0.188],
-        [1.00, 0.238, 0.204],
+        [0.00, 0.205, 0.168],
+        [0.20, 0.272, 0.208],
+        [0.55, 0.288, 0.226],
+        [1.00, 0.306, 0.248],
     ];
     // Stops around the elbow, so the sleeves and their fur cuffs stay visible
     // below it. A mantle long enough to cover the forearms swallows the whole
@@ -234,7 +234,7 @@ function makeMantle() {
             const sa = Math.sin(a), ca = Math.cos(a);
             // Front hangs shorter than the back, and the edge scallops with the
             // folds rather than cutting a clean arc.
-            YT[3][1] = 1.235 + 0.145 * ca + 0.028 * Math.sin(a * 7 + 1.4);
+            YT[3][1] = 1.220 + 0.170 * ca + 0.026 * Math.sin(a * 7 + 1.4); // reference hooded cape layer over shoulders
             const y = curve(YT, v)[0];
             const pleat = 1 + v * (0.062 * Math.sin(a * 7 + 1.4) + 0.026 * Math.sin(a * 11 + 3.0));
 
@@ -265,9 +265,9 @@ function makeSleeve(side) {
         collide: side === 0 ? C_ARM_L : C_ARM_R,
     });
 
-    const UP = [s * 0.185, 1.400, 0.000];
-    const EL = [s * 0.230, 1.123, 0.000];
-    const WR = [s * 0.243, 0.866, 0.016];
+    const UP = [s * 0.215, 1.415, 0.000];
+    const EL = [s * 0.252, 1.123, 0.000];
+    const WR = [s * 0.262, 0.866, 0.016];
 
     // Beyond the wrist, continuing the forearm's direction.
     let dx = WR[0] - EL[0], dy = WR[1] - EL[1], dz = WR[2] - EL[2];
@@ -279,7 +279,7 @@ function makeSleeve(side) {
     const ROWS = [
         [0, 0.00, 0.076], [0, 0.45, 0.069], [0, 1.00, 0.065],
         [1, 0.40, 0.062], [1, 0.75, 0.058], [1, 1.00, 0.055],
-        [2, 0.045, 0.062], [2, 0.125, 0.082],
+        [2, 0.045, 0.085], [2, 0.190, 0.135], // reference long flowing bell sleeve
     ];
     const BONE = [
         B_UPPER_L, B_UPPER_L, B_UPPER_L,
@@ -330,13 +330,13 @@ function makeScarf() {
     });
     const RATE = [Infinity, 40, 14, 6, 2.4, 1.3, 0.85, 0.6, 0.45, 0.36, 0.3, 0.26, 0.22, 0.18];
     const ROWS = [
-        [1.520, -0.100, 0.085, 0.022], [1.495, -0.205, 0.098, 0.024],
+        [1.560, -0.110, 0.098, 0.024], [1.525, -0.225, 0.112, 0.026],
         [1.440, -0.205, 0.102, 0.025], [1.370, -0.225, 0.102, 0.025],
         [1.290, -0.243, 0.100, 0.024], [1.205, -0.252, 0.098, 0.024],
         [1.120, -0.256, 0.095, 0.023], [1.035, -0.258, 0.092, 0.022],
         [0.950, -0.260, 0.088, 0.021], [0.870, -0.258, 0.083, 0.020],
         [0.790, -0.255, 0.077, 0.018], [0.715, -0.250, 0.069, 0.016],
-        [0.645, -0.245, 0.058, 0.014], [0.580, -0.240, 0.040, 0.010],
+        [0.520, -0.270, 0.078, 0.016], [0.400, -0.270, 0.052, 0.012], // reference long streaming panel
     ];
     for (let j = 0; j < p.rows; j++) {
         const v = j / (p.rows - 1);
@@ -369,15 +369,15 @@ const ITERATIONS = 6;
 
 /** Capsule table: [boneA, boneB, radius, mask]. Rebuilt from joints each frame. */
 const CAPSULES = [
-    [B_ROOT, B_NECK, 0.175, C_TORSO],
-    [B_THIGH_L, B_SHIN_L, 0.125, C_LEGS],
+    [B_ROOT, B_NECK, 0.198, C_TORSO],
+    [B_THIGH_L, B_SHIN_L, 0.140, C_LEGS],
     [B_SHIN_L, B_FOOT_L, 0.098, C_LEGS],
-    [B_THIGH_R, B_SHIN_R, 0.125, C_LEGS],
+    [B_THIGH_R, B_SHIN_R, 0.140, C_LEGS],
     [B_SHIN_R, B_FOOT_R, 0.098, C_LEGS],
-    [B_UPPER_L, B_FORE_L, 0.066, C_ARM_L],
-    [B_FORE_L, B_HAND_L, 0.060, C_ARM_L],
-    [B_UPPER_R, B_FORE_R, 0.066, C_ARM_R],
-    [B_FORE_R, B_HAND_R, 0.060, C_ARM_R],
+    [B_UPPER_L, B_FORE_L, 0.080, C_ARM_L],
+    [B_FORE_L, B_HAND_L, 0.074, C_ARM_L],
+    [B_UPPER_R, B_FORE_R, 0.080, C_ARM_R],
+    [B_FORE_R, B_HAND_R, 0.074, C_ARM_R],
 ];
 
 export class ClothSolver {

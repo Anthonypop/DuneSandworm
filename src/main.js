@@ -27,6 +27,7 @@ import { SprayField } from "./vfx/particles.js";
 import { SurfWake } from "./vfx/surfWake.js";
 import { SpellSystem } from "./spells/spellSystem.js";
 import { Sandworm } from "./worm/worm.js";
+import { DesertProps } from "./world/props.js";
 import { SpiceGame } from "./game/spice.js";
 import { GameAudio } from "./game/audio.js";
 import { Overlay } from "./ui/overlay.js";
@@ -157,9 +158,13 @@ async function boot() {
     const worm = new Sandworm(scene, sky, shadows, character, terrain);
     worm.spray = spray;
     worm.registerPrepass(depthPass);
+    // Round 11 desert landmarks: spires, ruins, wreckage, harvester,
+    // crystals, banners, plants, rib bones. One merged mesh.
+    const props = new DesertProps(scene, sky, shadows, terrain);
+    props.registerPrepass(depthPass);
     spells.addConsumers(
         terrain.material, figure.bodyMat, figure.clothMat,
-        wake.material, spray.material, worm.material
+        wake.material, spray.material, worm.material, props.material
     );
     spells.registerPrepass(depthPass);
 
@@ -188,6 +193,7 @@ async function boot() {
     await spray.warmUp();
     await wake.warmUp();
     await worm.warmUp();
+    await props.warmUp();
     await spells.warmUp(
         character.position.x + 3, character.position.y, character.position.z + 3
     );
@@ -254,6 +260,10 @@ async function boot() {
         // writes are in the staging array when the simulation pass runs.
         spells.update(dt, rig.camera.position);
         const tSpells = performance.now();
+        // Worm before terrain: its sand-reaction brushes land in the
+        // deformation staging array before the simulation pass runs.
+        worm.update(dt, rig.camera.position);
+        props.sync(rig.camera.position);
         terrain.update(rig.camera.position, character.position, dt);
         const tTerrain = performance.now();
         // After the shadow refit, so the figure's uniforms carry this frame's
@@ -262,7 +272,6 @@ async function boot() {
         // Before the spray: the wake decides where its own lip is, and the
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);
-        worm.update(dt, rig.camera.position);
         spice.update(dt);
         audio.update(character.speed01, dt);
         spray.update(dt, rig.camera.position);
@@ -286,7 +295,7 @@ async function boot() {
             (S.showCharacter ? figure.triangles : 0) +
             (wake.mesh.isVisible ? wake.mesh.metadata.triangles : 0) +
             spells.triangles +
-            (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) +
+            (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) + props.triangles +
             spray.liveCount * 2;
 
         sample(dtMs);
@@ -301,7 +310,7 @@ async function boot() {
 
     globalThis.SNOWFLOW = {
         engine, scene, rig, character, figure, contact, spray, wake, worm, spells,
-        overlay, terrain, sky, shadows, post, depthPass,
+        overlay, terrain, sky, shadows, post, depthPass, props,
         S, input, perfStats: stats,
     };
 }

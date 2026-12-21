@@ -276,10 +276,13 @@ export function buildBody(scene) {
 
     // ---- torso ------------------------------------------------------------
     const torso = [];
+    // Round 11 entirely new rider: broad armored chest, pinched waist,
+    // flared hips. Silhouette reads new from every angle while the
+    // skeleton, IK and cloth physics stay as systems.
     const TORSO = [
-        [0.88, 0.138, 0.110], [0.98, 0.131, 0.104], [1.06, 0.124, 0.098],
-        [1.14, 0.129, 0.101], [1.22, 0.144, 0.109], [1.30, 0.159, 0.116],
-        [1.38, 0.163, 0.116], [1.44, 0.148, 0.107],
+        [0.86, 0.152, 0.118], [0.96, 0.124, 0.096], [1.05, 0.104, 0.084], // reference cinched waist
+        [1.14, 0.124, 0.096], [1.23, 0.158, 0.108], [1.32, 0.188, 0.118],
+        [1.40, 0.196, 0.120], [1.47, 0.164, 0.106],
     ];
     for (let i = 0; i < TORSO.length; i++) {
         const [y, rx, rz] = TORSO[i];
@@ -287,11 +290,104 @@ export function buildBody(scene) {
     }
     loft(B, torso, M_ROBE, [0, 0, 1], true, false);
 
+    // Shoulder pauldrons: wide armored shells, the new silhouette anchor.
+    for (const sgn of [-1, 1]) {
+        const pauldron = [
+            ring(sgn * 0.205, 1.335, 0, 0.118, 0.128, 0.62, [B_CHEST, 1, 0, 0]),
+            ring(sgn * 0.225, 1.415, 0, 0.132, 0.140, 0.70, [B_CHEST, 1, 0, 0]),
+            ring(sgn * 0.215, 1.485, 0, 0.104, 0.116, 0.76, [B_CHEST, 0.7, B_NECK, 0.3]),
+            ring(sgn * 0.185, 1.525, 0, 0.058, 0.070, 0.80, [B_NECK, 1, 0, 0]),
+        ];
+        loft(B, pauldron, M_LEATHER, [0, 0, 1], true, true);
+        const trim = [
+            ring(sgn * 0.228, 1.405, 0, 0.134, 0.142, 0.72, [B_CHEST, 1, 0, 0]),
+            ring(sgn * 0.230, 1.428, 0, 0.133, 0.141, 0.74, [B_CHEST, 1, 0, 0]),
+        ];
+        loft(B, trim, M_TRIM, [0, 0, 1], false, false);
+    }
+    // Angular chest plate over the suit, flat front, bronze rim.
+    const plate = [
+        ring(0, 1.205, 0.018, 0.168, 0.098, 0.66, spineBones(1.21)),
+        ring(0, 1.315, 0.022, 0.196, 0.104, 0.72, spineBones(1.32)),
+        ring(0, 1.420, 0.016, 0.182, 0.100, 0.70, spineBones(1.42)),
+    ];
+    loft(B, plate, M_HARDWARE, [0, 0, 1], false, false);
+    // Long draped scarf down the chest, reference 2 face wrap language.
+    const drape = [
+        ring(-0.045, 1.520, 0.105, 0.085, 0.030, 0.42, spineBones(1.52)),
+        ring(0.010, 1.330, 0.145, 0.105, 0.032, 0.44, spineBones(1.33)),
+        ring(0.065, 1.120, 0.140, 0.095, 0.030, 0.42, spineBones(1.12)),
+        ring(0.085, 0.960, 0.130, 0.070, 0.026, 0.40, spineBones(0.96)),
+    ];
+    loft(B, drape, M_TUNIC, [0, 0, 1], true, true);
+    // Hanging waist ties with tassel ends, reference cinch detail.
+    for (const tx of [-0.055, 0.0, 0.055]) {
+        tube(B, [
+            [tx, 1.000, 0.128, B_ROOT], [tx * 1.3, 0.860, 0.150, B_ROOT],
+            [tx * 1.5, 0.720, 0.145, B_ROOT],
+        ], 0.010, 0.007, M_TRIM);
+        tube(B, [
+            [tx * 1.5, 0.720, 0.145, B_ROOT], [tx * 1.7, 0.640, 0.150, B_ROOT],
+        ], 0.020, 0.004, M_ROBE);
+    }
+    // Layered skirt overskirt band at the hips, reference garment layer.
+    const overskirt = [
+        ring(0, 0.920, 0, 0.168, 0.136, 0.60, spineBones(0.92)),
+        ring(0, 0.845, 0, 0.196, 0.160, 0.56, spineBones(0.85)),
+        ring(0, 0.790, 0, 0.210, 0.172, 0.52, spineBones(0.79)),
+    ];
+    loft(B, overskirt, M_MANTLE, [0, 0, 1], false, false);
+    // Baggy cargo trousers detail, reference 2: cargo pockets, hanging
+    // straps and chain loops at the hips.
+    for (const sgn of [-1, 1]) {
+        const pocket = [
+            ring(sgn * 0.205, 0.700, 0.045, 0.062, 0.085, 0.55, [sgn < 0 ? B_THIGH_L : B_THIGH_R, 1, 0, 0]),
+            ring(sgn * 0.215, 0.560, 0.045, 0.068, 0.090, 0.52, [sgn < 0 ? B_THIGH_L : B_THIGH_R, 1, 0, 0]),
+            ring(sgn * 0.205, 0.470, 0.040, 0.058, 0.080, 0.50, [sgn < 0 ? B_SHIN_L : B_SHIN_R, 1, 0, 0]),
+        ];
+        loft(B, pocket, M_LEATHER, [0, 0, 1], true, true);
+        tube(B, [
+            [sgn * 0.150, 0.950, 0.090, B_ROOT], [sgn * 0.190, 0.760, 0.115, sgn < 0 ? B_THIGH_L : B_THIGH_R],
+            [sgn * 0.175, 0.600, 0.100, sgn < 0 ? B_THIGH_L : B_THIGH_R],
+        ], 0.012, 0.010, M_LEATHER);
+        tube(B, [
+            [sgn * 0.165, 0.930, -0.040, B_ROOT], [sgn * 0.215, 0.780, -0.020, sgn < 0 ? B_THIGH_L : B_THIGH_R],
+            [sgn * 0.200, 0.660, 0.030, sgn < 0 ? B_THIGH_L : B_THIGH_R],
+        ], 0.006, 0.006, M_HARDWARE);
+        // Arm band and wrapped forearm bands.
+        const band = [
+            ring(sgn * 0.238, 1.270, 0, 0.082, 0.082, 0.60, [sgn < 0 ? B_UPPER_L : B_UPPER_R, 1, 0, 0]),
+            ring(sgn * 0.244, 1.215, 0, 0.080, 0.080, 0.58, [sgn < 0 ? B_UPPER_L : B_UPPER_R, 1, 0, 0]),
+        ];
+        loft(B, band, M_TUNIC, [0, 0, 1], false, false);
+        for (let wi = 0; wi < 3; wi++) {
+            const wy = 1.020 - wi * 0.055;
+            const wrap = [
+                ring(sgn * (0.256 + wi * 0.002), wy, 0.008, 0.088, 0.088, 0.58, [sgn < 0 ? B_FORE_L : B_FORE_R, 1, 0, 0]),
+                ring(sgn * (0.257 + wi * 0.002), wy - 0.030, 0.009, 0.087, 0.087, 0.56, [sgn < 0 ? B_FORE_L : B_FORE_R, 1, 0, 0]),
+            ];
+            loft(B, wrap, M_TUNIC, [0, 0, 1], false, false);
+        }
+    }
+    // Back banner pole with spice pennant: tall silhouette marker that
+    // streams the eye up while the scarf streams back.
+    tube(B, [
+        [0.07, 1.02, -0.13, B_SPINE], [0.085, 1.38, -0.16, B_CHEST],
+        [0.09, 1.72, -0.19, B_CHEST], [0.09, 1.94, -0.21, B_CHEST],
+    ], 0.009, 0.006, M_HARDWARE);
+    const pennant = [
+        ring(0.09, 1.94, -0.21, 0.006, 0.006, 0.8, [B_CHEST, 1, 0, 0]),
+        ring(0.09, 1.86, -0.34, 0.030, 0.008, 0.78, [B_CHEST, 1, 0, 0]),
+        ring(0.09, 1.78, -0.52, 0.012, 0.005, 0.74, [B_CHEST, 1, 0, 0]),
+        ring(0.09, 1.74, -0.66, 0.002, 0.002, 0.70, [B_CHEST, 1, 0, 0]),
+    ];
+    loft(B, pennant, M_TRIM, [1, 0, 0], true, true);
+
     // ---- belt -------------------------------------------------------------
     const belt = [
-        ring(0, 0.955, 0, 0.153, 0.124, 0.62, spineBones(0.955)),
-        ring(0, 0.995, 0, 0.160, 0.130, 0.70, spineBones(0.995)),
-        ring(0, 1.035, 0, 0.152, 0.123, 0.62, spineBones(1.035)),
+        ring(0, 0.955, 0, 0.166, 0.132, 0.62, spineBones(0.955)),
+        ring(0, 1.000, 0, 0.172, 0.138, 0.70, spineBones(0.995)),
+        ring(0, 1.040, 0, 0.158, 0.126, 0.62, spineBones(1.035)),
     ];
     loft(B, belt, M_LEATHER, [0, 0, 1], false, false);
 
@@ -299,7 +395,7 @@ export function buildBody(scene) {
     // Two horizontal bands plus vertical and diagonal straps over the suit.
     // Straps are thin tubes hugging the torso surface, skinned to spine bones
     // by height so they bend with the chest exactly as the torso does.
-    for (const [hy, brx, brz] of [[1.315, 0.170, 0.127], [1.185, 0.147, 0.115]]) {
+    for (const [hy, brx, brz] of [[1.345, 0.205, 0.132], [1.185, 0.140, 0.108]]) {
         const band = [
             ring(0, hy - 0.022, 0, brx - 0.004, brz - 0.004, 0.60, spineBones(hy)),
             ring(0, hy, 0, brx, brz, 0.66, spineBones(hy)),
@@ -373,7 +469,7 @@ export function buildBody(scene) {
         const r = Math.sin(a);
         head.push(ring(
             0, y, HEAD_C[2] + r * 0.006,
-            0.089 * r + 0.004, 0.096 * r + 0.004,
+            0.082 * r + 0.004, 0.092 * r + 0.004,
             0.22, [B_HEAD, 1, 0, 0]
         ));
     }
@@ -382,9 +478,11 @@ export function buildBody(scene) {
     // A scarf across the lower face, as in the reference. It is what stops the
     // shadowed skull reading as an empty hood.
     const scarf = [
-        ring(0, 1.560, 0.010, 0.086, 0.092, 0.30, [B_HEAD, 1, 0, 0]),
-        ring(0, 1.600, 0.012, 0.094, 0.100, 0.34, [B_HEAD, 1, 0, 0]),
-        ring(0, 1.638, 0.008, 0.092, 0.098, 0.30, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.545, 0.010, 0.090, 0.096, 0.30, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.595, 0.014, 0.098, 0.104, 0.34, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.645, 0.010, 0.094, 0.100, 0.30, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.685, 0.004, 0.084, 0.090, 0.28, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.712, 0.002, 0.078, 0.086, 0.26, [B_HEAD, 1, 0, 0]),
     ];
     loft(B, scarf, M_TUNIC, [0, 0, 1], false, false);
     const wrapStripe = [
@@ -403,29 +501,29 @@ export function buildBody(scene) {
         const hd = a === 0 ? B_HAND_L : B_HAND_R;
 
         const upper = limbRings(
-            s * 0.185, 1.400, 0, s * 0.230, 1.123, 0,
-            0.058, 0.046, 4, up, fo, 0.55, 0.72, 1.0
+            s * 0.215, 1.415, 0, s * 0.252, 1.123, 0,
+            0.072, 0.054, 4, up, fo, 0.55, 0.72, 1.0
         );
         loft(B, upper, M_ROBE, [0, 0, 1], true, false);
 
         const fore = limbRings(
-            s * 0.230, 1.123, 0, s * 0.243, 0.866, 0.016,
-            0.046, 0.040, 4, fo, hd, 0.62, 0.75, 1.0
+            s * 0.252, 1.123, 0, s * 0.262, 0.866, 0.016,
+            0.056, 0.052, 4, fo, hd, 0.62, 0.75, 1.0
         );
         loft(B, fore, M_ROBE, [0, 0, 1], false, false);
 
         // The hand is a mitt. Fingers at this distance are three pixels of
         // noise; a clean silhouette reads better and costs nothing.
         const hand = [
-            ring(s * 0.243, 0.866, 0.016, 0.044, 0.038, 0.55, [hd, 1, 0, 0]),
-            ring(s * 0.245, 0.820, 0.024, 0.050, 0.040, 0.55, [hd, 1, 0, 0]),
-            ring(s * 0.247, 0.780, 0.032, 0.046, 0.036, 0.52, [hd, 1, 0, 0]),
-            ring(s * 0.248, 0.752, 0.038, 0.030, 0.026, 0.50, [hd, 1, 0, 0]),
+            ring(s * 0.262, 0.866, 0.016, 0.044, 0.038, 0.55, [hd, 1, 0, 0]),
+            ring(s * 0.264, 0.815, 0.024, 0.050, 0.040, 0.55, [hd, 1, 0, 0]),
+            ring(s * 0.266, 0.770, 0.032, 0.046, 0.036, 0.52, [hd, 1, 0, 0]),
+            ring(s * 0.267, 0.740, 0.038, 0.030, 0.026, 0.50, [hd, 1, 0, 0]),
         ];
         // Forearm guard: a leather shell over the outer forearm.
         const guard = limbRings(
-            s * 0.234, 1.040, 0.004, s * 0.242, 0.905, 0.014,
-            0.066, 0.062, 3, fo, hd, 0.60, 0.8, 1.0
+            s * 0.258, 1.060, 0.004, s * 0.266, 0.885, 0.014,
+            0.082, 0.078, 3, fo, hd, 0.60, 0.8, 1.0
         );
         loft(B, guard, M_LEATHER, [0, 0, 1], true, true);
 
@@ -435,12 +533,12 @@ export function buildBody(scene) {
         // Skinned wholly to the hand bone so it follows every pose, cast and
         // surf alike, with zero extra physics.
         tube(B, [
-            [s * 0.245, 0.845, 0.020, hd], [s * 0.255, 0.720, 0.018, hd],
-            [s * 0.262, 0.610, 0.030, hd], [s * 0.262, 0.545, 0.085, hd],
-            [s * 0.256, 0.545, 0.155, hd], [s * 0.250, 0.600, 0.200, hd],
-        ], 0.0115, 0.0065, M_HARDWARE);
+            [s * 0.264, 0.845, 0.020, hd], [s * 0.278, 0.700, 0.018, hd],
+            [s * 0.288, 0.565, 0.035, hd], [s * 0.288, 0.485, 0.105, hd],
+            [s * 0.280, 0.490, 0.195, hd], [s * 0.270, 0.565, 0.245, hd],
+        ], 0.0145, 0.0075, M_HARDWARE);
         tube(B, [
-            [s * 0.245, 0.850, 0.020, hd], [s * 0.250, 0.775, 0.019, hd],
+            [s * 0.264, 0.850, 0.020, hd], [s * 0.269, 0.770, 0.019, hd],
         ], 0.017, 0.017, M_LEATHER);
     }
 
@@ -452,16 +550,16 @@ export function buildBody(scene) {
         const ft = l === 0 ? B_FOOT_L : B_FOOT_R;
 
         const thigh = limbRings(
-            s * 0.100, 0.905, 0, s * 0.100, 0.460, 0,
-            0.104, 0.080, 5, th, sh, 0.5, 0.74, 1.0
+            s * 0.108, 0.905, 0, s * 0.108, 0.460, 0,
+            0.142, 0.104, 5, th, sh, 0.5, 0.74, 1.0
         );
         loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
 
         // Trousers narrow to the ankle then flare into the boot shaft.
         const shin = [
-            ring(s * 0.100, 0.460, 0, 0.086, 0.086, 0.55, [sh, 1, 0, 0]),
-            ring(s * 0.100, 0.360, 0.004, 0.076, 0.076, 0.55, [sh, 1, 0, 0]),
-            ring(s * 0.100, 0.270, 0.006, 0.070, 0.070, 0.52, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.460, 0, 0.092, 0.092, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.360, 0.004, 0.072, 0.072, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.270, 0.006, 0.064, 0.064, 0.52, [sh, 1, 0, 0]),
             ring(s * 0.100, 0.200, 0.006, 0.075, 0.076, 0.48, [sh, 0.6, ft, 0.4]),
             ring(s * 0.100, 0.140, 0.004, 0.080, 0.082, 0.44, [sh, 0.25, ft, 0.75]),
             ring(s * 0.100, 0.100, 0.000, 0.074, 0.078, 0.42, [ft, 1, 0, 0]),
@@ -488,8 +586,8 @@ export function buildBody(scene) {
             ring(s * 0.100, 0.058, -0.050, 0.056, 0.066, 0.38, [ft, 1, 0, 0]),
             ring(s * 0.100, 0.054, 0.010, 0.058, 0.060, 0.42, [ft, 1, 0, 0]),
             ring(s * 0.100, 0.048, 0.078, 0.056, 0.050, 0.45, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.043, 0.142, 0.050, 0.043, 0.48, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.040, 0.190, 0.033, 0.031, 0.48, [ft, 1, 0, 0]),
+            ring(s * 0.108, 0.046, 0.175, 0.052, 0.044, 0.48, [ft, 1, 0, 0]),
+            ring(s * 0.108, 0.045, 0.235, 0.030, 0.028, 0.48, [ft, 1, 0, 0]),
         ];
         loft(B, boot, M_LEATHER, [0, 1, 0], true, true);
     }
@@ -528,17 +626,17 @@ export function hoodRimPoint(s, out) {
     const cx = HEAD_C[0] + FACE_DIR[0] * 0.105;
     const cy = HEAD_C[1] + FACE_DIR[1] * 0.105;
     const cz = HEAD_C[2] + FACE_DIR[2] * 0.105;
-    out[0] = cx + ux * 0.152 * Math.sin(a) + wx * 0.163 * Math.cos(a);
-    out[1] = cy + uy * 0.152 * Math.sin(a) + wy * 0.163 * Math.cos(a);
-    out[2] = cz + uz * 0.152 * Math.sin(a) + wz * 0.163 * Math.cos(a);
+    out[0] = cx + ux * 0.134 * Math.sin(a) + wx * 0.196 * Math.cos(a);
+    out[1] = cy + uy * 0.134 * Math.sin(a) + wy * 0.196 * Math.cos(a);
+    out[2] = cz + uz * 0.134 * Math.sin(a) + wz * 0.196 * Math.cos(a);
     return out;
 }
 
 function hoodBasePoint(s, out) {
     const a = s * Math.PI * 2;
-    out[0] = 0.212 * Math.sin(a);
-    out[1] = 1.352;
-    out[2] = -0.012 - 0.182 * Math.cos(a);
+    out[0] = 0.268 * Math.sin(a);
+    out[1] = 1.318;
+    out[2] = -0.020 - 0.224 * Math.cos(a);
     return out;
 }
 
@@ -576,7 +674,7 @@ function buildHood(B) {
             nx /= nl; ny /= nl; nz /= nl;
             // Radius out from the head: widest over the crown, tightest at the
             // throat, which is what gives the cowl its peak.
-            const rad = 0.205 + 0.062 * ca;
+            const rad = 0.238 + 0.105 * ca;
             const mx = HEAD_C[0] + nx * rad;
             const my = HEAD_C[1] + ny * rad;
             const mz = HEAD_C[2] + nz * rad;

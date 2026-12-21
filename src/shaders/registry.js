@@ -70,6 +70,10 @@ import wormVert from "./worm.vertex.wgsl?raw";
 import wormFrag from "./worm.fragment.wgsl?raw";
 import wormDepthVert from "./wormDepth.vertex.wgsl?raw";
 import wormPrepassVert from "./wormPrepass.vertex.wgsl?raw";
+import propsVert from "./props.vertex.wgsl?raw";
+import propsFrag from "./props.fragment.wgsl?raw";
+import propsDepthVert from "./propsDepth.vertex.wgsl?raw";
+import propsPrepassVert from "./propsPrepass.vertex.wgsl?raw";
 
 
 const INCLUDES = {
@@ -135,6 +139,10 @@ const SHADERS = {
     wakePrepassVertexShader: wakePrepassVert,
     wakePrepassPixelShader: wakePrepassFrag,
     crystalPrepassVertexShader: crystalPrepassVert,
+    propsVertexShader: propsVert,
+    propsPixelShader: propsFrag,
+    propsDepthVertexShader: propsDepthVert,
+    propsPrepassVertexShader: propsPrepassVert,
     wormVertexShader: wormVert,
     wormPixelShader: wormFrag,
     wormDepthVertexShader: wormDepthVert,

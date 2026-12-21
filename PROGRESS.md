@@ -81,3 +81,76 @@ Morning: follow docs/company/r10-morning-push.md exactly. One commit:
 "Round 10: stillsuit rider redesign, same physics, plus worm crest,
 HUD, audio and performance polish". Expected main head before push:
 aead3c7e330dd0b77da992c787bcce33d0b4f071.
+
+## Round 11, Dec 21 2026 night, READY for morning push
+
+Anthony orders: worm never leaves character feet, entirely new character
+model, Tripo worm rebuild, sand reacts to worm, winter coat gone, whole
+game different from Snow Flow original, two character references merged.
+Round 10 shipped first as commit 39a6b206448bdff31990f13cc5f5b954ab1886bd.
+Round 11 ships as its own commit at the morning push about 09:15 HKT.
+
+What looks new versus the original, item by item for Anthony approval:
+1. Character: tall black deep hood framing face, matte black garment,
+   reference 1. Winter coat silhouette gone.
+2. Long flowing bell sleeves and long streaming scarf panel with
+   tasselled waist ties, cloth physics kept.
+3. Cinched waist with hanging ties, layered skirt overskirt, high front
+   and long back layers.
+4. Taupe face wrap covering nose and mouth, long draped scarf down the
+   chest, reference 2.
+5. Shoulder pauldrons, angular chest plate, shoulder harness, arm band,
+   wrapped forearms, big gauntlets, longer bronze maker hooks.
+6. Baggy cargo trousers, cargo pockets, hanging straps, chain loops,
+   long dusty boots.
+7. Back banner pole with spice pennant, tall silhouette marker.
+8. Worm: thicker head, wide mouth, four tooth rows, deep ring grooves,
+   dorsal armor plates, flattened rider saddle, Tripo-informed rebuild.
+9. Worm crest locked under boot soles while riding, saddle hide touches
+   feet, emergence rises to meet feet and stays glued.
+10. Sand reacts everywhere: buried bulge and ripple wake, breach sheets,
+    riding trench with berms, tail sweep, dive collapse filling trench,
+    feet kick spray on crest, abilities already write deformation.
+11. Desert landmarks, one merged mesh: 26 rock spire clusters, 10 ruined
+    arches, 8 wreckage sites, harvester silhouette on legs with mast,
+    34 spice crystal clusters, 16 banner poles on a riding ring, 40
+    desert plants, 7 giant rib bone arcs. Spawn bowl kept clear.
+12. Palette: black garment, taupe wrap, spice accents, sandstone ruins,
+    rust wreckage, glowing spice crystals.
+
+Tripo: one worm generation, task 01a2949a-19ef-7388-9ace-5fe4834a1dc1,
+model 01a2949b-245b-764d-9acc-4d2a27a3fd00, export success, GLB held
+local at ~/workspace/DuneSandworm/public/models/worm-r11.glb, 883064
+bytes, 31808 verts, 27659 triangles, bounds 0.80 x 0.40 x 1.00.
+Blocker for direct GLB shipping: EXT_meshopt_compression plus
+KHR_mesh_quantization required, no spine attributes for the worm shader
+pattern, licence tier unclear for public shipping. Zero Tripo geometry
+ships. Procedural worm rebuilt from its proportions: thick head, wide
+mouth, ring grooves, armored plates, tapered tail. Credit charge not
+shown by the API.
+
+Feet contact proof: docs/company/r11-contact-test.mjs, 6000 cases across
+speed, lean, slope, undulation phase, emergence. Worst crest error
+0.000 mm against the 1 cm contact target. Saddle flatten 0.333 m is
+inside the anchor maths. Bank, sway, undulation and emergence sink fade
+to zero at the rider station. Camera surf clearance 2.25 m, arm length
+times 1.38, crest at boot soles, camera stays clear of the body.
+
+Sand physics budget: stamps distance gated every 0.85 m, worst stamp
+43 brushes against the shared 96 brush frame cap, worm update moved
+before terrain update so brushes land the same frame. No new stock
+materials, props use the worm lighting pattern with warm-up, shadow
+caster and depth prepass registered.
+
+Verification: npm run build passes, syntax sweep clean across src,
+reserved WGSL scan clean, contact test passes, static preview serves
+HTTP 200 title SANDWORM. Cloud browser has no WebGPU, render proof is
+Anthony playtest screenshot from Vercel. Employee notes r11 and r11p
+desks in docs/company, kept local, excluded from push manifest.
+
+Morning push: one commit, message "Round 11: feet-locked worm, sand
+physics, new black hooded rider, desert landmarks". Expected main head
+before push: 39a6b206448bdff31990f13cc5f5b954ab1886bd. Manifest excludes
+docs/company notes, same as round 10 ship. Anthony approves from Vercel
+screenshots: spawn, walking, surf emergence, riding feet contact close
+view, carve, character against both references, landmarks on horizon.

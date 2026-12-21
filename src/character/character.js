@@ -57,14 +57,14 @@ const CHAR_CASCADES = 2;
  */
 const PALETTE = [
     // rgb, roughness. Round 10 stillsuit redesign, original desert design.
-    [0.046, 0.037, 0.029, 0.76], // 0 stillsuit body, dark charcoal panels
-    [0.085, 0.058, 0.036, 0.85], // 1 desert cloak and hood outer, umber
-    [0.320, 0.240, 0.150, 0.90], // 2 sand face wrap and lining
+    [0.020, 0.019, 0.022, 0.62], // 0 reference black garment, matte soft sheen
+    [0.013, 0.013, 0.016, 0.58], // 1 reference deep black hood and cape
+    [0.165, 0.132, 0.098, 0.88], // 2 taupe face wrap and chest drape, reference 2
     [0.055, 0.036, 0.024, 0.55], // 3 harness leather
     [0.135, 0.095, 0.072, 0.85], // 4 skin, deep in shade
-    [0.450, 0.140, 0.028, 0.70], // 5 spice trim and scarf
-    [0.520, 0.400, 0.260, 0.90], // 6 sandy hood rim wrap
-    [0.160, 0.110, 0.070, 0.38], // 7 bronze hardware, hooks and tubes
+    [0.500, 0.150, 0.024, 0.68], // 5 spice accent ties and pennant only
+    [0.030, 0.028, 0.032, 0.60], // 6 black hood rim, reference 1 silhouette
+    [0.120, 0.085, 0.050, 0.38], // 7 dark bronze hooks and pole
 ];
 
 /**
@@ -90,7 +90,7 @@ const PARAMS = [
 // ------------------------------------------------------- module-scope scratch
 const _droop = new Vector3();
 const _screen = new Vector2();
-const _furCol = new Color3(0.52, 0.40, 0.26);
+const _furCol = new Color3(0.035, 0.033, 0.038); // black hood rim fringe
 
 export class Character {
     /**

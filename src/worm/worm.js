@@ -9,7 +9,7 @@ import { S } from "../core/settings.js";
 import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
-import { buildWormMesh, WORM_LENGTH, radiusAt } from "./wormGeometry.js";
+import { buildWormMesh, WORM_LENGTH, radiusAt, RIDER_ARC } from "./wormGeometry.js";
 
 const STATIONS = 96;
 const WORM_CASCADES = 2;
@@ -43,6 +43,12 @@ export class Sandworm {
     this._emerge = 0; // 0 underground hidden, 1 fully riding. Surf-gated.
     this._speed01 = 0; this._lean = 0; this.spray = null; this._sprayAcc = 0;
     this._camPos = new Vector3();
+    this.deform = terrain && terrain.deform ? terrain.deform : null;
+    this._stations = new Float32Array(STATIONS * 3);
+    this._stationDir = new Float32Array(STATIONS * 2);
+    this.contactError = 0; // crest minus foot height at rider station, metres
+    this._sandOwed = 0; this._prevEmerge = 0; this._brushesLast = 0;
+    this._prevX = 0; this._prevZ = 0;
     this._head = new Vector3(0, 0, 0);
     this._history = []; // head path, newest first, [x,y,z]
     if (WORM_SHADOW) {
@@ -183,36 +189,142 @@ export class Sandworm {
         const l = Math.max(Math.sqrt(dx*dx+dz*dz), 1e-6);
         x = b[0] + dx/l * (arc-total); z = b[2] + dz/l * (arc-total); y = b[1];
       }
-      // Centre height from terrain: head top well above sand, body top just
-      // under rider feet, tail low. Emergence wave sinks each station under
-      // the sand until its turn comes, head first.
+      // FEET LOCK, round 11. The rider station crest is anchored to the
+      // rider feet: centre = foot height minus radius plus 1 cm contact.
+      // A Gaussian window around RIDER_ARC blends neighbours in, and sway,
+      // vertical undulation, bank and emergence sink all fade to zero
+      // inside the window, so the worm never leaves the feet while
+      // riding, carving, breaching or changing speed.
+      const ch = this.controller;
+      const lockW = Math.exp(-Math.pow((arc - RIDER_ARC) / 5.5, 2));
+      const riding = ch.surfActive || this._emerge > 0.55;
+      const lock = riding ? lockW : 0;
       const groundY = this.terrain.heightAt(x, z);
+      const rad = radiusAt(arc);
       if (Number.isFinite(groundY)) {
-        const rad = radiusAt(arc); // true loft radius, crest maths matches geometry
-        const topAbove = arc < 13 ? 1.15 + (0.04 - 1.15) * (arc / 13)
-          : 0.04 + (0.02 - 0.04) * Math.min((arc - 13) / 30, 1);
+        const topAbove = arc < RIDER_ARC ? 1.45 + (0.01 - 1.45) * (arc / RIDER_ARC)
+          : 0.01 + (0.02 - 0.01) * Math.min((arc - RIDER_ARC) / 30, 1);
         y = groundY + topAbove - rad;
         const eRaw = Math.min(Math.max(this._emerge * 1.35 - t * 0.35, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
-        y -= (1 - e) * (rad + 2.4);
+        y -= (1 - e) * (rad + 2.4) * (1 - lock);
       }
-      // undulation, lateral sine travelling down the body
       let dirx = a[0]-b[0], dirz = a[2]-b[2];
       const dl = Math.max(Math.sqrt(dirx*dirx+dirz*dirz), 1e-6);
       dirx/=dl; dirz/=dl;
       const rx = dirz, rz = -dirx;
-      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc/14, 1);
+      const free = 1 - lock;
+      const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc/14, 1) * free;
       x += rx * sway; z += rz * sway;
-      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1);
+      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc/18, 1) * free;
+      if (lock > 0 && Number.isFinite(ch.position.x) && Number.isFinite(ch.position.y)) {
+        const footY = ch.position.y;
+        // Saddle flatten in wormGeometry drops the crest 0.34*rad*0.38
+        // at the rider station; anchor includes it so the flattened
+        // hide itself touches the boot soles.
+        const saddleDrop = 0.34 * rad * 0.38 * lock;
+        const anchorY = footY + 0.01 - rad + saddleDrop;
+        x += (ch.position.x - x) * lock;
+        z += (ch.position.z - z) * lock;
+        y += (anchorY - y) * lock;
+        if (Math.abs(arc - RIDER_ARC) < 0.4) this.contactError = (y + rad - 0.34 * rad * 0.38) - footY;
+      }
+      this._stations[i*3] = x; this._stations[i*3+1] = y; this._stations[i*3+2] = z;
+      this._stationDir[i*2] = dirx; this._stationDir[i*2+1] = dirz;
       const o = i*4;
       this._texData[o]=x; this._texData[o+1]=y; this._texData[o+2]=z; this._texData[o+3]=arc;
       const o1=(STATIONS+i)*4;
       this._texData[o1]=rx; this._texData[o1+1]=0; this._texData[o1+2]=rz; this._texData[o1+3]=1;
       const o2=(STATIONS*2+i)*4;
-      const bank = -this._lean * 0.5 * this._emerge;
+      const bank = -this._lean * 0.5 * this._emerge * (1 - Math.exp(-Math.pow((arc - RIDER_ARC) / 5.5, 2)));
       this._texData[o2]=rx*bank; this._texData[o2+1]=1; this._texData[o2+2]=rz*bank; this._texData[o2+3]=this._mouth;
     }
     return true;
+  }
+
+  // SAND REACTS, round 11 physics department. Every worm state writes
+  // brushes into the shared deformation buffer: buried bulge, breach
+  // sheets, riding trench with berms, tail sweep, dive collapse, feet
+  // kick. Budget: distance gated, at most about 22 brushes per stamp
+  // against the shared 96 brush frame cap.
+  _sandReact(dt, moved) {
+    const f = this.deform, ch = this.controller;
+    this._brushesLast = 0;
+    if (!f || !Number.isFinite(dt) || dt <= 0) return;
+    const fx = Math.sin(ch.facing), fz = Math.cos(ch.facing);
+    const rx = fz, rz = -fx;
+    const emergeRate = (this._emerge - this._prevEmerge) / dt;
+    this._prevEmerge = this._emerge;
+    this._sandOwed += moved;
+    const timed = this._emerge > 0.02 && this._emerge < 0.98;
+    if (this._sandOwed < 0.85 && !timed) return;
+    const k = Math.min(Math.max(this._sandOwed, timed ? dt * Math.max(ch.speed, 2) : 0), 1.4);
+    this._sandOwed = 0;
+    const B = (x, z, r, dep, berm, comp, yaw, elong, edge) => {
+      if (![x, z, r, dep, berm].every(Number.isFinite)) return;
+      f.brush(x, z, r, dep, berm, comp, 0, yaw, elong, edge);
+      this._brushesLast++;
+    };
+    const yaw = ch.facing;
+    if (this._emerge < 0.92) {
+      // Buried bulge and ripple wake ahead of emergence: negative depth
+      // raises sand, berm throws the displaced mass to the rim.
+      const bx = ch.position.x + fx * 17, bz = ch.position.z + fz * 17;
+      const bulge = 0.16 * k * (0.4 + this._emerge);
+      B(bx, bz, 3.4, -bulge, bulge * 0.8, 0.2 * k, yaw, 1.9, 0.9);
+      B(bx - rx * 3.6, bz - rz * 3.6, 1.5, 0, bulge * 0.9, 0, yaw, 2.2, 1);
+      B(bx + rx * 3.6, bz + rz * 3.6, 1.5, 0, bulge * 0.9, 0, yaw, 2.2, 1);
+    }
+    if (Math.abs(emergeRate) > 0.05 && this._emerge > 0.03 && this._emerge < 0.99) {
+      // Breach sheets or dive collapse along the rising body, scaled by
+      // emergence speed. Dive gives sand back: negative depth fills.
+      const rising = emergeRate > 0;
+      const amp = Math.min(Math.abs(emergeRate), 1.6) * dt * 2.2;
+      for (let arc = 0; arc <= 30; arc += 6) {
+        const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
+        const sx = this._stations[i*3], sz = this._stations[i*3+2];
+        if (rising) B(sx, sz, radiusAt(arc) * 1.05, 0.30 * amp, 0.42 * amp, 0.5 * amp, yaw, 1.5, 1);
+        else B(sx, sz, radiusAt(arc) * 1.05, -0.34 * amp, 0.10 * amp, -0.3 * amp, yaw, 1.5, 1);
+      }
+    }
+    if (this._emerge > 0.35 && ch.speed > 1.2) {
+      // Riding trench with berms along the body, outside berm heavier
+      // in a carve, tail sweep displacing sand sideways.
+      const lean = this._lean;
+      for (let arc = 3; arc <= 48; arc += 5) {
+        const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
+        const sx = this._stations[i*3], sz = this._stations[i*3+2];
+        const rad = radiusAt(arc);
+        const syaw = Math.atan2(this._stationDir[i*2], this._stationDir[i*2+1]);
+        const depthK = 0.55 * k * this._emerge * Math.min(1, ch.speed / 7);
+        B(sx, sz, rad * 0.88, depthK, depthK * 0.55, 2.2 * k, syaw, 1.7, 0.7);
+        const off = rad + 0.85;
+        const sideL = 0.5 + lean * 0.5, sideR = 0.5 - lean * 0.5;
+        B(sx - rx * off, sz - rz * off, 1.05, 0, depthK * sideL * 1.5, 0, syaw, 1.9, 1);
+        B(sx + rx * off, sz + rz * off, 1.05, 0, depthK * sideR * 1.5, 0, syaw, 1.9, 1);
+      }
+      for (let arc = 50; arc <= 62; arc += 6) {
+        const i = Math.min(STATIONS - 1, Math.round(arc / WORM_LENGTH * (STATIONS - 1)));
+        const sx = this._stations[i*3], sz = this._stations[i*3+2];
+        const sweep = Math.sin(arc * 0.32 - this._time * 2.6);
+        B(sx + rx * sweep * 1.6, sz + rz * sweep * 1.6, 1.25,
+          0.20 * k, 0.34 * k * Math.abs(sweep), 0.4 * k, yaw, 1.8, 1);
+      }
+      // Feet kick sand on the crest.
+      if (this.spray) {
+        const n = Math.min(26, Math.round(90 * dt * (0.4 + this._speed01)));
+        for (let j = 0; j < n; j++) {
+          const side = j % 2 === 0 ? -0.17 : 0.17;
+          this.spray.emit(
+            ch.position.x + rx * side, ch.position.y + 0.06, ch.position.z + rz * side,
+            -fx * (1 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
+            1.0 + Math.random() * 2.0,
+            -fz * (1 + Math.random() * 2.4) + (Math.random() - 0.5) * 1.4,
+            0.018 + Math.random() * 0.026, 0.5 + Math.random() * 0.6, 0.4);
+        }
+      }
+      B(ch.position.x, ch.position.z, 0.55, 0.10 * k, 0.12 * k, 1.2 * k, yaw, 1.6, 0.9);
+    }
   }
   update(dt, cameraPos) {
     if (cameraPos) this._camPos.copyFrom(cameraPos);
@@ -278,6 +390,9 @@ export class Sandworm {
     }
     this._mouth += ((0.25 + speed01*0.75) - this._mouth) * Math.min(simDt*3, 1);
     if (this._writeSpine()) this._upload();
+    const movedSand = Math.hypot(ch.position.x - this._prevX, ch.position.z - this._prevZ);
+    this._prevX = ch.position.x; this._prevZ = ch.position.z;
+    this._sandReact(simDt, movedSand);
     this.sync();
   }
   sync() {
