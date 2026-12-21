@@ -10,13 +10,25 @@ fn wormStation(wormTex: texture_2d<f32>, col: i32) -> array<vec4f, 4> {
     rows[3] = textureLoad(wormTex, vec2i(c, 3), 0);
     return rows;
 }
+
 fn wormSafeAxis(v: vec3f, fallback: vec3f) -> vec3f {
     let l = length(v);
     if (l < 1e-7) { return fallback; }
     return v / max(l, 1e-8);
 }
-// localPos: x,y around body, z along body (mouth 0, tail -63 encoded in spineT)
-fn wormSkinPoint(wormTex: texture_2d<f32>, wormCount: f32, spineT: f32, localPos: vec3f) -> vec3f {
+
+// localPos: x,y cross-section offset, z small local offset along fwd relative to spineT.
+// wormData: (spineT, arc, ang, rad).
+fn wormSkinPoint(
+    wormTex: texture_2d<f32>,
+    wormCount: f32,
+    wormTime: f32,
+    wormData: vec4f,
+    localPos: vec3f
+) -> vec3f {
+    let spineT = wormData.x;
+    let arc = wormData.y;
+    let ang = wormData.z;
     let denom = max(wormCount - 1.0, 1.0);
     let fcol = clamp(spineT, 0.0, 1.0) * denom;
     let c0 = i32(floor(fcol));
@@ -29,16 +41,40 @@ fn wormSkinPoint(wormTex: texture_2d<f32>, wormCount: f32, spineT: f32, localPos
     let up = wormSafeAxis(mix(s0[2].xyz, s1[2].xyz, t), vec3f(0.0, 1.0, 0.0));
     let fwd = wormSafeAxis(cross(right, up), vec3f(0.0, 0.0, 1.0));
     let scale = clamp(mix(s0[1].w, s1[1].w, t), 0.05, 2.0);
-    // local z only carries mouth and teeth depth near the head
-    let zLocal = clamp(localPos.z, -6.0, 0.5);
-    return centre + right * localPos.x * scale + up * localPos.y * scale + fwd * zLocal * step(spineT, 0.12);
+    let mouth01 = clamp(mix(s0[2].w, s1[2].w, t), 0.0, 1.0);
+
+    // 3-lobe Shai-Hulud jaw flare at head, smoothly zeroed well before RIDER_ARC = 13.
+    let headMask = smoothstep(0.13, 0.0, spineT);
+    let flare = 1.0 + mouth01 * headMask * (0.22 + 0.045 * cos(ang * 3.0));
+
+    // Muscular peristaltic pulse, strictly masked to 0 across the flat rider saddle.
+    let dSad = max(0.0, abs(arc - 13.0) - 1.5);
+    let saddleMask = exp(-(dSad * dSad) / (2.8 * 2.8));
+    let pulse = 1.0 + 0.030 * sin(arc * 0.85 - wormTime * 4.2)
+        * (1.0 - saddleMask)
+        * smoothstep(2.0, 7.0, arc)
+        * smoothstep(63.0, 54.0, arc);
+
+    let radScale = scale * flare * pulse;
+    return centre + (right * localPos.x + up * localPos.y) * radScale + fwd * (localPos.z * scale);
 }
-fn wormSkinNormal(wormTex: texture_2d<f32>, wormCount: f32, spineT: f32, localN: vec3f) -> vec3f {
+
+fn wormSkinNormal(
+    wormTex: texture_2d<f32>,
+    wormCount: f32,
+    wormData: vec4f,
+    localN: vec3f
+) -> vec3f {
+    let spineT = wormData.x;
     let denom = max(wormCount - 1.0, 1.0);
-    let col = i32(clamp(spineT, 0.0, 1.0) * denom + 0.5);
-    let s = wormStation(wormTex, col);
-    let right = wormSafeAxis(s[1].xyz, vec3f(1.0, 0.0, 0.0));
-    let up = wormSafeAxis(s[2].xyz, vec3f(0.0, 1.0, 0.0));
+    let fcol = clamp(spineT, 0.0, 1.0) * denom;
+    let c0 = i32(floor(fcol));
+    let c1 = min(c0 + 1, 95);
+    let t = fcol - floor(fcol);
+    let s0 = wormStation(wormTex, c0);
+    let s1 = wormStation(wormTex, c1);
+    let right = wormSafeAxis(mix(s0[1].xyz, s1[1].xyz, t), vec3f(1.0, 0.0, 0.0));
+    let up = wormSafeAxis(mix(s0[2].xyz, s1[2].xyz, t), vec3f(0.0, 1.0, 0.0));
     let fwd = wormSafeAxis(cross(right, up), vec3f(0.0, 0.0, 1.0));
     let n = right * localN.x + up * localN.y + fwd * localN.z;
     return wormSafeAxis(n, vec3f(0.0, 1.0, 0.0));

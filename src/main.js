@@ -168,8 +168,10 @@ async function boot() {
     );
     spells.registerPrepass(depthPass);
 
-    // The rig needs ground heights to keep the spring arm above the snow.
+    // The rig needs ground heights and worm clearance to stay above terrain & hide.
     rig.groundAt = (x, z) => terrain.heightAt(x, z);
+    rig.obstacleCeilingAt = (x, z) => worm.surfaceCeilingAt(x, z);
+    rig.pushOutObstacle = (pos) => worm.pushOutCamera(pos);
 
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
@@ -255,6 +257,10 @@ async function boot() {
         contact.update(dt);
         const tChar = performance.now();
 
+        // Update worm spine & sand brushes BEFORE camera rig so the camera clears
+        // THIS frame's exact spine (zero 1-frame lag) and brushes land before terrain.
+        worm.update(dt, rig.camera.position);
+
         _vel.copyFrom(character.velocity);
         rig.update(dt, character.position, _vel, character.lean, character.speed01, character.surf);
 
@@ -271,9 +277,8 @@ async function boot() {
         // writes are in the staging array when the simulation pass runs.
         spells.update(dt, rig.camera.position);
         const tSpells = performance.now();
-        // Worm before terrain: its sand-reaction brushes land in the
-        // deformation staging array before the simulation pass runs.
-        worm.update(dt, rig.camera.position);
+        // Sync worm uniforms after shadow refit so cascade matrices & cameraPos are current.
+        worm.sync(rig.camera.position);
         props.sync(rig.camera.position);
         terrain.update(rig.camera.position, character.position, dt);
         const tTerrain = performance.now();

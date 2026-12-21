@@ -18,9 +18,9 @@ varying vWorm: vec4f;
 varying vViewDist: f32;
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
-    let world = wormSkinPoint(wormTex, uniforms.wormCount, vertexInputs.wormData.x, vertexInputs.position);
+    let world = wormSkinPoint(wormTex, uniforms.wormCount, uniforms.wormTime, vertexInputs.wormData, vertexInputs.position);
     vertexOutputs.vWorld = world;
-    vertexOutputs.vNormal = wormSkinNormal(wormTex, uniforms.wormCount, vertexInputs.wormData.x, vertexInputs.normal);
+    vertexOutputs.vNormal = wormSkinNormal(wormTex, uniforms.wormCount, vertexInputs.wormData, vertexInputs.normal);
     vertexOutputs.vUV = vertexInputs.uv;
     vertexOutputs.vAux = vertexInputs.aux;
     vertexOutputs.vWorm = vertexInputs.wormData;

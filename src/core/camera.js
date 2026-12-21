@@ -24,7 +24,7 @@ const _up = new Vector3();
 const _tmp = new Vector3();
 
 /** Height probes taken along the spring arm each frame. */
-const ARM_SAMPLES = 5;
+const ARM_SAMPLES = 8;
 
 const PITCH_MIN = -0.62; // looking up
 const PITCH_MAX = 1.05; // looking down
@@ -87,6 +87,10 @@ export class CameraRig {
          * @type {((x:number, z:number) => number)|null}
          */
         this.groundAt = null;
+        /** Optional obstacle surface ceiling sampler (e.g. sandworm body). */
+        this.obstacleCeilingAt = null;
+        /** Optional hard 3D capsule push-out callback mutating camera pos in place. */
+        this.pushOutObstacle = null;
         /** Metres of snow the camera must keep beneath it. */
         this.groundClearance = 1.35;
         /** Eased lift currently being applied to stay above the surface. */
@@ -172,15 +176,13 @@ export class CameraRig {
         _desired.addInPlace(_tmp.copyFrom(_right).scaleInPlace(this.shoulder));
         _desired.addInPlace(_tmp.copyFrom(_up).scaleInPlace(0.22));
 
-        // ---- keep the arm out of the snow --------------------------------
+        // ---- keep the arm out of the sand and worm body ------------------
         // The lift rises quickly and relaxes slowly: snapping down the instant a
         // crest passes under the arm reads as a jolt, while being slow to rise
-        // means a frame or two actually inside the snow.
-        if (this.groundAt) {
-            // Worst case over the whole arm, not just the eye: a crest between
-            // the player and the camera can fill the view while the eye itself
-            // is legally above the snow.
+        // means a frame or two actually inside the sand or worm hide.
+        if (this.groundAt || this.obstacleCeilingAt) {
             let need = 0;
+            const surfClamped = Math.min(Math.max(surf01, 0), 1);
             for (let i = 0; i <= ARM_SAMPLES; i++) {
                 const t = i / ARM_SAMPLES;
                 const x = this.pivot.x + (_desired.x - this.pivot.x) * t;
@@ -188,8 +190,12 @@ export class CameraRig {
                 const y = this.pivot.y + (_desired.y - this.pivot.y) * t;
                 // Clearance eases in along the arm so it does not shove the
                 // camera up merely for being near the player's own feet.
-                const gh = this.groundAt(x, z) + (this.groundClearance + 0.9 * Math.min(Math.max(surf01, 0), 1)) * (0.35 + 0.65 * t);
-                const d = gh - y;
+                const gh = this.groundAt
+                    ? this.groundAt(x, z) + (this.groundClearance + 0.9 * surfClamped) * (0.35 + 0.65 * t)
+                    : -Infinity;
+                const obsCeil = this.obstacleCeilingAt ? this.obstacleCeilingAt(x, z) : -Infinity;
+                const floor = Math.max(gh, obsCeil);
+                const d = floor - y;
                 if (d > need) need = d;
             }
 
@@ -199,11 +205,26 @@ export class CameraRig {
             _desired.y += this.groundLift;
         }
 
+        if (this.pushOutObstacle) {
+            this.pushOutObstacle(_desired);
+        }
+        if (this.groundAt) {
+            const minY = this.groundAt(_desired.x, _desired.z) + 0.45;
+            if (_desired.y < minY) _desired.y = minY;
+        }
+
         if (shake > 0.0001) {
             const t = this.shakeTime * 26;
             _desired.x += (noise1(t) * 2 - 1) * shake * 0.16;
             _desired.y += (noise1(t + 31.7) * 2 - 1) * shake * 0.16;
             _desired.z += (noise1(t + 71.3) * 2 - 1) * shake * 0.10;
+            if (this.pushOutObstacle) {
+                this.pushOutObstacle(_desired);
+            }
+            if (this.groundAt) {
+                const minY = this.groundAt(_desired.x, _desired.z) + 0.45;
+                if (_desired.y < minY) _desired.y = minY;
+            }
         }
 
         const cam = this.camera;

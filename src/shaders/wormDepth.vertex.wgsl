@@ -9,6 +9,6 @@ var wormTex: texture_2d<f32>;
 var wormTexSampler: sampler;
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
-    let world = wormSkinPoint(wormTex, uniforms.wormCount, vertexInputs.wormData.x, vertexInputs.position);
+    let world = wormSkinPoint(wormTex, uniforms.wormCount, uniforms.wormTime, vertexInputs.wormData, vertexInputs.position);
     vertexOutputs.position = uniforms.lightViewProjection * vec4f(world, 1.0);
 }

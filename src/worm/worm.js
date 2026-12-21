@@ -53,6 +53,19 @@ export class Sandworm {
     this.deform = terrain && terrain.deform ? terrain.deform : null;
     this._stations = new Float32Array(STATIONS * 3);
     this._stationDir = new Float32Array(STATIONS * 2);
+    this._stationLock = new Float32Array(STATIONS);
+    this._stationRad = new Float32Array(STATIONS);
+    for (let i = 0; i < STATIONS; i++) {
+      const t = i / (STATIONS - 1);
+      const arc = t * WORM_LENGTH;
+      const r = radiusAt(arc);
+      const dorsalH = (arc >= 1.8 && arc <= 56.5 && Math.abs(arc - RIDER_ARC) >= 4.0)
+        ? (0.38 * Math.min(1, r / 2.4) + 0.08)
+        : 0;
+      const uHead = Math.min(Math.max((0.13 - t) / 0.13, 0), 1);
+      const headMask = uHead * uHead * (3 - 2 * uHead);
+      this._stationRad[i] = Math.max(r * (1 + 0.22 * headMask), r + dorsalH * 0.5);
+    }
     this.contactError = 0; // crest minus foot height at rider station, metres
     this._sandOwed = 0; this._prevEmerge = 0; this._brushesLast = 0;
     this._prevX = 0; this._prevZ = 0;
@@ -75,7 +88,7 @@ export class Sandworm {
       samplers: ["wormTex", "skyLUT", "cascade0", "cascade1", "cascade2"],
       shaderLanguage: ShaderLanguage.WGSL,
     });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     mat.setTexture("skyLUT", this.sky.lut);
     for (let i = 0; i < CASCADE_COUNT; i++) mat.setTexture("cascade" + i, this.shadows.maps[i]);
@@ -93,7 +106,7 @@ export class Sandworm {
         samplers: ["wormTex"], shaderLanguage: ShaderLanguage.WGSL,
         defines: ["WORM_CASCADE " + cascade],
       });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     this._depthMats.push(mat);
     return mat;
@@ -106,7 +119,7 @@ export class Sandworm {
         uniforms: ["viewProjection", "wormCount", "wormTime"],
         samplers: ["wormTex"], shaderLanguage: ShaderLanguage.WGSL,
       });
-    mat.backFaceCulling = false;
+    mat.backFaceCulling = true;
     mat.setTexture("wormTex", this.dataTex);
     this.prepassMat = mat;
     depth.registerCaster(this.mesh, mat);
@@ -131,6 +144,8 @@ export class Sandworm {
       if (!Number.isFinite(y)) y = ch && Number.isFinite(ch.position.y) ? ch.position.y : 0;
       const radius = 2.6 * (1 - t * 0.75);
       y += radius * 0.42 - (radius + 2.4); // seeded underground
+      this._stations[i * 3] = x; this._stations[i * 3 + 1] = y; this._stations[i * 3 + 2] = z;
+      this._stationDir[i * 2] = fx; this._stationDir[i * 2 + 1] = fz;
       const o = i * 4;
       // row 0
       this._texData[o] = x; this._texData[o + 1] = y; this._texData[o + 2] = z; this._texData[o + 3] = arc;
@@ -189,8 +204,14 @@ export class Sandworm {
     const ch = this.controller;
     const fx = Math.sin(ch.facing);
     const fz = Math.cos(ch.facing);
+    const sadRx = fz;
+    const sadRz = -fx;
     const hasAnchor = Number.isFinite(ch.position.x) && Number.isFinite(ch.wormCrestY);
     const wSlope = Number.isFinite(ch.wormSlope) ? ch.wormSlope : 0;
+    const st = this._stations;
+    const stLock = this._stationLock;
+
+    // Pass 1: compute all 96 station world positions (x, y, z) and lock weights.
     let seg = 1;
     for (let i = 0; i < STATIONS; i++) {
       const t = i / (STATIONS - 1);
@@ -203,7 +224,7 @@ export class Sandworm {
       let x = a[0] + (b[0] - a[0]) * lt;
       let y = a[1] + (b[1] - a[1]) * lt;
       let z = a[2] + (b[2] - a[2]) * lt;
-      // extend straight past history end along last direction
+      // Extend straight past history end along last direction
       if (arc > total) {
         const dx = b[0] - a[0], dz = b[2] - a[2];
         const l = Math.max(Math.sqrt(dx * dx + dz * dz), 1e-6);
@@ -212,12 +233,13 @@ export class Sandworm {
         y = b[1];
       }
       // Flat-top lock window around RIDER_ARC: lock = 1.0 across the full
-      // saddle platform (±SADDLE_FLAT_HALF) whenever the worm is active,
-      // eliminating emergence snaps and drift.
+      // saddle platform (±SADDLE_FLAT_HALF) so boots stay locked within <= 2 mm.
       const dArc = Math.max(0, Math.abs(arc - RIDER_ARC) - SADDLE_FLAT_HALF);
       const lockW = Math.exp(-Math.pow(dArc / 5.0, 2));
       const lock = lockW;
       const free = 1 - lock;
+      stLock[i] = lockW;
+
       const groundY = this.terrain.surfaceHeightAt
         ? this.terrain.surfaceHeightAt(x, z)
         : this.terrain.heightAt(x, z);
@@ -227,17 +249,23 @@ export class Sandworm {
         if (arc < RIDER_ARC) {
           const u = arc / RIDER_ARC;
           const s = u * u * (3 - 2 * u);
-          topAbove = 2.65 + (RIDE_CREST_ABOVE - 2.65) * s;
+          const breachLift = Math.sin(this._emerge * Math.PI) * 0.65 * (1 - s);
+          topAbove = 2.65 + breachLift + (RIDE_CREST_ABOVE - 2.65) * s;
         } else {
           const u = Math.min(1, (arc - RIDER_ARC) / (WORM_LENGTH - RIDER_ARC));
           const s = u * u * (3 - 2 * u);
-          topAbove = RIDE_CREST_ABOVE + (0.15 - RIDE_CREST_ABOVE) * s;
+          const tailFade = Math.min(1, Math.max(0, (WORM_LENGTH - arc) / 11.0));
+          // Rolling serpentine coils heaving smoothly between 0.35 m and 1.15 m above sand
+          const coilWave = 0.75 + 0.40 * Math.sin(arc * 0.21 - this._time * 1.9);
+          const coilTarget = 0.15 + (coilWave - 0.15) * tailFade;
+          topAbove = RIDE_CREST_ABOVE + (coilTarget - RIDE_CREST_ABOVE) * Math.min(1, s * 2.2) * free;
         }
         const eRaw = Math.min(Math.max(this._emerge * 1.15 - t * 0.15, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
         const topY = groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + topAbove) * e;
         y = topY - rad;
       }
+
       let dirx = a[0] - b[0], dirz = a[2] - b[2];
       const dl = Math.max(Math.sqrt(dirx * dirx + dirz * dirz), 1e-6);
       dirx /= dl; dirz /= dl;
@@ -245,7 +273,7 @@ export class Sandworm {
       const sway = Math.sin(arc * 0.32 - this._time * 2.6) * 0.55 * (0.55 + this._speed01) * Math.min(arc / 14, 1) * free;
       x += swayRx * sway;
       z += swayRz * sway;
-      y += Math.sin(arc * 0.22 - this._time * 2.1) * 0.16 * Math.min(arc / 18, 1) * free;
+
       if (lock > 0 && hasAnchor) {
         const along = RIDER_ARC - arc;
         const anchorX = ch.position.x + fx * along;
@@ -254,34 +282,170 @@ export class Sandworm {
         x += (anchorX - x) * lock;
         z += (anchorZ - z) * lock;
         y += (anchorY - y) * lock;
-        dirx += (fx - dirx) * lock;
-        dirz += (fz - dirz) * lock;
-        const dl2 = Math.hypot(dirx, dirz) || 1;
-        dirx /= dl2; dirz /= dl2;
         if (Math.abs(arc - RIDER_ARC) < 0.4) {
-          this.contactError = (y + rad * SADDLE_TOP_RATIO) - ch.wormCrestY;
+          this.contactError = (y + rad * SADDLE_TOP_RATIO) - (ch.wormCrestY + along * wSlope);
         }
       }
-      // Orthonormal (right, up) frame: bank fades to 0 inside the saddle so
-      // up.y === 1.0 across the full rider deck and boots never tilt or gap.
-      const bank = -this._lean * 0.5 * this._emerge * (1 - lockW);
-      let uX = dirz * bank, uY = 1, uZ = -dirx * bank;
-      const uLen = Math.hypot(uX, uY, uZ) || 1;
-      uX /= uLen; uY /= uLen; uZ /= uLen;
-      let rX = uY * dirz, rY = uZ * dirx - uX * dirz, rZ = -uY * dirx;
-      const rLen = Math.hypot(rX, rY, rZ) || 1;
-      rX /= rLen; rY /= rLen; rZ /= rLen;
 
-      this._stations[i * 3] = x; this._stations[i * 3 + 1] = y; this._stations[i * 3 + 2] = z;
-      this._stationDir[i * 2] = dirx; this._stationDir[i * 2 + 1] = dirz;
+      st[i * 3] = x;
+      st[i * 3 + 1] = y;
+      st[i * 3 + 2] = z;
+    }
+
+    // Pass 2: true 3D spine tangents, orthonormal banked frames, and saddle frame lock.
+    for (let i = 0; i < STATIONS; i++) {
+      const t = i / (STATIONS - 1);
+      const arc = t * WORM_LENGTH;
+      const iPrev = i === 0 ? 0 : i - 1;
+      const iNext = i === STATIONS - 1 ? STATIONS - 1 : i + 1;
+      let tx = st[iPrev * 3] - st[iNext * 3];
+      let ty = st[iPrev * 3 + 1] - st[iNext * 3 + 1];
+      let tz = st[iPrev * 3 + 2] - st[iNext * 3 + 2];
+      const tLen = Math.hypot(tx, ty, tz);
+      if (tLen > 1e-5) {
+        tx /= tLen; ty /= tLen; tz /= tLen;
+      } else {
+        tx = fx; ty = 0; tz = fz;
+      }
+
+      const hLen = Math.hypot(tx, tz);
+      this._stationDir[i * 2] = hLen > 1e-5 ? tx / hLen : fx;
+      this._stationDir[i * 2 + 1] = hLen > 1e-5 ? tz / hLen : fz;
+
+      // right0 = normalize(cross((0, 1, 0), T)) = normalize((tz, 0, -tx))
+      let r0x = tz, r0y = 0, r0z = -tx;
+      const r0Len = Math.hypot(r0x, r0z);
+      if (r0Len > 1e-5) {
+        r0x /= r0Len; r0z /= r0Len;
+      } else {
+        r0x = sadRx; r0z = sadRz;
+      }
+      // up0 = normalize(cross(T, right0))
+      let u0x = ty * r0z - tz * r0y;
+      let u0y = tz * r0x - tx * r0z;
+      let u0z = tx * r0y - ty * r0x;
+      const u0Len = Math.hypot(u0x, u0y, u0z) || 1;
+      u0x /= u0Len; u0y /= u0Len; u0z /= u0Len;
+
+      // Orthonormal bank rotation around T (fades to 0 inside the saddle)
+      const lockW = stLock[i];
+      const bankAngle = -this._lean * 0.45 * this._emerge * (1 - lockW);
+      const cb = Math.cos(bankAngle), sb = Math.sin(bankAngle);
+      let rX = cb * r0x + sb * u0x;
+      let rY = cb * r0y + sb * u0y;
+      let rZ = cb * r0z + sb * u0z;
+      let uX = -sb * r0x + cb * u0x;
+      let uY = -sb * r0y + cb * u0y;
+      let uZ = -sb * r0z + cb * u0z;
+
+      // Inside the saddle, smoothly blend to strictly level (sadR, (0, 1, 0)) so
+      // up.y === 1.0 across the full rider deck even on steep 15° dunes.
+      if (lockW > 0) {
+        rX += (sadRx - rX) * lockW;
+        rY += (0 - rY) * lockW;
+        rZ += (sadRz - rZ) * lockW;
+        const rLen = Math.hypot(rX, rY, rZ) || 1;
+        rX /= rLen; rY /= rLen; rZ /= rLen;
+
+        uX += (0 - uX) * lockW;
+        uY += (1 - uY) * lockW;
+        uZ += (0 - uZ) * lockW;
+        const dotRU = rX * uX + rY * uY + rZ * uZ;
+        uX -= rX * dotRU; uY -= rY * dotRU; uZ -= rZ * dotRU;
+        const uLen = Math.hypot(uX, uY, uZ) || 1;
+        uX /= uLen; uY /= uLen; uZ /= uLen;
+      }
+
       const o = i * 4;
-      this._texData[o] = x; this._texData[o + 1] = y; this._texData[o + 2] = z; this._texData[o + 3] = arc;
+      this._texData[o] = st[i * 3];
+      this._texData[o + 1] = st[i * 3 + 1];
+      this._texData[o + 2] = st[i * 3 + 2];
+      this._texData[o + 3] = arc;
       const o1 = (STATIONS + i) * 4;
       this._texData[o1] = rX; this._texData[o1 + 1] = rY; this._texData[o1 + 2] = rZ; this._texData[o1 + 3] = 1;
       const o2 = (STATIONS * 2 + i) * 4;
       this._texData[o2] = uX; this._texData[o2 + 1] = uY; this._texData[o2 + 2] = uZ; this._texData[o2 + 3] = this._mouth;
     }
     return true;
+  }
+
+  /**
+   * Soft camera arm ceiling over the sandworm body (zero allocations).
+   * Returns -Infinity when the worm is hidden or submerged.
+   */
+  surfaceCeilingAt(x, z) {
+    if (!this.mesh.isVisible || this._emerge <= 0.02) return -Infinity;
+    let best = -Infinity;
+    const st = this._stations;
+    const rads = this._stationRad;
+    for (let i = 0; i < STATIONS; i++) {
+      const o = i * 3;
+      const dx = x - st[o];
+      const dz = z - st[o + 2];
+      const rSoft = rads[i] * 1.25 + 0.85;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < rSoft * rSoft) {
+        const ceil = st[o + 1] + Math.sqrt(rSoft * rSoft - d2);
+        if (ceil > best) best = ceil;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Hard 3D point-to-segment capsule clearance check across all STATIONS - 1
+   * spine segments (zero allocations). Mutates `pos` in place if inside.
+   */
+  pushOutCamera(pos, minClearance = 0.65) {
+    if (!this.mesh.isVisible || this._emerge <= 0.02) return false;
+    const st = this._stations;
+    const rads = this._stationRad;
+    let pushed = false;
+    for (let iter = 0; iter < 2; iter++) {
+      let hit = false;
+      for (let i = 0; i < STATIONS - 1; i++) {
+        const o0 = i * 3, o1 = o0 + 3;
+        const ax = st[o0], ay = st[o0 + 1], az = st[o0 + 2];
+        const bx = st[o1], by = st[o1 + 1], bz = st[o1 + 2];
+        const abx = bx - ax, aby = by - ay, abz = bz - az;
+        const abLen2 = abx * abx + aby * aby + abz * abz;
+        let u = 0;
+        if (abLen2 > 1e-8) {
+          u = ((pos.x - ax) * abx + (pos.y - ay) * aby + (pos.z - az) * abz) / abLen2;
+          if (u < 0) u = 0;
+          else if (u > 1) u = 1;
+        }
+        const cx = ax + abx * u;
+        const cy = ay + aby * u;
+        const cz = az + abz * u;
+        const segRad = rads[i] + (rads[i + 1] - rads[i]) * u;
+        const rHard = segRad * 1.22 + minClearance;
+        const dx = pos.x - cx, dy = pos.y - cy, dz = pos.z - cz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < rHard * rHard) {
+          const d = Math.sqrt(d2);
+          let nx, ny, nz;
+          if (d > 1e-5) {
+            nx = dx / d; ny = dy / d; nz = dz / d;
+          } else {
+            nx = 0; ny = 1; nz = 0;
+          }
+          // Redirect downward pushes upward so camera is never pushed underground.
+          if (ny < 0.15) {
+            ny = 0.35;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            nx /= nl; ny /= nl; nz /= nl;
+          }
+          pos.x = cx + nx * rHard;
+          pos.y = cy + ny * rHard;
+          pos.z = cz + nz * rHard;
+          pushed = true;
+          hit = true;
+        }
+      }
+      if (!hit) break;
+    }
+    return pushed;
   }
 
   // SAND REACTS, round 11 physics department. Every worm state writes
@@ -429,7 +593,10 @@ export class Sandworm {
           (Math.random()-0.5) * 2.4, 0.5 + Math.random() * 0.8, 0.9, 0, 0.6);
       }
     }
-    this._mouth += ((0.25 + speed01*0.75) - this._mouth) * Math.min(simDt*3, 1);
+    const mouthTarget = (this._emerge > 0.15 && this._emerge < 0.85)
+      ? 0.95
+      : (0.25 + speed01 * 0.70);
+    this._mouth += (mouthTarget - this._mouth) * Math.min(simDt * 4.5, 1);
     if (this._writeSpine()) this._upload();
     const movedSand = Math.hypot(ch.position.x - this._prevX, ch.position.z - this._prevZ);
     this._prevX = ch.position.x; this._prevZ = ch.position.z;
@@ -457,7 +624,8 @@ export class Sandworm {
     this.material.setVector4("bootContactR", this._bootR);
     this.material.setVector4("bootAxes", this._bootAxes);
   }
-  sync() {
+  sync(cameraPos) {
+    if (cameraPos) this._camPos.copyFrom(cameraPos);
     const m = this.material, sky = this.sky, sh = this.shadows;
     m.setVector3("cameraPos", this._camPos);
     m.setFloat("wormCount", STATIONS);

@@ -11,7 +11,7 @@ varying vViewZ: f32;
 varying vMask: f32;
 @vertex
 fn main(input: VertexInputs) -> FragmentInputs {
-    let world = wormSkinPoint(wormTex, uniforms.wormCount, vertexInputs.wormData.x, vertexInputs.position);
+    let world = wormSkinPoint(wormTex, uniforms.wormCount, uniforms.wormTime, vertexInputs.wormData, vertexInputs.position);
     let clip = uniforms.viewProjection * vec4f(world, 1.0);
     vertexOutputs.vViewZ = clip.w;
     vertexOutputs.vMask = 0.0;

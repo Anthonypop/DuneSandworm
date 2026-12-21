@@ -66,8 +66,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let world = input.vWorld;
     let V = normalize(uniforms.cameraPos - world);
     let L = uniforms.sunDir;
-    var N = normalize(input.vNormal);
-    if (dot(N, V) < 0.0) { N = -N; }
+    let N = normalize(input.vNormal);
     let geoN = N;
     let slot = clamp(i32(input.vAux.x + 0.5), 0, 3);
     let alb4 = uniforms.wormAlbedo[slot];
@@ -79,7 +78,7 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let groove = smoothstep(0.0, 0.16, groovePhase) * smoothstep(0.42, 0.18, groovePhase);
     let foot = max(length(dpdx(world)), length(dpdy(world)));
     let grooveFade = 1.0 - smoothstep(0.25, 1.2, foot);
-    if (slot == 0) { albedo *= mix(1.0, 0.55 + 0.45 * groove, grooveFade); }
+    if (slot == 0) { albedo *= mix(1.0, 1.0 - 0.45 * groove, grooveFade); }
     // sand dusting on up-facing hide, darker belly
     let dust = clamp(N.y, 0.0, 1.0);
     albedo = mix(albedo, vec3f(0.30, 0.20, 0.11), dust * 0.45 * f32(slot == 0));
@@ -97,24 +96,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         shadow = sunShadow(world, geoN, input.vViewDist, ign(input.position.xy) * 6.28318530718);
     }
     shadow *= (1.0 - bootOcc);
+    let throatGate = select(1.0, ao * ao, slot == 2);
     let sun = uniforms.sunRadiance;
     let INV_PI = 0.31830988618;
-    var color = albedo * INV_PI * sun * wrapDiffuse(NdotL, 0.22) * shadow;
+    var color = albedo * INV_PI * sun * wrapDiffuse(NdotL, 0.22) * shadow * throatGate;
     if (NdotL > 0.0) {
         let H = normalize(V + L);
         let NdotH = clamp(dot(N, H), 0.0, 1.0);
         let specPow = mix(90.0, 8.0, roughness);
-        color += sun * pow(NdotH, specPow) * mix(0.10, 0.02, roughness) * NdotL * shadow;
+        color += sun * pow(NdotH, specPow) * mix(0.10, 0.02, roughness) * NdotL * shadow * throatGate;
     }
     var irradiance = shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
     let upBounce = clamp(-N.y * 0.5 + 0.5, 0.0, 1.0);
     irradiance += shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR) * uniforms.ambientIntensity * 0.85 * upBounce;
-    color += albedo * INV_PI * irradiance * ao;
+    color += albedo * INV_PI * irradiance * ao * throatGate;
     // sun rim on hide silhouette, warm spice edge
     let rim = pow(1.0 - NdotV, 3.0) * clamp(NdotL * 0.5 + 0.5, 0.0, 1.0);
     color += sun * vec3f(0.30, 0.13, 0.04) * rim * 0.60 * shadow * f32(slot == 0);
     if (slot == 2) {
-        color += vec3f(0.45, 0.12, 0.02) * (0.015 + 0.10 * uniforms.wormMouth) * ao;
+        let abyssDepth = 1.0 - smoothstep(0.01, 0.28, ao);
+        color += vec3f(0.45, 0.11, 0.018) * (0.012 + 0.095 * uniforms.wormMouth) * (0.20 + 0.80 * abyssDepth);
     }
     if (uniforms.spellLightCount > 0.5) {
         color += spellLightingSurface(world, N, V, albedo, vec3f(0.035), roughness, 0.35,
