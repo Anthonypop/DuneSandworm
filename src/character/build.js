@@ -37,8 +37,9 @@ export const M_MANTLE = 1;   // desert cloak and hood outer, umber
 export const M_TUNIC = 2;    // sand face wrap and lining
 export const M_LEATHER = 3;  // harness, belt, gloves, boots
 export const M_SKIN = 4;     // face, deep in shade
-export const M_TRIM = 5;     // spice-orange trim and scarf
-export const M_FUR = 6;      // sandy hood rim wrap
+export const M_TRIM = 5;     // spice-orange trim and pennant
+export const M_SCARF = 6;    // weathered ash-grey woven banner scarf
+export const M_FUR = 6;      // legacy alias for slot 6
 export const M_HARDWARE = 7; // bronze hooks, tubes, buckles
 
 /** Segments around a limb. 14 is smooth at the distances this is seen from. */

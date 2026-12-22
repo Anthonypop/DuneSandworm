@@ -63,7 +63,7 @@ const PALETTE = [
     [0.055, 0.036, 0.024, 0.55], // 3 harness leather
     [0.135, 0.095, 0.072, 0.85], // 4 skin, deep in shade
     [0.500, 0.150, 0.024, 0.68], // 5 spice accent ties and pennant only
-    [0.030, 0.028, 0.032, 0.60], // 6 black hood rim, reference 1 silhouette
+    [0.245, 0.242, 0.238, 0.84], // 6 neutral ash-grey weathered banner scarf (reads grey in sun & shadow)
     [0.120, 0.085, 0.050, 0.38], // 7 dark bronze hooks and pole
 ];
 
@@ -82,8 +82,8 @@ const PARAMS = [
     [0.32, 0.35, 0.14, 1.05], // face wrap: thin sand cloth
     [0.08, 0.25, 0.01, 0.30], // leather harness
     [0.05, 0.00, 0.08, 0.00], // skin
-    [0.28, 0.60, 0.16, 1.00], // spice scarf, backlit glow
-    [0.85, 0.00, 0.55, 0.00], // sandy wrap rim
+    [0.28, 0.60, 0.16, 1.00], // spice trim & pennant
+    [0.24, 0.45, 0.14, 1.05], // weathered ash-grey banner scarf: woven wool-linen
     [0.04, 0.35, 0.00, 0.05], // bronze hardware, near smooth
 ];
 
@@ -337,15 +337,16 @@ export class Character {
      * or the garments render one frame behind the body they hang from.
      *
      * @param {number} dt
+     * @param {Vector3} [cameraPos]
      */
-    update(dt) {
+    update(dt, cameraPos) {
         const ch = this.controller;
         this.figure.update(dt, ch);
         if (this._needSettle) {
             this._settleCloth();
             this._needSettle = false;
         }
-        this.solver.update(dt, this.figure, ch);
+        this.solver.update(dt, this.figure, ch, cameraPos || this._cameraPos);
         this._uploadTransforms();
     }
 

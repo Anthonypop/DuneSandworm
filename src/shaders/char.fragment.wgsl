@@ -226,6 +226,56 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         let cloakBand = 0.5 + 0.5 * sin(input.vUV.y * 69.81);
         albedo *= 0.94 + 0.06 * cloakBand;
     }
+    if (slot == 6) {
+        let scarfU = fract(input.vUV.x / 0.58);
+        let scarfV = clamp(input.vUV.y / 3.90, 0.0, 1.0);
+        let acrossSigned = sin(scarfU * 6.28318530718);
+        let across = abs(acrossSigned);
+
+        // Dual charcoal selvedge border stripes along both long edges
+        let stripe1 = 1.0 - smoothstep(0.018, 0.048, abs(across - 0.72));
+        let stripe2 = 1.0 - smoothstep(0.014, 0.040, abs(across - 0.86));
+        let selvedge = clamp(stripe1 + stripe2, 0.0, 1.0);
+        albedo *= 1.0 - 0.28 * selvedge;
+        roughness = clamp(roughness + 0.08 * selvedge, 0.05, 1.0);
+
+        // Subtle darker woven cross-weft bands near the trailing tail
+        if (scarfV > 0.62) {
+            let tailRamp = smoothstep(0.62, 0.72, scarfV);
+            let bandWave = 1.0 - smoothstep(0.04, 0.16, abs(fract(scarfV * 18.0) - 0.5));
+            let bandGate = smoothstep(0.65, 0.69, scarfV) * (1.0 - smoothstep(0.86, 0.90, scarfV));
+            let crossDark = bandWave * bandGate * tailRamp;
+            albedo *= 1.0 - 0.22 * crossDark;
+            roughness = clamp(roughness + 0.05 * crossDark, 0.05, 1.0);
+        }
+
+        // Edge weathering and desert dust wear toward the trailing tip
+        let tipWear = smoothstep(0.55, 1.0, scarfV) * (0.45 + 0.55 * across);
+        albedo = mix(albedo, vec3f(0.24, 0.22, 0.20), 0.18 * tipWear);
+        roughness = clamp(roughness + 0.10 * tipWear, 0.05, 1.0);
+
+        // Final 12%: 14 warp-bundle tassel rib shading + final 6% frayed cutout
+        if (scarfV > 0.88) {
+            let strandCoord = (acrossSigned * 0.5 + 0.5) * 14.0;
+            let strandIdx = floor(strandCoord);
+            let strandFrac = fract(strandCoord);
+            let strandEdge = abs(strandFrac - 0.5) * 2.0;
+            let frayFade = smoothstep(0.88, 0.94, scarfV);
+            let ribShade = mix(1.0, 0.72 + 0.28 * (1.0 - strandEdge * strandEdge), frayFade);
+            albedo *= ribShade;
+            roughness = clamp(roughness + 0.08 * frayFade, 0.05, 1.0);
+
+            if (scarfV > 0.94) {
+                let strandHash = fract(sin(strandIdx * 127.1 + 311.7) * 43758.5453);
+                let strandLen = 0.945 + 0.055 * strandHash;
+                let frayT = clamp((scarfV - 0.94) / 0.06, 0.0, 1.0);
+                let tasselHalfW = mix(0.86, 0.42, frayT);
+                if (scarfV > strandLen || strandEdge > tasselHalfW) {
+                    discard;
+                }
+            }
+        }
+    }
 
     var ao = input.vAux.y * cavity;
 

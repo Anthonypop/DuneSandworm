@@ -158,6 +158,7 @@ async function boot() {
     const worm = new Sandworm(scene, sky, shadows, character, terrain);
     worm.spray = spray;
     wake.worm = worm;
+    figure.solver.worm = worm;
     worm.registerPrepass(depthPass);
     // Round 11 desert landmarks: spires, ruins, wreckage, harvester,
     // crystals, banners, plants, rib bones. One merged mesh.
@@ -264,7 +265,7 @@ async function boot() {
         // Pose and simulate before the contact pass: the footprints are stamped
         // at the boot's actual planted position, which only exists once the
         // figure has been solved.
-        figure.update(dt);
+        figure.update(dt, rig.camera.position);
         terrain.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
         worm.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
         contact.update(dt);

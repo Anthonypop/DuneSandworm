@@ -449,6 +449,81 @@ export class Sandworm {
     return pushed;
   }
 
+  /**
+   * Zero-allocation 3D cloth clearance check against worm hide and dorsal plates
+   * across stations 12..40 (arc ~8..26 m). Mutates `arr[offset..offset+2]` in place.
+   */
+  pushOutClothPoint(arr, offset, clearance = 0.08) {
+    if (!this.mesh.isVisible || this._emerge <= 0.02) return false;
+    const st = this._stations;
+    let px = arr[offset];
+    let py = arr[offset + 1];
+    let pz = arr[offset + 2];
+    let pushed = false;
+    const invSpan = WORM_LENGTH / (STATIONS - 1);
+
+    for (let i = 12; i <= 40; i++) {
+      const o0 = i * 3;
+      const o1 = o0 + 3;
+      const ax = st[o0], ay = st[o0 + 1], az = st[o0 + 2];
+      const bx = st[o1], by = st[o1 + 1], bz = st[o1 + 2];
+      const abx = bx - ax, aby = by - ay, abz = bz - az;
+      const abLen2 = abx * abx + aby * aby + abz * abz;
+      let u = 0;
+      if (abLen2 > 1e-8) {
+        u = ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / abLen2;
+        if (u < 0) u = 0;
+        else if (u > 1) u = 1;
+      }
+      const cx = ax + abx * u;
+      const cy = ay + aby * u;
+      const cz = az + abz * u;
+      const dx = px - cx;
+      const dy = py - cy;
+      const dz = pz - cz;
+      const arc = (i + u) * invSpan;
+      const rad = radiusAt(arc);
+      const distRider = Math.abs(arc - RIDER_ARC);
+      let surfRad = rad;
+      if (dy > 0.35 * rad) {
+        if (distRider < 4.0) {
+          const dS = Math.max(0, distRider - SADDLE_FLAT_HALF);
+          const saddle = Math.exp(-(dS * dS) / (2.8 * 2.8));
+          surfRad = rad * (1 + (SADDLE_TOP_RATIO - 1) * saddle);
+        } else {
+          surfRad = rad + (0.38 * Math.min(1, rad / 2.4) + 0.08);
+        }
+      }
+      const rLimit = surfRad + clearance;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < rLimit * rLimit) {
+        const d = Math.sqrt(d2);
+        let nx, ny, nz;
+        if (d > 1e-5) {
+          nx = dx / d; ny = dy / d; nz = dz / d;
+        } else {
+          nx = 0; ny = 1; nz = 0;
+        }
+        if (ny < 0.35) {
+          ny = 0.35;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx /= nl; ny /= nl; nz /= nl;
+        }
+        px = cx + nx * rLimit;
+        py = cy + ny * rLimit;
+        pz = cz + nz * rLimit;
+        pushed = true;
+      }
+    }
+
+    if (pushed) {
+      arr[offset] = px;
+      arr[offset + 1] = py;
+      arr[offset + 2] = pz;
+    }
+    return pushed;
+  }
+
   _brush(f, x, z, r, dep, berm, comp, yaw, elong, edge) {
     if (
       !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r) ||
