@@ -193,3 +193,30 @@ All three open bugs plus sand physics and QA hardening shipped across five scope
    - Calibrated dive-collapse sand refill so dismounting lands cleanly on refilled sand (neither hovering over a pit nor buried in a mound), and reset player/camera cleanly to spawn on `R` restart.
    - Added exact failing-stage boot reporting in `loading.js` and `main.js`, viewport 0-dim guards in `postChain.js`, `dt` finite guards in `camera.js`, and `npm run qa` (`scripts/qa-gate.mjs`, 19/19 checks pass).
    - Verified with full `npm run qa`, `npm run build`, and Final WebGPU Screenshot Gate 5 (0 console errors).
+
+## Round 13, Dec 22 2026, MEGACOOK Brutalist Desert World + Long Grey Banner Scarf (Antigravity Team 2)
+
+Four scoped commits built and verified with offline suites, full `npm run qa`, production builds, and live WebGPU player POV screenshot gates (0 console errors):
+
+1. Long flying ash-grey banner scarf (`156795b`):
+   - Rebuilt scarf in `src/character/cloth.js` as a 3.99 m wide flat banner ribbon (`cols: 12, rows: 24`, fitting `63 / 64` rows in `charTex`, `renderCols: 28, renderRows: 64`) on dedicated isolated material slot 6 (`M_SCARF`), leaving spice-orange trim on slot 5 untouched.
+   - Calibrated neutral ash-grey palette (`[0.245, 0.242, 0.238, 0.84]`) with charcoal selvedge woven stripes, tail weft bands, and frayed swallowtail tassel cutout in `src/shaders/char.fragment.wgsl`.
+   - Added co-moving substep target interpolation, frame-coherent relative-velocity damping, speed-responsive aerodynamic lift and travelling S-waves, lateral carve whip, inextensible top-down + LRA tether (`maxStretch <= 1.025`), shoulder-plane braking guard, tight 3D worm hide/plate clearance (`worm.pushOutClothPoint`), and 0.85 m camera-eye exclusion sphere.
+   - Verified with `scripts/verify-scarf.mjs` (29/29 pass across 60 Hz & 30 Hz idle, run, ±15 deg surf, hard carve, dive settle, camera stress) and WebGPU Screenshot Gates 1 / 1b.
+
+2. Brutalist desert monuments baked in Blender 5.3 (`ad88ad1`):
+   - Tripo AI MCP status: unavailable in this environment (`antigravity-plugins-partners/plugin/tripo-3d` plugin not installed; zero Tripo MCP tools registered). Cooked all 10 original brutalist monuments + 3 oversized brutalist debris chunks in Blender 5.3 headless (`tools/build_monuments.py` -> `src/world/monumentMeshes.js`, 100% original MIT design, 48-ray BVH canyon AO, convex edge wear, 100% outward Babylon LH winding).
+   - Built `src/world/monuments.js` (`DesertMonuments`) + 4 brutalist WGSL shaders (`monument.{vertex,fragment,Depth,Prepass}.wgsl`): 19 static megastructures (Hero Opening Panorama Complex: colossal Trapezoidal Gate Pylons with 16 m riding corridor, sun-aligned Oculus Vault on azimuth 118 deg, Sunken Courtyard, Stepped Ziggurat Citadel, Ribbed Towers, Causeway Span, plus 4 outer sanctuary clusters) and 33 smashable brutalist ruins (`smallBastionRuin`, `spiceSilo`, `screenWall`) + 31 pooled 2 m brutalist debris chunks with `"monolith"` sub-bass collapse audio, craters, sand bursts, trauma, and 45 m-gated respawn.
+   - Added `shadows.setHeightBounds` expansion so 28 to 54 m tall monuments cast full 3-cascade shadows without near-plane clipping, plus OBB walk/worm/camera collision and `DesertProps` exclusion zones. Combined `monuments + props` = 80,548 tris across +2 beauty draw calls.
+   - Verified with `scripts/verify-monuments.mjs` (30/30 pass) and WebGPU Screenshot Gate 2.
+
+3. Desert atmosphere, sky, volumetric god-rays, heat shimmer, and 4 ground biomes (`969183c`):
+   - Replaced alpine peaks in `ridge.wgsl` + `sky.fragment.wgsl` with flat-topped 3-tier stratified desert mesas / shield-wall escarpments.
+   - Added giant pale ringed desert planet veiled behind upper-right sky atmosphere (`az 160 deg, el 11.5 deg`) with crescent terminator, ring shadow, and additive atmospheric transmission, plus warm low-altitude dust haze band.
+   - Upgraded volumetric light shafts (`shafts.fragment.wgsl`: 32 steps, reach 0.88, decay 0.962, warm desert dust tint) so god-rays cut cleanly through the Oculus Vault, Gate Pylons, and Perforated Screen Walls within frozen sun `118 / 13.0 / 4.2` and exposure `0.105`.
+   - Bound existing `depthTex` to `snowTonemap` (`postChain.js` + `tonemap.fragment.wgsl`) for 4-layer depth-gated horizon heat shimmer (`z > 45 m`) and warm sand speed streaks.
+   - Added 4 footprint-faded desert ground biomes in `snow.fragment.wgsl`: cracked alkali salt-flat playas, glowing cinnamon spice veins, weathered stone paving slabs & rubble around Gate/Courtyard/Oculus/Harvester plazas, and wind-scoured sand streaks.
+   - Verified with WebGPU Screenshot Gate 3 (0 console errors).
+
+4. QA gate expansion:
+   - Extended `scripts/qa-gate.mjs` to enforce Round 13 monument hooks in `src/main.js` and run all 5 offline verification suites (`contact`, `worm`, `obstacles`, `scarf`, `monuments` = 120 suite checks inside 22 top-level QA gates).

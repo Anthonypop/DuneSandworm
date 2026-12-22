@@ -269,6 +269,24 @@ check(
     unguardedShaderMats.length ? `missing warmUp: ${unguardedShaderMats.join(", ")}` : shaderMatModules.join(", ")
 );
 
+const r13Hooks = [
+    ["monuments.registerPrepass", /\bmonuments\.registerPrepass\s*\(/],
+    ["monuments.warmUp", /\bmonuments\.warmUp\s*\(/],
+    ["monuments.finishWarmUp", /\bmonuments\.finishWarmUp\s*\(/],
+    ["monuments.update", /\bmonuments\.update\s*\(/],
+    ["monuments.resolveWalkCollision", /\bmonuments\.resolveWalkCollision\s*\(/],
+    ["monuments.resolveWormCollision", /\bmonuments\.resolveWormCollision\s*\(/],
+    ["monuments.reset", /\bmonuments\.reset\s*\(/],
+    ["shadows.setHeightBounds", /\bshadows\.setHeightBounds\s*\(/],
+    ["monuments.triangles", /\bmonuments\.triangles\b/],
+];
+const missingR13 = r13Hooks.filter(([, re]) => !re.test(mainSrc)).map(([name]) => name);
+check(
+    "Round 13 brutalist monuments wired cleanly in src/main.js (prepass, shadows, collisions, warmUp, reset, stats)",
+    missingR13.length === 0,
+    missingR13.length ? `missing: ${missingR13.join(", ")}` : "all 9 hooks wired"
+);
+
 // =========================================================================
 // 5. Syntax Validation (`node --check`) on EVERY .js/.mjs in src/ & scripts/
 // =========================================================================
@@ -349,6 +367,8 @@ const SUITES = [
     "scripts/verify-contact.mjs",
     "scripts/verify-worm.mjs",
     "scripts/verify-obstacles.mjs",
+    "scripts/verify-scarf.mjs",
+    "scripts/verify-monuments.mjs",
 ];
 
 for (const rel of SUITES) {
