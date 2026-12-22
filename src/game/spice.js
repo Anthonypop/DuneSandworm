@@ -2,6 +2,8 @@
 // Preserves all HUD DOM IDs (#spice-hud, #spice-count, #spice-time, #spice-speed,
 // #spice-nav, #spice-msg) and zero per-frame DOM writes unless values change.
 
+const SPAWN_YAW = 2.4;
+
 const HUD_CSS = `
 #spice-hud {
   position: fixed; inset: 0; pointer-events: none; z-index: 60;
@@ -20,7 +22,7 @@ const HUD_CSS = `
 }
 #spice-hud .dune-surge {
   position: fixed; inset: 0; pointer-events: none;
-  box-shadow: inset 0 0 90px rgba(242, 166, 66, 0.28);
+  box-shadow: inset 0 0 96px rgba(242, 166, 66, 0.34);
   opacity: 0;
   transition: opacity 280ms ease;
 }
@@ -76,6 +78,17 @@ const HUD_CSS = `
   text-shadow: 0 0 16px rgba(245, 179, 82, 0.35), 0 1px 10px rgba(0, 0, 0, 0.9);
   transition: color 250ms ease, text-shadow 250ms ease;
 }
+#spice-hud .spice-chain {
+  margin-top: 2px;
+  font-size: 9px; font-weight: 400; letter-spacing: 0.30em;
+  text-transform: uppercase;
+  color: #ffd07a;
+  text-shadow: 0 0 12px rgba(245, 179, 82, 0.72), 0 1px 8px rgba(0, 0, 0, 0.95);
+  min-height: 12px;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+#spice-hud .spice-chain.show { opacity: 1; }
 #spice-hud .spice-flare {
   position: absolute; left: 26px; top: 26px; width: 0; height: 1px;
   background: linear-gradient(90deg, transparent, #fff7e2 50%, transparent);
@@ -186,6 +199,28 @@ body.ov-open #spice-hud .hud-vel {
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.92);
 }
 
+/* ---- 3D Projected Solar-Diamond Waypoint Pin ---- */
+#spice-hud .spice-pin {
+  position: fixed; left: 0; top: 0;
+  transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  opacity: 0; transition: opacity 200ms ease;
+  pointer-events: none;
+}
+#spice-hud .spice-pin.show { opacity: 1; }
+#spice-hud .spice-pin-diamond {
+  width: 11px; height: 11px;
+  border: 1px solid rgba(255, 224, 152, 0.9);
+  background: rgba(242, 166, 66, 0.22);
+  transform: rotate(45deg);
+  box-shadow: 0 0 14px rgba(245, 179, 82, 0.85), inset 0 0 6px rgba(255, 240, 196, 0.6);
+}
+#spice-hud .spice-pin-dist {
+  font-size: 9px; font-weight: 400; letter-spacing: 0.24em;
+  color: #ffe8b8;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95), 0 0 12px rgba(245, 179, 82, 0.65);
+}
+
 /* ---- Bottom-center: Optical Ability Dock ---- */
 #spice-hud .hud-abilities {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
@@ -255,129 +290,277 @@ body.ov-open #spice-hud .hud-vel {
   color: #fff6e2;
   text-shadow: 0 0 22px rgba(245, 179, 82, 0.78), 0 2px 14px rgba(0, 0, 0, 0.85);
 }
+
+/* ---- 2026 Solar-Eclipse End-of-Run Summary Card ---- */
+#spice-hud .spice-summary {
+  position: fixed; left: 50%; top: 50%;
+  transform: translate(-50%, -48%);
+  width: min(460px, 88vw);
+  padding: 28px 32px 24px;
+  text-align: center;
+  background:
+    radial-gradient(90% 50% at 50% 0%, rgba(214, 134, 42, 0.22), transparent 72%),
+    radial-gradient(90% 50% at 50% 100%, rgba(28, 120, 134, 0.22), transparent 72%),
+    rgba(8, 7, 5, 0.84);
+  border-top: 1px solid rgba(245, 179, 82, 0.45);
+  border-bottom: 1px solid rgba(79, 170, 184, 0.38);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  transition: opacity 420ms ease, transform 420ms ease;
+  pointer-events: none;
+}
+#spice-hud .spice-summary.show {
+  opacity: 1;
+  transform: translate(-50%, -50%);
+}
+#spice-hud .sum-title {
+  font-size: 20px; font-weight: 200; letter-spacing: 0.42em; text-indent: 0.42em;
+  text-transform: uppercase; color: #fff6e2;
+  text-shadow: 0 0 18px rgba(245, 179, 82, 0.72);
+}
+#spice-hud .sum-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px;
+  margin: 22px 0 20px;
+}
+#spice-hud .sum-stat-label {
+  font-size: 9px; letter-spacing: 0.34em; text-transform: uppercase;
+  color: rgba(214, 184, 144, 0.76);
+}
+#spice-hud .sum-stat-val {
+  margin-top: 4px;
+  font-size: 22px; font-weight: 200; letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  color: #fff6e6;
+}
+#spice-hud .sum-foot {
+  font-size: 10px; letter-spacing: 0.34em; text-transform: uppercase;
+  color: #f6b65c;
+  text-shadow: 0 0 12px rgba(245, 179, 82, 0.55);
+}
 `;
 
 const RING_CIRC = 2 * Math.PI * 21; // r=21 -> 131.947
 
+/**
+ * Pure placement helper (also exported for offline verification).
+ * Picks a spice target point guaranteed outside every monument exclusion circle
+ * and inside `maxRadius`. On `first === true`, aligns directly through the Gate Pylons
+ * along the opening spawn sightline (`SPAWN_YAW = 2.4 rad`).
+ */
+export function pickClearSpiceTarget(px, pz, facing, first, exclusionZones = [], maxRadius = 210) {
+  const isClear = (x, z) => {
+    if (Math.hypot(x, z) > maxRadius) return false;
+    for (let i = 0; i < exclusionZones.length; i++) {
+      const ez = exclusionZones[i];
+      const minD = (ez.r || 10) + 5.5;
+      const dx = x - ez.x;
+      const dz = z - ez.z;
+      if (dx * dx + dz * dz < minD * minD) return false;
+    }
+    return true;
+  };
+
+  if (first) {
+    // Scenic opening sightline: straight down the avenue framed by the colossal Gate Pylons (62 m)
+    const fx = Math.sin(SPAWN_YAW);
+    const fz = Math.cos(SPAWN_YAW);
+    for (const d of [46, 78, 38, 62]) {
+      const tx = px + fx * d;
+      const tz = pz + fz * d;
+      if (isClear(tx, tz)) return { x: tx, z: tz };
+    }
+  }
+
+  const f = Number.isFinite(facing) ? facing : SPAWN_YAW;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const dist = 68 + Math.random() * 68;
+    const spread = (Math.random() - 0.5) * (attempt < 16 ? 1.45 : Math.PI * 2);
+    const a = f + spread;
+    const tx = px + Math.sin(a) * dist;
+    const tz = pz + Math.cos(a) * dist;
+    if (isClear(tx, tz)) return { x: tx, z: tz };
+  }
+
+  // Fallback safe open dune ring
+  return { x: Math.sin(SPAWN_YAW) * 56, z: Math.cos(SPAWN_YAW) * 56 };
+}
+
 export class SpiceGame {
-  constructor(character) {
+  /**
+   * @param {import("../character/controller.js").CharacterController} character
+   * @param {{ exclusionZones?: Array<{x:number,z:number,r:number}>, audio?: any, beacon?: any, spray?: any, rig?: any, scene?: any, terrain?: any }} [opts]
+   */
+  constructor(character, opts = {}) {
     this.ch = character;
-    this.count = 0; this.total = 12; this.timeLeft = 120;
+    this.exclusionZones = opts.exclusionZones || [];
+    this.audio = opts.audio || null;
+    this.beacon = opts.beacon || null;
+    this.spray = opts.spray || null;
+    this.rig = opts.rig || null;
+    this.scene = opts.scene || null;
+    this.terrain = opts.terrain || null;
+
+    let cycleSec = 120;
+    if (typeof window !== "undefined" && window.location && window.location.search) {
+      const q = new URLSearchParams(window.location.search).get("cycle");
+      const n = q ? Number(q) : NaN;
+      if (Number.isFinite(n) && n >= 5 && n <= 600) cycleSec = n;
+    }
+    this.cycleSec = cycleSec;
+    this.count = 0; this.total = 12; this.timeLeft = cycleSec;
     this.started = false; this.done = false;
-    this.target = { x: 0, z: 60 };
+    this.combo = 0; this.maxCombo = 0; this.comboTimer = 0;
+    this.ruinsSmashed = 0; this.peakKmh = 0; this.elapsed = 0;
+    this.target = { x: 0, z: 56 };
     this._place(true);
 
-    const style = document.createElement("style");
-    style.textContent = HUD_CSS;
-    document.head.appendChild(style);
+    if (typeof document !== "undefined") {
+      const style = document.createElement("style");
+      style.textContent = HUD_CSS;
+      document.head.appendChild(style);
 
-    const el = document.createElement("div");
-    el.id = "spice-hud";
-    el.innerHTML =
-      '<div class="dune-vignette"></div>' +
-      '<div class="dune-surge" id="dune-surge"></div>' +
+      const el = document.createElement("div");
+      el.id = "spice-hud";
+      el.innerHTML =
+        '<div class="dune-vignette"></div>' +
+        '<div class="dune-surge" id="dune-surge"></div>' +
 
-      '<div class="hud-spice" id="hud-spice">' +
-        '<div class="spice-orb">' +
-          '<div class="spice-flare"></div>' +
-          '<svg viewBox="0 0 52 52">' +
-            '<circle class="spice-ring-bg" cx="26" cy="26" r="21" />' +
-            '<circle class="spice-ring-fill" id="spice-ring" cx="26" cy="26" r="21" ' +
-              'stroke-dasharray="' + RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + RING_CIRC.toFixed(2) + '" />' +
-            '<circle class="spice-orb-core" cx="26" cy="5" r="2.2" />' +
-          '</svg>' +
+        '<div class="spice-pin" id="spice-pin">' +
+          '<div class="spice-pin-diamond"></div>' +
+          '<div class="spice-pin-dist" id="spice-pin-dist"></div>' +
         '</div>' +
-        '<div>' +
-          '<div class="hud-label">SPICE</div>' +
-          '<div id="spice-count">0 / 12</div>' +
+
+        '<div class="hud-spice" id="hud-spice">' +
+          '<div class="spice-orb">' +
+            '<div class="spice-flare"></div>' +
+            '<svg viewBox="0 0 52 52">' +
+              '<circle class="spice-ring-bg" cx="26" cy="26" r="21" />' +
+              '<circle class="spice-ring-fill" id="spice-ring" cx="26" cy="26" r="21" ' +
+                'stroke-dasharray="' + RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + RING_CIRC.toFixed(2) + '" />' +
+              '<circle class="spice-orb-core" cx="26" cy="5" r="2.2" />' +
+            '</svg>' +
+          '</div>' +
+          '<div>' +
+            '<div class="hud-label">SPICE</div>' +
+            '<div id="spice-count">0 / 12</div>' +
+            '<div class="spice-chain" id="spice-chain"></div>' +
+          '</div>' +
         '</div>' +
-      '</div>' +
 
-      '<div class="hud-center">' +
-        '<div class="hud-label">ECLIPSE CYCLE</div>' +
-        '<div id="spice-time">2:00</div>' +
-        '<div class="hud-hairline"></div>' +
-        '<div id="spice-nav">spice ahead</div>' +
-      '</div>' +
+        '<div class="hud-center">' +
+          '<div class="hud-label">ECLIPSE CYCLE</div>' +
+          '<div id="spice-time">2:00</div>' +
+          '<div class="hud-hairline"></div>' +
+          '<div id="spice-nav">spice ahead</div>' +
+        '</div>' +
 
-      '<div class="hud-vel">' +
-        '<div class="vel-row"><div id="spice-speed">0</div><div class="vel-unit">KM/H</div></div>' +
-        '<div class="vel-bar"><div class="vel-bar-fill" id="vel-bar-fill"></div></div>' +
-        '<div class="vel-state" id="vel-state">ON FOOT</div>' +
-        '<div class="vel-meta" id="vel-meta">R RESTART &middot; M SOUND</div>' +
-      '</div>' +
+        '<div class="hud-vel">' +
+          '<div class="vel-row"><div id="spice-speed">0</div><div class="vel-unit">KM/H</div></div>' +
+          '<div class="vel-bar"><div class="vel-bar-fill" id="vel-bar-fill"></div></div>' +
+          '<div class="vel-state" id="vel-state">ON FOOT</div>' +
+          '<div class="vel-meta" id="vel-meta">R RESTART &middot; M SOUND</div>' +
+        '</div>' +
 
-      '<div class="hud-msg-wrap" id="hud-msg-wrap">' +
-        '<div class="hud-msg-flare"></div>' +
-        '<div id="spice-msg"></div>' +
-        '<div class="hud-msg-flare"></div>' +
-      '</div>' +
+        '<div class="hud-msg-wrap" id="hud-msg-wrap">' +
+          '<div class="hud-msg-flare"></div>' +
+          '<div id="spice-msg"></div>' +
+          '<div class="hud-msg-flare"></div>' +
+        '</div>' +
 
-      '<div class="hud-abilities" id="hud-abilities">' +
-        '<div class="ab-slot" data-ab="1"><span class="ab-key">1</span><span>SURGE</span></div>' +
-        '<div class="ab-slot" data-ab="2"><span class="ab-key">2</span><span>LASH</span></div>' +
-        '<div class="ab-slot" data-ab="3"><span class="ab-key">3</span><span>BLOW</span></div>' +
-        '<div class="ab-slot" data-ab="4"><span class="ab-key">4</span><span>SHARDS</span></div>' +
-        '<div class="ab-slot" data-ab="5"><span class="ab-key">5</span><span>DEVIL</span></div>' +
-      '</div>';
+        '<div class="spice-summary" id="spice-summary">' +
+          '<div class="sum-title" id="sum-title">ECLIPSE COMPLETE</div>' +
+          '<div class="hud-hairline"></div>' +
+          '<div class="sum-grid">' +
+            '<div><div class="sum-stat-label">SPICE HARVESTED</div><div class="sum-stat-val" id="sum-spice">0 / 12</div></div>' +
+            '<div><div class="sum-stat-label">PEAK SPEED</div><div class="sum-stat-val" id="sum-speed">0 KM/H</div></div>' +
+            '<div><div class="sum-stat-label">RUINS SMASHED</div><div class="sum-stat-val" id="sum-ruins">0</div></div>' +
+            '<div><div class="sum-stat-label">MAX CHAIN</div><div class="sum-stat-val" id="sum-chain">x0</div></div>' +
+          '</div>' +
+          '<div class="sum-foot">PRESS R TO RIDE AGAIN</div>' +
+        '</div>' +
 
-    document.body.appendChild(el);
-    this.elSpice = el.querySelector("#hud-spice");
-    this.elRing = el.querySelector("#spice-ring");
-    this.elCount = el.querySelector("#spice-count");
-    this.elTime = el.querySelector("#spice-time");
-    this.elSpeed = el.querySelector("#spice-speed");
-    this.elVelBar = el.querySelector("#vel-bar-fill");
-    this.elVelState = el.querySelector("#vel-state");
-    this.elVelMeta = el.querySelector("#vel-meta");
-    this.elSurge = el.querySelector("#dune-surge");
-    this.elNav = el.querySelector("#spice-nav");
-    this.elMsg = el.querySelector("#spice-msg");
-    this.elMsgWrap = el.querySelector("#hud-msg-wrap");
-    this.abSlots = {
-      1: el.querySelector('[data-ab="1"]'),
-      2: el.querySelector('[data-ab="2"]'),
-      3: el.querySelector('[data-ab="3"]'),
-      4: el.querySelector('[data-ab="4"]'),
-      5: el.querySelector('[data-ab="5"]'),
-    };
-    this._abTimers = {};
-    this._muted = false;
-    this._wasRiding = false;
-    this._msgTimer = 0;
+        '<div class="hud-abilities" id="hud-abilities">' +
+          '<div class="ab-slot" data-ab="1"><span class="ab-key">1</span><span>SURGE</span></div>' +
+          '<div class="ab-slot" data-ab="2"><span class="ab-key">2</span><span>LASH</span></div>' +
+          '<div class="ab-slot" data-ab="3"><span class="ab-key">3</span><span>BLOW</span></div>' +
+          '<div class="ab-slot" data-ab="4"><span class="ab-key">4</span><span>SHARDS</span></div>' +
+          '<div class="ab-slot" data-ab="5"><span class="ab-key">5</span><span>DEVIL</span></div>' +
+        '</div>';
 
-    const bootGone = () => {
-      const b = document.getElementById("boot");
-      return !b || b.classList.contains("gone");
-    };
-    window.addEventListener("pointerdown", () => { if (bootGone()) this.started = true; });
-    window.addEventListener("keydown", (e) => {
-      if (e.code === "KeyR") this.restart();
-      if (e.code === "KeyM" && !e.repeat) {
-        this._muted = !this._muted;
-        if (this.elVelMeta) {
-          this.elVelMeta.textContent = this._muted ? "R RESTART \u00b7 M MUTED" : "R RESTART \u00b7 M SOUND";
+      document.body.appendChild(el);
+      this.elSpice = el.querySelector("#hud-spice");
+      this.elRing = el.querySelector("#spice-ring");
+      this.elCount = el.querySelector("#spice-count");
+      this.elChain = el.querySelector("#spice-chain");
+      this.elTime = el.querySelector("#spice-time");
+      this.elSpeed = el.querySelector("#spice-speed");
+      this.elVelBar = el.querySelector("#vel-bar-fill");
+      this.elVelState = el.querySelector("#vel-state");
+      this.elVelMeta = el.querySelector("#vel-meta");
+      this.elSurge = el.querySelector("#dune-surge");
+      this.elNav = el.querySelector("#spice-nav");
+      this.elMsg = el.querySelector("#spice-msg");
+      this.elMsgWrap = el.querySelector("#hud-msg-wrap");
+      this.elPin = el.querySelector("#spice-pin");
+      this.elPinDist = el.querySelector("#spice-pin-dist");
+      this.elSummary = el.querySelector("#spice-summary");
+      this.elSumTitle = el.querySelector("#sum-title");
+      this.elSumSpice = el.querySelector("#sum-spice");
+      this.elSumSpeed = el.querySelector("#sum-speed");
+      this.elSumRuins = el.querySelector("#sum-ruins");
+      this.elSumChain = el.querySelector("#sum-chain");
+      this.abSlots = {
+        1: el.querySelector('[data-ab="1"]'),
+        2: el.querySelector('[data-ab="2"]'),
+        3: el.querySelector('[data-ab="3"]'),
+        4: el.querySelector('[data-ab="4"]'),
+        5: el.querySelector('[data-ab="5"]'),
+      };
+      this._abTimers = {};
+      this._muted = false;
+      this._wasRiding = false;
+      this._msgTimer = 0;
+
+      const bootGone = () => {
+        const b = document.getElementById("boot");
+        return !b || b.classList.contains("gone");
+      };
+      window.addEventListener("pointerdown", () => { if (bootGone()) this.started = true; });
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "KeyR") this.restart();
+        if (e.code === "KeyM" && !e.repeat) {
+          this._muted = !this._muted;
+          if (this.elVelMeta) {
+            this.elVelMeta.textContent = this._muted ? "R RESTART \u00b7 M MUTED" : "R RESTART \u00b7 M SOUND";
+          }
         }
-      }
-      if (bootGone() && e.code !== "F1" && e.code !== "KeyM") this.started = true;
-      const ab = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5 }[e.code];
-      if (ab && this.abSlots[ab]) {
-        const slot = this.abSlots[ab];
-        slot.classList.add("active");
-        if (ab !== 2) {
-          clearTimeout(this._abTimers[ab]);
-          this._abTimers[ab] = setTimeout(() => slot.classList.remove("active"), 480);
+        if (bootGone() && e.code !== "F1" && e.code !== "KeyM") this.started = true;
+        const ab = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5 }[e.code];
+        if (ab && this.abSlots[ab]) {
+          if (!e.repeat && this.audio && this.audio.ability) this.audio.ability(ab);
+          const slot = this.abSlots[ab];
+          slot.classList.add("active");
+          if (ab !== 2) {
+            clearTimeout(this._abTimers[ab]);
+            this._abTimers[ab] = setTimeout(() => slot.classList.remove("active"), 480);
+          }
         }
-      }
-    });
-    window.addEventListener("keyup", (e) => {
-      if (e.code === "Digit2" && this.abSlots[2]) {
-        this.abSlots[2].classList.remove("active");
-      }
-    });
+      });
+      window.addEventListener("keyup", (e) => {
+        if (e.code === "Digit2" && this.abSlots[2]) {
+          this.abSlots[2].classList.remove("active");
+        }
+      });
+    }
+  }
+
+  onRuinSmashed() {
+    this.ruinsSmashed++;
   }
 
   _flashMsg(text, ms = 1600) {
+    if (!this.elMsg || !this.elMsgWrap) return;
     this.elMsg.textContent = text;
     this.elMsgWrap.classList.toggle("show", !!text);
     clearTimeout(this._msgTimer);
@@ -391,43 +574,139 @@ export class SpiceGame {
     }
   }
 
+  _showSummary(won) {
+    if (!this.elSummary) return;
+    this.elSumTitle.textContent = won ? "THE SPICE IS YOURS" : "ECLIPSE COMPLETE";
+    this.elSumSpice.textContent = this.count + " / " + this.total;
+    this.elSumSpeed.textContent = Math.round(this.peakKmh) + " KM/H";
+    this.elSumRuins.textContent = String(this.ruinsSmashed);
+    this.elSumChain.textContent = "x" + Math.max(1, this.maxCombo);
+    this.elSummary.classList.add("show");
+  }
+
   _place(first) {
     const ch = this.ch;
-    const f = Number.isFinite(ch.facing) ? ch.facing : 0;
-    const dist = first ? 55 : 70 + Math.random() * 60;
-    const spread = (Math.random() - 0.5) * 1.1;
-    const a = f + spread;
-    this.target.x = ch.position.x + Math.sin(a) * dist;
-    this.target.z = ch.position.z + Math.cos(a) * dist;
+    const next = pickClearSpiceTarget(
+      ch.position.x,
+      ch.position.z,
+      ch.facing,
+      first,
+      this.exclusionZones,
+      210
+    );
+    this.target.x = next.x;
+    this.target.z = next.z;
   }
 
   restart() {
     if (this.onRestart) this.onRestart();
-    this.count = 0; this.timeLeft = 120; this.done = false;
+    this.count = 0; this.timeLeft = this.cycleSec; this.done = false;
+    this.combo = 0; this.maxCombo = 0; this.comboTimer = 0;
+    this.ruinsSmashed = 0; this.peakKmh = 0; this.elapsed = 0;
     this._wasRiding = false;
     clearTimeout(this._msgTimer);
-    this.elMsg.textContent = "";
-    this.elMsgWrap.classList.remove("show");
+    if (this.elMsg) this.elMsg.textContent = "";
+    if (this.elMsgWrap) this.elMsgWrap.classList.remove("show");
+    if (this.elSummary) this.elSummary.classList.remove("show");
+    if (this.elChain) { this.elChain.textContent = ""; this.elChain.classList.remove("show"); }
     if (this.elRing) this.elRing.style.strokeDashoffset = RING_CIRC.toFixed(2);
+    if (this.beacon && this.beacon.reset) this.beacon.reset();
     this._place(true);
+  }
+
+  _updateWaypointPin(dist) {
+    if (!this.elPin || !this.scene || this.done || dist < 13) {
+      if (this.elPin && this._pinVisible) {
+        this._pinVisible = false;
+        this.elPin.classList.remove("show");
+      }
+      return;
+    }
+    const vp = this.scene.getTransformMatrix();
+    const m = vp && vp.m;
+    if (!m) return;
+    const tx = this.target.x;
+    const tz = this.target.z;
+    const ty = (this.terrain ? this.terrain.heightAt(tx, tz) : 0) + 5.2;
+
+    const cx = tx * m[0] + ty * m[4] + tz * m[8] + m[12];
+    const cy = tx * m[1] + ty * m[5] + tz * m[9] + m[13];
+    const cw = tx * m[3] + ty * m[7] + tz * m[11] + m[15];
+
+    if (cw <= 0.1) {
+      if (this._pinVisible) {
+        this._pinVisible = false;
+        this.elPin.classList.remove("show");
+      }
+      return;
+    }
+
+    const ndcX = cx / cw;
+    const ndcY = cy / cw;
+    if (Math.abs(ndcX) > 0.92 || Math.abs(ndcY) > 0.86) {
+      if (this._pinVisible) {
+        this._pinVisible = false;
+        this.elPin.classList.remove("show");
+      }
+      return;
+    }
+
+    const sx = (ndcX * 0.5 + 0.5) * window.innerWidth;
+    const sy = (0.5 - ndcY * 0.5) * window.innerHeight;
+    this.elPin.style.left = sx.toFixed(1) + "px";
+    this.elPin.style.top = sy.toFixed(1) + "px";
+    const dTxt = Math.round(dist) + " M";
+    if (dTxt !== this._pinDistTxt) {
+      this._pinDistTxt = dTxt;
+      this.elPinDist.textContent = dTxt;
+    }
+    if (!this._pinVisible) {
+      this._pinVisible = true;
+      this.elPin.classList.add("show");
+    }
   }
 
   update(dt) {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const ch = this.ch;
     if (!Number.isFinite(ch.position.x) || !Number.isFinite(ch.position.z)) return;
+
     if (this.started && !this.done) {
+      this.elapsed += dt;
       this.timeLeft -= dt;
       if (this.timeLeft <= 0) {
         this.timeLeft = 0; this.done = true;
-        this._flashMsg(this.count >= this.total ? "THE SPICE IS YOURS" : "ECLIPSE COMPLETE \u00b7 PRESS R", 0);
+        this._flashMsg("", 0);
+        this._showSummary(this.count >= this.total);
       }
     }
+
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.combo = 0;
+        if (this.elChain) this.elChain.classList.remove("show");
+      }
+    }
+
     const dx = this.target.x - ch.position.x;
     const dz = this.target.z - ch.position.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (!this.done && dist < 9) {
+    if (!this.done && dist < 9.5) {
+      const oldX = this.target.x;
+      const oldZ = this.target.z;
       this.count++;
+      this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
+      this.comboTimer = 18.0;
+      if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+      ch.spiceBoost = 1.0;
+
+      if (this.beacon && this.beacon.triggerCollect) {
+        this.beacon.triggerCollect(oldX, oldZ, this.spray, this.rig);
+      }
+      if (this.audio && this.audio.spiceCollect) {
+        this.audio.spiceCollect(this.combo);
+      }
       if (this.elRing) {
         const frac = Math.min(1, this.count / this.total);
         this.elRing.style.strokeDashoffset = (RING_CIRC * (1 - frac)).toFixed(2);
@@ -436,11 +715,17 @@ export class SpiceGame {
         this.elSpice.classList.add("pulse");
         setTimeout(() => this.elSpice.classList.remove("pulse"), 580);
       }
+      if (this.elChain && this.combo >= 2) {
+        this.elChain.textContent = "CHAIN x" + this.combo + " \u00b7 SURGE";
+        this.elChain.classList.add("show");
+      }
       if (this.count >= this.total) {
         this.done = true;
-        this._flashMsg("THE SPICE IS YOURS \u00b7 R AGAIN", 0);
+        this._flashMsg("THE SPICE IS YOURS", 1800);
+        this._showSummary(true);
       } else {
-        this._flashMsg("SPICE " + this.count + " / " + this.total, 1500);
+        const suffix = this.combo >= 2 ? " \u00b7 CHAIN x" + this.combo : "";
+        this._flashMsg("SPICE " + this.count + " / " + this.total + suffix, 1600);
         this._place(false);
       }
     }
@@ -449,12 +734,12 @@ export class SpiceGame {
     const em = Number.isFinite(ch.emerge) ? ch.emerge : 0;
     const ridingNow = em > 0.72;
     const stateTxt = ridingNow ? "RIDING THE MAKER" : (em > 0.08 ? "BREACHING" : "ON FOOT");
-    if (stateTxt !== this._stateTxt) {
+    if (this.elVelState && stateTxt !== this._stateTxt) {
       this._stateTxt = stateTxt;
       this.elVelState.textContent = stateTxt;
       this.elVelState.classList.toggle("riding", em > 0.08);
     }
-    if (ridingNow && !this._wasRiding && !this.done && !this.elMsg.textContent) {
+    if (ridingNow && !this._wasRiding && !this.done && this.elMsg && !this.elMsg.textContent) {
       this._flashMsg("THE MAKER RISES", 1400);
     }
     this._wasRiding = ridingNow;
@@ -465,32 +750,40 @@ export class SpiceGame {
     while (rel < -Math.PI) rel += Math.PI * 2;
     const arrow = Math.abs(rel) < 0.35 ? "\u25b2" : Math.abs(rel) > 2.79 ? "\u25bc" : rel > 0 ? "\u25b6" : "\u25c0";
     const navTxt = arrow + " spice " + Math.round(dist) + " m";
-    if (navTxt !== this._navTxt) { this._navTxt = navTxt; this.elNav.textContent = navTxt; }
+    if (this.elNav && navTxt !== this._navTxt) { this._navTxt = navTxt; this.elNav.textContent = navTxt; }
 
     const countTxt = this.count + " / " + this.total;
-    if (countTxt !== this._countTxt) { this._countTxt = countTxt; this.elCount.textContent = countTxt; }
+    if (this.elCount && countTxt !== this._countTxt) { this._countTxt = countTxt; this.elCount.textContent = countTxt; }
 
     const t = Math.max(0, Math.ceil(this.timeLeft));
     const timeTxt = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-    if (timeTxt !== this._timeTxt) { this._timeTxt = timeTxt; this.elTime.textContent = timeTxt; }
+    if (this.elTime && timeTxt !== this._timeTxt) { this._timeTxt = timeTxt; this.elTime.textContent = timeTxt; }
     const urgent = t <= 20 && this.started && !this.done;
-    if (urgent !== this._urgent) {
+    if (this.elTime && urgent !== this._urgent) {
       this._urgent = urgent;
-      this.elTime.style.color = urgent ? "#ff8844" : "";
-      this.elTime.style.textShadow = urgent ? "0 0 22px rgba(255, 112, 42, 0.85), 0 1px 10px rgba(0,0,0,0.9)" : "";
+      this.elTime.style.color = urgent ? "#ff8844" : "#fff6e6";
     }
 
-    const kmh = Number.isFinite(ch.speed) ? Math.round(ch.speed * 3.6) : 0;
-    if (kmh !== this._kmh) {
-      this._kmh = kmh;
-      this.elSpeed.textContent = String(kmh);
-      const pct = Math.min(100, Math.round((kmh / 70) * 100));
+    const spdRaw = Number.isFinite(ch.speed) ? ch.speed : 0;
+    const kmh = Math.round(spdRaw * 3.6);
+    if (kmh > this.peakKmh) this.peakKmh = kmh;
+    const spdTxt = String(kmh);
+    if (this.elSpeed && spdTxt !== this._spdTxt) { this._spdTxt = spdTxt; this.elSpeed.textContent = spdTxt; }
+
+    const pct = Math.min(100, Math.round((kmh / 86) * 100));
+    if (this.elVelBar && pct !== this._velPct) {
+      this._velPct = pct;
       this.elVelBar.style.width = pct + "%";
-      const surgeOp = kmh > 50 ? Math.min(0.65, ((kmh - 50) / 22) * 0.65).toFixed(2) : "0";
-      if (surgeOp !== this._surgeOp) {
-        this._surgeOp = surgeOp;
-        this.elSurge.style.opacity = surgeOp;
-      }
     }
+
+    const boost = Number.isFinite(ch.spiceBoost) ? ch.spiceBoost : 0;
+    const surgeOp = Math.min(1, Math.max(0, (kmh - 46) / 36) * 0.78 + boost * 0.55);
+    const surgeBucket = Math.round(surgeOp * 20);
+    if (this.elSurge && surgeBucket !== this._surgeBucket) {
+      this._surgeBucket = surgeBucket;
+      this.elSurge.style.opacity = surgeOp.toFixed(2);
+    }
+
+    this._updateWaypointPin(dist);
   }
 }

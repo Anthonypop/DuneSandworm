@@ -170,6 +170,7 @@ export class SpellSystem {
         else this._cancelAll();
 
         for (let i = 0; i < this.spells.length; i++) this.spells[i].update(dt);
+        if (this.extraLight) this.extraLight(this.lights);
 
         // The casting stance eases in while anything is up and out again after.
         // Nothing about it is a switch.

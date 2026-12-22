@@ -287,6 +287,40 @@ check(
     missingR13.length ? `missing: ${missingR13.join(", ")}` : "all 9 hooks wired"
 );
 
+const r15Hooks = [
+    ["new SpiceBeacon", /\bnew\s+SpiceBeacon\s*\(/],
+    ["new DesertSkimmers", /\bnew\s+DesertSkimmers\s*\(/],
+    ["beacon.warmUp", /\bbeacon\.warmUp\s*\(/],
+    ["skimmers.warmUp", /\bskimmers\.warmUp\s*\(/],
+    ["beacon.update", /\bbeacon\.update\s*\(/],
+    ["skimmers.update", /\bskimmers\.update\s*\(/],
+    ["spells.extraLight", /\bspells\.extraLight\b/],
+];
+const missingR15 = r15Hooks.filter(([, re]) => !re.test(mainSrc)).map(([name]) => name);
+check(
+    "Round 15 SpiceBeacon & DesertSkimmers wired cleanly in src/main.js (warmUp, update, dynamic spice light)",
+    missingR15.length === 0,
+    missingR15.length ? `missing: ${missingR15.join(", ")}` : "all 7 hooks wired"
+);
+
+// Babylon WGSL vertex signature & Color3 uniform type guards
+const badVertSigs = [];
+for (const f of walkFiles(resolve(ROOT, "src", "shaders"), [".wgsl"])) {
+    if (!f.endsWith(".vertex.wgsl")) continue;
+    const s = readFileSync(f, "utf8");
+    if (/->\s*VertexOutputs\b/.test(s)) badVertSigs.push(relative(ROOT, f).replace(/\\/g, "/"));
+}
+const badSunRad = [];
+for (const file of [...reachable].sort()) {
+    const s = stripJsComments(readFileSync(file, "utf8"));
+    if (/setVector3\s*\(\s*["']sunRadiance["']/.test(s)) badSunRad.push(relative(ROOT, file).replace(/\\/g, "/"));
+}
+check(
+    "All .vertex.wgsl shaders use Babylon FragmentInputs return type and Color3 for sunRadiance",
+    badVertSigs.length === 0 && badSunRad.length === 0,
+    badVertSigs.length || badSunRad.length ? `vert=[${badVertSigs}] sunRad=[${badSunRad}]` : "clean"
+);
+
 // =========================================================================
 // 5. Syntax Validation (`node --check`) on EVERY .js/.mjs in src/ & scripts/
 // =========================================================================
@@ -369,6 +403,7 @@ const SUITES = [
     "scripts/verify-obstacles.mjs",
     "scripts/verify-scarf.mjs",
     "scripts/verify-monuments.mjs",
+    "scripts/verify-r15.mjs",
 ];
 
 for (const rel of SUITES) {

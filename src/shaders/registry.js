@@ -79,6 +79,10 @@ import monumentVert from "./monument.vertex.wgsl?raw";
 import monumentFrag from "./monument.fragment.wgsl?raw";
 import monumentDepthVert from "./monumentDepth.vertex.wgsl?raw";
 import monumentPrepassVert from "./monumentPrepass.vertex.wgsl?raw";
+import spiceBeaconVert from "./spiceBeacon.vertex.wgsl?raw";
+import spiceBeaconFrag from "./spiceBeacon.fragment.wgsl?raw";
+import skimmerVert from "./skimmer.vertex.wgsl?raw";
+import skimmerFrag from "./skimmer.fragment.wgsl?raw";
 
 
 const INCLUDES = {
@@ -157,6 +161,10 @@ const SHADERS = {
     wormPixelShader: wormFrag,
     wormDepthVertexShader: wormDepthVert,
     wormPrepassVertexShader: wormPrepassVert,
+    spiceBeaconVertexShader: spiceBeaconVert,
+    spiceBeaconPixelShader: spiceBeaconFrag,
+    skimmerVertexShader: skimmerVert,
+    skimmerPixelShader: skimmerFrag,
 };
 
 let registered = false;

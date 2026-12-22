@@ -852,6 +852,9 @@ export class DesertProps {
         if (audio && audio.impact) {
             audio.impact(obs.soundKind, obs.massScale);
         }
+        if (this.onBreak) {
+            this.onBreak(obs.soundKind);
+        }
     }
 
     _checkWormSmashes(worm, character, rig, spray, audio) {

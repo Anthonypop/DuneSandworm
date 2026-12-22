@@ -1057,6 +1057,9 @@ export class DesertMonuments {
         if (audio && audio.impact) {
             audio.impact("monolith", ruin.massScale);
         }
+        if (this.onBreak) {
+            this.onBreak("monolith");
+        }
     }
 
     _checkWormSmashes(worm, character, rig, spray, audio) {

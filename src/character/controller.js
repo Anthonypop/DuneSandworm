@@ -112,6 +112,8 @@ export class CharacterController {
         this.surfaceY = 0;
         this.onWorm = false;
         this.onWorm01 = 0;
+        /** 0..1 temporary speed surge granted on spice harvest. */
+        this.spiceBoost = 0;
 
         this._prevSpeed = 0;
     }
@@ -156,6 +158,7 @@ export class CharacterController {
         this.lean = 0;
         this.carve = 0;
         this.streak01 = 0;
+        this.spiceBoost = 0;
         this.velocity.set(0, 0, 0);
         this.prevVelocity.set(0, 0, 0);
         this.acceleration.set(0, 0, 0);
@@ -188,6 +191,10 @@ export class CharacterController {
 
         rig.getFlatForward(_fwd);
         rig.getFlatRight(_right);
+
+        if (this.spiceBoost > 0) {
+            this.spiceBoost = Math.max(0, this.spiceBoost - h * 0.42);
+        }
 
         if (this.surf > 0.5) this._surfStep(h, rig);
         else this._walkStep(h);
@@ -232,7 +239,7 @@ export class CharacterController {
         this.lean = expDamp(this.lean, leanWant, 6.5, h);
         this.carve = expDamp(this.carve, leanWant, 9, h);
 
-        this.streak01 = this.surf * Scalar.Clamp((this.speed - 7) / 11, 0, 1);
+        this.streak01 = Math.min(1, this.surf * Scalar.Clamp((this.speed - 7) / 11, 0, 1) + this.spiceBoost * 0.35);
 
         this._gait(h);
     }
@@ -293,7 +300,7 @@ export class CharacterController {
         this.terrain.normalAt(this.position.x, this.position.z, _n);
         const slopeAssist = -(_n.x * fx + _n.z * fz) * 26;
 
-        let thrust = SURF_THRUST + slopeAssist;
+        let thrust = SURF_THRUST + slopeAssist + this.spiceBoost * 10.5;
         if (input.moveZ < 0) thrust -= 14; // pull back to scrub speed
 
         this.velocity.x += fx * thrust * h;
@@ -309,6 +316,7 @@ export class CharacterController {
         this.velocity.z -= rz * lat * grip;
 
         // Quadratic drag → a natural terminal speed.
+        const maxSpd = SURF_MAX * (1 + this.spiceBoost * 0.22);
         const s = Math.hypot(this.velocity.x, this.velocity.z);
         if (s > 0.0001) {
             const drag = SURF_DRAG * s * s * 0.02 + 0.9;
@@ -316,8 +324,8 @@ export class CharacterController {
             this.velocity.x *= k;
             this.velocity.z *= k;
         }
-        if (s > SURF_MAX) {
-            const k = SURF_MAX / s;
+        if (s > maxSpd) {
+            const k = maxSpd / s;
             this.velocity.x *= k;
             this.velocity.z *= k;
         }

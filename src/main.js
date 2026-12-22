@@ -29,6 +29,8 @@ import { SpellSystem } from "./spells/spellSystem.js";
 import { Sandworm } from "./worm/worm.js";
 import { DesertMonuments } from "./world/monuments.js";
 import { DesertProps } from "./world/props.js";
+import { SpiceBeacon } from "./world/spiceBeacon.js";
+import { DesertSkimmers } from "./world/skimmers.js";
 import { SpiceGame } from "./game/spice.js";
 import { GameAudio } from "./game/audio.js";
 import { Overlay } from "./ui/overlay.js";
@@ -63,6 +65,11 @@ async function boot() {
 
     try {
         await engine.initAsync();
+        if (engine._device && engine._device.addEventListener) {
+            engine._device.addEventListener("uncapturederror", (ev) => {
+                console.error("[WEBGPU]", ev.error && ev.error.message ? ev.error.message : String(ev));
+            });
+        }
     } catch (err) {
         console.error(err);
         loading.fail(`Failed during ${loading.stage()}: ${err && err.message ? err.message : String(err)}`);
@@ -171,6 +178,9 @@ async function boot() {
     // crystals, banners, plants, rib bones. Excludes all monument footprints.
     const props = new DesertProps(scene, sky, shadows, terrain, monuments.getExclusionZones());
     props.registerPrepass(depthPass);
+    // Round 15: 3D Volumetric Spice Blow Beacon + 4 Patrolling Desert Skimmers
+    const beacon = new SpiceBeacon(scene, sky, terrain);
+    const skimmers = new DesertSkimmers(scene, sky, terrain);
     spells.addConsumers(
         terrain.material, figure.bodyMat, figure.clothMat,
         wake.material, spray.material, worm.material, monuments.material, props.material
@@ -184,7 +194,24 @@ async function boot() {
 
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
-    const spice = new SpiceGame(character);
+    const audio = new GameAudio();
+    const spice = new SpiceGame(character, {
+        exclusionZones: monuments.getExclusionZones(),
+        audio,
+        beacon,
+        spray,
+        rig,
+        scene,
+        terrain,
+    });
+    monuments.onBreak = () => spice.onRuinSmashed();
+    props.onBreak = () => spice.onRuinSmashed();
+    spells.extraLight = (lights) => {
+        if (!spice.done) {
+            const p = beacon.worldPos;
+            lights.add(p.x, p.y + 3.8, p.z, 24.0, 1.0, 0.48, 0.09, 3.8);
+        }
+    };
     spice.onRestart = () => {
         character.position.set(0, 0, 0);
         character.velocity.set(0, 0, 0);
@@ -194,6 +221,7 @@ async function boot() {
         character.emerge = 0;
         character.surf = 0;
         character.surfActive = false;
+        character.spiceBoost = 0;
         character.snapToGround();
         figure.figure._feetInited = false;
         figure._needSettle = true;
@@ -204,7 +232,6 @@ async function boot() {
         rig.pitch = 0.17;
         rig.reset();
     };
-    const audio = new GameAudio();
     const overlay = new Overlay({ rig, character });
     initInput(canvas, { onToggleOverlay: () => overlay.toggle() });
 
@@ -226,6 +253,8 @@ async function boot() {
     await worm.warmUp();
     await monuments.warmUp();
     await props.warmUp();
+    await beacon.warmUp();
+    await skimmers.warmUp();
     await spells.warmUp(
         character.position.x + 3, character.position.y, character.position.z + 3
     );
@@ -316,7 +345,9 @@ async function boot() {
         // grains it sheds have to be in the pool before the pool is uploaded.
         wake.update(dt, rig.camera.position);
         spice.update(dt);
-        audio.update(character.speed01, dt);
+        beacon.update(dt, rig.camera.position, spice.target, character.position, !spice.done, spray);
+        skimmers.update(dt, rig.camera.position);
+        audio.update(character.speed01, dt, character.emerge);
         spray.update(dt, rig.camera.position);
         const tVfx = performance.now();
 
@@ -339,6 +370,7 @@ async function boot() {
             (wake.mesh.isVisible ? wake.mesh.metadata.triangles : 0) +
             spells.triangles +
             (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) + monuments.triangles + props.triangles +
+            (beacon.visible ? beacon.triangleCount : 0) + skimmers.triangleCount +
             spray.liveCount * 2;
 
         sample(dtMs);
@@ -353,7 +385,7 @@ async function boot() {
 
     globalThis.SNOWFLOW = {
         engine, scene, rig, character, figure, contact, spray, wake, worm, spells,
-        overlay, terrain, sky, shadows, post, depthPass, monuments, props,
+        overlay, terrain, sky, shadows, post, depthPass, monuments, props, beacon, skimmers, spice,
         S, input, perfStats: stats,
     };
 }

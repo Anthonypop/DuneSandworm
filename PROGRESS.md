@@ -229,3 +229,23 @@ Redesigned the boot screen, in-game HUD, and F1 settings console in an original 
 - `src/game/spice.js`: Seamless floating diegetic HUD with feathered radial aura backdrops (zero rectangular card borders): top-left inline SVG Eclipse Progress Ring (`#spice-ring`) with solar/teal rim halo and flare pulse on collect, top-center `ECLIPSE CYCLE` countdown + hairline glint + glowing spice compass (`#spice-nav`), top-right speed + expanding golden anamorphic velocity flare bar + live state indicator (`ON FOOT` / `BREACHING` / `RIDING THE MAKER`) that glides smoothly left when F1 opens, subtle edge speed-surge glow, bottom-center 5-key optical Ability Dock (`1 SURGE` through `5 DEVIL`) with live active solar glow, and horizontal-flare center banners (`THE MAKER RISES`, `SPICE X / 12`, `THE SPICE IS YOURS`).
 - `src/ui/overlay.js`: Restyled F1 telemetry and settings drawer (`#ov`) to obsidian + solar amber-gold + teal eclipse glass, updated header to `SANDWORM`, relabeled leftover snow sections to desert terms (`Sand`, `Worm-ride`, `SSR (salt glaze)`), and toggled `body.ov-open` so the top-right velocity HUD slides cleanly clear of the drawer.
 - Verified via `npm run qa` (22/22 pass, 121/121 suite checks), `npm run build`, and 4 live WebGPU UI screenshots (boot corona, spawn HUD, active riding + `THE MAKER RISES` + `1 SURGE` flare, F1 eclipse drawer) with 0 console errors.
+
+## Round 15, Dec 22 2026, MEGACOOK 3D Spice Blow Beacon, Patrolling Desert Skimmers, Dune Audio & Eclipse Run Loop (Antigravity Team 2)
+
+Four integrated systems built, verified offline (25/25 QA gates, 130/130 suite checks across 6 suites), and verified live in WebGPU:
+
+1. 3D Volumetric Spice Blow Beacon & Harvest Spectacle (`src/world/spiceBeacon.js`, `src/shaders/spiceBeacon.{vertex,fragment}.wgsl`):
+   - Renders the live spice target as a visible desert landmark: opaque spinning faceted molten-cinnamon crystal core + two counter-rotating tilted solar-eclipse rings (group 1) plus a 36 m additive swirling golden-cinnamon light plume + pulsing ground blow ring (group 2), continuous rising spice ember particles in `SprayField`, and a dynamic warm orange point light via `spells.extraLight` that physically lights nearby dunes, monuments, rider, and sandworm.
+   - First Spice Blow spawns at `46 m` directly along the opening spawn sightline (`SPAWN_YAW = 2.4 rad`), framed cleanly through the foreground arch and colossal Gate Pylons; subsequent targets avoid all monument exclusion zones and play-area bounds.
+   - Harvesting triggers a radial sand/spice burst, ground crater in `terrain.deform`, camera trauma, combo streak + 2.4 s Spice Trance speed surge (+22% top speed in `controller.js`), and warm golden screen-edge flare.
+
+2. Blender-Baked Patrolling 4-Wing Desert Skimmers (`tools/build_skimmers.py` -> `src/world/skimmerMesh.js`, `src/world/skimmers.js`, `src/shaders/skimmer.{vertex,fragment}.wgsl`):
+   - Sculpted and BVH-AO-baked an original 4-wing dragonfly-inspired desert reconnaissance skimmer in Blender 5.3 headless (648 tris, 100% outward Babylon LH winding, dark carbon fuselage, reflective obsidian-gold canopy, imperial bronze spine/skids/V-tail, 4 swept wings with span & fore/aft phase weights).
+   - 4 skimmers patrol above the Gate Pylons, Stepped Ziggurat Citadel, and outer dunes in 1 single draw call (2,592 tris total) with WGSL vertex-animated counter-phase wingbeats, tip flex, glide tuck, curvature banking, and full Nishita aerial haze integration.
+
+3. Cinematic Dune Procedural Audio Engine (`src/game/audio.js`):
+   - Added zero-alloc rhythmic desert thumper pulse while summoning the Maker, seismic breach roar (`breach()`), dive sub-drop (`dive()`), speed-reactive warm desert brass fifth drone while riding, combo-pitched spice harvest harmonic chord (`spiceCollect()`), and 5 distinct desert ability SFX (`ability(1..5)`), all cleanly muted via `M`.
+
+4. Spatial Waypoint Diamond, Ruins Smashed Telemetry & 2026 Eclipse Summary (`src/game/spice.js`, `src/main.js`, `scripts/verify-r15.mjs`, `scripts/qa-gate.mjs`):
+   - Added 3D screen-projected solar-diamond waypoint pin (`#spice-pin`), live combo chain readout (`CHAIN xN · SURGE`), ruins-smashed tracking across `DesertMonuments` and `DesertProps`, and the 2026 solar-eclipse `ECLIPSE COMPLETE` / `THE SPICE IS YOURS` end-of-run summary card (Spice Harvested, Peak Speed KM/H, Ruins Smashed, Max Chain, `PRESS R TO RIDE AGAIN`).
+   - Added WebGPU `uncapturederror` console reporting in `src/main.js`, `scripts/verify-r15.mjs` (9/9 pass), and permanent WGSL vertex-signature / `setColor3("sunRadiance")` checks in `scripts/qa-gate.mjs` (25/25 pass).
