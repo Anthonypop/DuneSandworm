@@ -178,6 +178,30 @@ fn detailNormal(
     return n;
 }
 
+/// Distance to nearest Voronoi cell boundary (f2 - f1), used for desiccated
+/// alkali salt-flat playa mud cracks in low flat dune troughs.
+fn voronoiCrack(p: vec2f) -> f32 {
+    let n = floor(p);
+    let f = fract(p);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let g = vec2f(f32(i), f32(j));
+            let o = hash22(n + g) * 0.78 + 0.11;
+            let r = g + o - f;
+            let d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    return sqrt(d2) - sqrt(d1);
+}
+
 fn bootContactShadow(worldPos: vec3f, bootPos: vec4f, fwdXZ: vec2f) -> f32 {
     let w = bootPos.w;
     if (w < 0.001) { return 0.0; }
@@ -401,6 +425,158 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         albedo *= 1.0 - loose * 0.10 * chunk;
     }
 
+    // ----------------------------------------- desert ground biomes (4 layers)
+    // Footprint-faded procedural biomes with zero new uniforms/textures:
+    //   A. Cracked Alkali Salt-Flat Playa Patches (low flat dune troughs)
+    //   B. Glowing Spice Blow Craters & Rich Cinnamon Spice Veins
+    //   C. Weathered Stone Paving Slabs & Scattered Rubble Fields (monument plazas)
+    //   D. Wind-Scoured Sand Streak Decals (exposed dune crests)
+    var biomeAO = 1.0;
+    var spiceMask = 0.0;
+    let troughBoost = 1.0 - smoothstep(0.18, 0.58, exposure);
+    let carvedBoost = clamp(compression * 0.75 + max(deformDepth, 0.0) * 1.35, 0.0, 1.0);
+
+    // A. Cracked Alkali Salt-Flat Playa Patches
+    let playaN = noise2(world.xz * 0.018 + vec2f(7.3, -4.1)) * 0.5 + 0.5;
+    let playaMask = smoothstep(0.88, 0.97, geoN.y)
+                  * (1.0 - smoothstep(0.22, 0.44, exposure))
+                  * smoothstep(0.50, 0.74, playaN)
+                  * (1.0 - rockExposed);
+    let crackFade = 1.0 - smoothstep(0.03, 0.24, footprint);
+    if (playaMask > 0.005) {
+        let alkaliN = noise2(world.xz * 0.35) * 0.04;
+        let alkaliCol = vec3f(0.74, 0.64, 0.50) + vec3f(alkaliN);
+        albedo = mix(albedo, alkaliCol, playaMask * 0.78);
+        roughness = mix(roughness, 0.72, playaMask * 0.75);
+        thickness = mix(thickness, 0.25, playaMask * 0.8);
+
+        if (crackFade > 0.005) {
+            let crackJitter = noise2(world.xz * 0.6) * 0.22;
+            let edge = voronoiCrack(world.xz * 1.35 + vec2f(crackJitter, -crackJitter));
+            let crackW = max(0.055, footprint * 1.55);
+            let crack = (1.0 - smoothstep(crackW * 0.35, crackW, edge)) * crackFade * playaMask;
+            albedo = mix(albedo, vec3f(0.28, 0.17, 0.09), crack * 0.85);
+            roughness = mix(roughness, 0.92, crack);
+            biomeAO *= 1.0 - crack * 0.48;
+        }
+    }
+
+    // B. Glowing Spice Blow Craters & Rich Cinnamon Spice Veins
+    let spWarp = vec2f(
+        noise2(world.xz * 0.045 + vec2f(3.1, 9.7)),
+        noise2(world.xz * 0.045 + vec2f(14.2, -5.4))
+    );
+    let spCoord = world.xz * 0.075 + spWarp * 1.35;
+    let veinRaw = 1.0 - abs(noise2(spCoord));
+    let vein = smoothstep(0.80, 0.96, veinRaw);
+    let pocketN = noise2(world.xz * 0.022 + vec2f(-11.4, 8.2)) * 0.5 + 0.5;
+    let pocket = smoothstep(0.68, 0.86, pocketN);
+    let spiceRegion = clamp(
+        pocket * (0.45 + 0.55 * troughBoost) + vein * (0.35 * troughBoost + 0.65 * carvedBoost),
+        0.0, 1.0
+    );
+    spiceMask = clamp(spiceRegion * (1.0 - rockExposed) * (1.0 - playaMask * 0.75), 0.0, 1.0);
+    if (spiceMask > 0.005) {
+        albedo = mix(albedo, vec3f(0.46, 0.16, 0.045), spiceMask * 0.82);
+        roughness = mix(roughness, 0.44, spiceMask * 0.50);
+    }
+
+    // C. Weathered Stone Paving Slabs & Scattered Rubble Fields
+    // Keyed to the Round 13 Hero Monumental Avenue & Plazas plus sparse periodic ruins.
+    let dGate = length(world.xz - vec2f(41.9, -45.7));
+    let dCourt = length(world.xz - vec2f(66.2, -72.3));
+    let dVault = length(world.xz - vec2f(85.1, -45.5));
+    let dHarv = length(world.xz - vec2f(150.0, -120.0));
+    let heroPlaza = max(
+        max(1.0 - smoothstep(14.0, 24.0, dGate), 1.0 - smoothstep(16.0, 26.0, dCourt)),
+        max(1.0 - smoothstep(12.0, 22.0, dVault), 1.0 - smoothstep(14.0, 24.0, dHarv))
+    );
+
+    let gridCell = floor(world.xz / 120.0);
+    let cellRnd = hash22(gridCell + vec2f(17.3, 41.9));
+    let cellCenter = (gridCell + 0.25 + cellRnd * 0.50) * 120.0;
+    let dRuins = length(world.xz - cellCenter);
+    let spawnClear = smoothstep(18.0, 26.0, length(world.xz));
+    let hasRuins = select(0.0, 1.0, hash21(gridCell + vec2f(5.1, 29.7)) >= 0.68);
+    let ruinsPlaza = (1.0 - smoothstep(9.0, 19.0, dRuins))
+                   * hasRuins * spawnClear * smoothstep(0.90, 0.96, geoN.y);
+    let plazaZone = max(heroPlaza, ruinsPlaza);
+
+    if (plazaZone > 0.005) {
+        const SPAWN_YAW: f32 = 2.4;
+        let slabP = rot2(-SPAWN_YAW) * world.xz;
+        let rowIdx = floor(slabP.y / 1.4);
+        let rowShift = fract(rowIdx * 0.5) * 2.2;
+        let uSlab = (slabP.x + rowShift) / 2.2;
+        let vSlab = slabP.y / 1.4;
+        let slabId = vec2f(floor(uSlab), rowIdx);
+        let slabFrac = vec2f(fract(uSlab), fract(vSlab));
+
+        let slabRnd = hash21(slabId);
+        let driftNoise = noise2(world.xz * 0.14) * 0.18;
+        let slabExposed = smoothstep(0.18, 0.42, plazaZone - slabRnd * 0.42 + driftNoise)
+                        * smoothstep(0.84, 0.94, geoN.y)
+                        * (1.0 - rockExposed)
+                        * (1.0 - clamp(max(deformDepth, 0.0) * 2.0, 0.0, 0.85));
+
+        if (slabExposed > 0.005) {
+            let slabFade = 1.0 - smoothstep(0.06, 0.45, footprint);
+            let edgeU = min(slabFrac.x, 1.0 - slabFrac.x) * 2.2;
+            let edgeV = min(slabFrac.y, 1.0 - slabFrac.y) * 1.4;
+            let edgeM = min(edgeU, edgeV);
+            let jointW = max(0.045, footprint * 1.5);
+            let jointMask = (1.0 - smoothstep(jointW * 0.4, jointW, edgeM)) * slabFade;
+
+            let slabTone = 0.86 + 0.24 * hash21(slabId + vec2f(31.7, 11.3));
+            let slabGrain = noise2(world.xz * 3.8) * 0.05;
+            let stoneCol = vec3f(0.42, 0.33, 0.23) * slabTone + vec3f(slabGrain);
+            let mortarCol = vec3f(0.26, 0.18, 0.11);
+
+            albedo = mix(albedo, mix(stoneCol, mortarCol, jointMask * 0.75), slabExposed * 0.92);
+            roughness = mix(roughness, 0.78, slabExposed);
+            thickness = mix(thickness, 0.0, slabExposed);
+            spiceMask *= (1.0 - slabExposed * 0.9);
+            biomeAO *= 1.0 - jointMask * slabExposed * 0.52;
+        }
+
+        // Scattered basalt rubble chips around plaza margins (footprint-faded).
+        let rubbleFade = 1.0 - smoothstep(0.02, 0.16, footprint);
+        let marginMask = smoothstep(0.02, 0.22, plazaZone)
+                       * (1.0 - smoothstep(0.55, 0.95, plazaZone) * 0.65);
+        if (marginMask > 0.005 && rubbleFade > 0.005) {
+            let rGrid = world.xz * 2.4;
+            let rId = floor(rGrid);
+            let rF = fract(rGrid);
+            let rH = hash22(rId + vec2f(9.2, 23.7));
+            let rPick = hash21(rId + vec2f(41.1, 3.8));
+            let hasChip = select(0.0, 1.0, rPick >= 0.62);
+            let chipPos = 0.22 + rH * 0.56;
+            let chipR = 0.09 + fract(rPick * 7.3) * 0.13;
+            let dChip = length(rF - chipPos);
+            let chipSoft = max(0.025, footprint * 2.88);
+            let chipMask = (1.0 - smoothstep(chipR - chipSoft, chipR + chipSoft, dChip))
+                         * hasChip * marginMask * rubbleFade * (1.0 - rockExposed);
+            let basaltCol = mix(vec3f(0.09, 0.072, 0.058), vec3f(0.16, 0.125, 0.095), rH.x);
+            albedo = mix(albedo, basaltCol, chipMask * 0.90);
+            roughness = mix(roughness, 0.86, chipMask);
+            thickness = mix(thickness, 0.0, chipMask);
+            biomeAO *= 1.0 - chipMask * 0.28;
+        }
+    }
+
+    // D. Wind-Scoured Sand Streak Decals (5.5:1 along windAngle on exposed crests)
+    let crestGate = smoothstep(0.48, 0.82, exposure) * (1.0 - rockExposed) * (1.0 - plazaZone * 0.85);
+    let streakFade = 1.0 - smoothstep(0.08, 0.90, footprint);
+    if (crestGate > 0.005 && streakFade > 0.005) {
+        let streakMat = windMat(uniforms.windAngle, 1.0, 5.5, 5.5);
+        let streakCoord = streakMat * world.xz;
+        let sN1 = noise2(streakCoord) * 0.5 + 0.5;
+        let sN2 = noise2(streakCoord * 2.3 + vec2f(13.7, 5.1)) * 0.5 + 0.5;
+        let windStreak = smoothstep(0.46, 0.82, sN1 * 0.65 + sN2 * 0.35) * crestGate * streakFade;
+        albedo = mix(albedo, vec3f(0.75, 0.55, 0.34), windStreak * 0.48);
+        roughness = mix(roughness, 0.42, windStreak * 0.55);
+    }
+
     // Micro-occlusion in the grain crevices, and stronger in carved edges. See
     // the note where this is applied, at the bottom: it scales the whole
     // radiance, not the ambient, and it carries a blue shift with it.
@@ -419,7 +595,8 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
 
     var ao = mix(1.0, cavity, 0.35 * (1.0 - smoothstep(0.02, 0.25, footprint)))
            * (1.0 - clamp(max(deformDepth, 0.0) * 1.15, 0.0, 1.0) * 0.42)
-           * (1.0 - bootOcc);
+           * (1.0 - bootOcc)
+           * biomeAO;
 
     // ------------------------------------------------------------- lighting
     let NdotL = dot(N, L);
@@ -516,7 +693,18 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
             world.xz, N, V, L, footprint,
             uniforms.glintIntensity, uniforms.glintGrazing
         );
-        color += sunRadiance * g * shadow * (1.0 - iceAmount * 0.6) * 0.55;
+        let glintTint = mix(vec3f(1.0), vec3f(1.25, 0.62, 0.24), spiceMask);
+        color += sunRadiance * glintTint * g * shadow * (1.0 - iceAmount * 0.6) * 0.55;
+    }
+
+    // Grazing burnt-orange iridescent spice sheen + subtle trough/carved glow
+    // applied before aerial perspective so distant spice hazes with the dunes.
+    if (spiceMask > 0.005) {
+        let spiceSheen = pow(1.0 - NdotV, 3.5) * spiceMask;
+        color += vec3f(0.95, 0.38, 0.08) * spiceSheen
+               * (sunRadiance * 0.08 * mix(0.25, 1.0, shadow) + vec3f(0.18));
+        let spiceGlow = spiceMask * (0.28 + 0.72 * max(troughBoost * 0.6, carvedBoost));
+        color += vec3f(0.92, 0.34, 0.06) * spiceGlow * 0.24;
     }
 
     // ---- occlusion, applied last and to everything -------------------------

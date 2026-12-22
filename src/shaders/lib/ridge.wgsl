@@ -30,10 +30,22 @@
 // 870 m clipmap, so nothing here can ever intersect the terrain.
 // -----------------------------------------------------------------------------
 
-/// Tallest a peak can be, metres. The march's early-out depends on this being a
+/// Tallest a mesa can be, metres. The march's early-out depends on this being a
 /// true bound, so it is derived from the amplitude rather than guessed.
+/// 3-tier plateau weights sum to 0.08 + 0.25 + 0.33 + 0.32 = 0.98.
 fn ridgeCeiling(amp: f32) -> f32 {
-    return amp * 1.05;
+    return amp * 0.98;
+}
+
+/// Smoothstep plateau ramp from 0 at `lo` to 1 at `hi`, returning
+/// vec2f(value, dv/dx). Stacking three tiers transforms rounded ridge massifs
+/// into flat-topped stratified desert mesas with steep sandstone escarpments.
+fn smoothPlateau(x: f32, lo: f32, hi: f32) -> vec2f {
+    let w = max(hi - lo, 1e-4);
+    let t = clamp((x - lo) / w, 0.0, 1.0);
+    let v = t * t * (3.0 - 2.0 * t);
+    let dv = select(0.0, 6.0 * t * (1.0 - t) / w, t > 0.0 && t < 1.0);
+    return vec2f(v, dv);
 }
 
 /// Height of the range at a world XZ, in metres, with its analytic gradient.
@@ -111,23 +123,22 @@ fn ridgeField(p: vec2f, amp: f32) -> vec3f {
     let raw = r.x * 0.78 + s.x * 0.22;
     let draw = r.yz * (0.78 * rk) + s.yz * (0.22 * sk);
 
-    // Sharpen the crests and widen the valleys. Ridged noise squares its ridge
-    // term, which rounds the top and is right for sastrugi; a mountain wants the
-    // opposite bias. Chain-ruled so the normals follow.
-    let peaks = raw * raw * raw * 0.55 + raw * 0.45;
-    let dpeaks = draw * (3.0 * raw * raw * 0.55 + 0.45);
-
-    // A *small* floor under the envelope: low foothills in the gaps between
-    // massifs rather than absolute nothing, which reads as a cut-out.
-    //
-    // Small is the operative word. At 0.22 this was a continuous four-hundred
-    // metre barrier at the near edge of the range, and since every ray at the
-    // horizon meets it immediately, the result was a flat-topped vertical wall
-    // wrapped right around the field. The gaps have to genuinely open, or rays
-    // can never reach the massifs behind them and the range has no depth at all.
+    // Apply the massif envelope first so open horizon gaps stay low foothills
+    // while active massifs rise into stepped Arrakis Shield-Wall mesas.
     let e = 0.06 + 0.94 * env;
-    let h = peaks * e;
-    let dh = dpeaks * e + peaks * denv * 0.94;
+    let preH = raw * e;
+    let dPreH = draw * e + raw * denv * 0.94;
+
+    // Three geological plateau tiers (pediment bench, middle sandstone shelf,
+    // upper flat mesa table-top) with exact chain-ruled analytic derivatives.
+    // Max possible sum: 0.08 * 1.0 + 0.25 + 0.33 + 0.32 = 0.98 = ridgeCeiling/amp.
+    let p1 = smoothPlateau(preH, 0.10, 0.19);
+    let p2 = smoothPlateau(preH, 0.28, 0.36);
+    let p3 = smoothPlateau(preH, 0.46, 0.54);
+
+    let h = preH * 0.08 + p1.x * 0.25 + p2.x * 0.33 + p3.x * 0.32;
+    let slopeScale = 0.08 + p1.y * 0.25 + p2.y * 0.33 + p3.y * 0.32;
+    let dh = dPreH * slopeScale;
     return vec3f(
         h * bowl * amp,
         (dh * bowl + h * dbowl) * amp
@@ -175,7 +186,7 @@ fn ridgeMarch(camPos: vec3f, dir: vec3f, amp: f32) -> RidgeHit {
     // frame. At 3.8 km the same peak subtends 26 and fills the sky.
     const D_NEAR: f32 = 5500.0;
     const D_FAR: f32 = 45000.0;
-    const STEPS: i32 = 18;
+    const STEPS: i32 = 20;
 
     // A ray already above the tallest possible peak and still climbing can never
     // hit. This is the branch the sky above the range takes, and it is why the
@@ -216,12 +227,27 @@ fn ridgeMarch(camPos: vec3f, dir: vec3f, amp: f32) -> RidgeHit {
         let gap = rayY - h;
 
         if (gap < 0.0) {
-            // Interpolate the crossing rather than accepting the step. At 12%
-            // growth a step is hundreds of metres wide out here, and taking its
-            // far end would quantise every silhouette into visible terraces.
-            var t = 0.5;
-            if (prevGap - gap > 1e-5) { t = prevGap / (prevGap - gap); }
-            out.dist = mix(prevD, d, clamp(t, 0.0, 1.0));
+            // Two midpoint bisection steps refine the crossing interval 4x so
+            // steep vertical escarpments and flat mesa table-tops stay crisp.
+            var loD = prevD;
+            var hiD = d;
+            var loG = prevGap;
+            var hiG = gap;
+            for (var b = 0; b < 2; b++) {
+                let midD = 0.5 * (loD + hiD);
+                let midH = ridgeField(camPos.xz + step * midD, amp).x - ridgeDrop(midD);
+                let midG = (camPos.y + slope * midD) - midH;
+                if (midG < 0.0) {
+                    hiD = midD;
+                    hiG = midG;
+                } else {
+                    loD = midD;
+                    loG = midG;
+                }
+            }
+            var frac = 0.5;
+            if (loG - hiG > 1e-5) { frac = loG / (loG - hiG); }
+            out.dist = mix(loD, hiD, clamp(frac, 0.0, 1.0));
             out.pos = camPos.xz + step * out.dist;
 
             let f = ridgeField(out.pos, amp);

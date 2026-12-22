@@ -168,7 +168,7 @@ export class PostChain {
         this.composite = this._pass("snowTonemap", 1.0,
             ["exposure", "contrast", "mode", "grainAmount", "time", "vignette",
              "speedStreak", "bloomAmount", "shaftAmount"],
-            ["bloomNear", "bloomFar", "shaftsTex"], Constants.TEXTURETYPE_HALF_FLOAT);
+            ["bloomNear", "bloomFar", "shaftsTex", "depthTex"], Constants.TEXTURETYPE_HALF_FLOAT);
         this.sharpen = this._pass("snowSharpen", 1.0, ["invRes", "amount"], [],
             // The last stage before the swapchain, and the only one working on
             // display-encoded values — eight bits is exactly what it needs.
@@ -336,6 +336,7 @@ export class PostChain {
             e.setTextureFromPostProcessOutput("bloomNear", this.bloomA);
             e.setTextureFromPostProcessOutput("bloomFar", this.bloomC);
             e.setTextureFromPostProcessOutput("shaftsTex", this.shafts);
+            e.setTexture("depthTex", depthTex);
         };
 
         this.sharpen.onApply = (e) => {

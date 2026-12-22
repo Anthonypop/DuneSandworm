@@ -32,6 +32,8 @@ var bloomFar: texture_2d<f32>;
 var bloomFarSampler: sampler;
 var shaftsTex: texture_2d<f32>;
 var shaftsTexSampler: sampler;
+var depthTex: texture_2d<f32>;
+var depthTexSampler: sampler;
 
 uniform exposure: f32;
 uniform contrast: f32;
@@ -147,7 +149,33 @@ fn streakStrands(d: vec2f, r: f32, t: f32) -> f32 {
 
 @fragment
 fn main(input: FragmentInputs) -> FragmentOutputs {
-    var c = textureSample(textureSampler, textureSamplerSampler, input.vUV).rgb;
+    // 4-layer depth-gated horizon heat shimmer (zero extra passes, zero uniforms):
+    // 1. farGate: strictly 0 inside 45 m so foreground character/monuments stay sharp
+    // 2. horizBand: concentrated along the sun-baked horizon band
+    // 3. calmGate: yields cleanly to high-speed sand-surf radial streaks
+    // 4. silhouette guard: rejects displaced taps that land on foreground <= 45 m
+    var sceneUV = input.vUV;
+    let zScene = textureSampleLevel(depthTex, depthTexSampler, input.vUV, 0.0).r;
+    let farGate = smoothstep(45.0, 140.0, zScene);
+    let horizBand = smoothstep(0.18, 0.42, input.vUV.y)
+                  * (1.0 - smoothstep(0.62, 0.84, input.vUV.y));
+    let calmGate = 1.0 - clamp(uniforms.speedStreak, 0.0, 1.0);
+    let shimmerAmt = farGate * horizBand * calmGate;
+    if (shimmerAmt > 0.002) {
+        let tHeat = uniforms.time;
+        let wx = sin(input.vUV.y * 54.0 - tHeat * 5.2 + sin(input.vUV.x * 19.0 + tHeat * 1.4)) * 0.65
+               + sin(input.vUV.y * 92.0 - tHeat * 8.1 + input.vUV.x * 31.0) * 0.35;
+        let wy = cos(input.vUV.x * 41.0 + input.vUV.y * 37.0 - tHeat * 6.3) * 0.65
+               + sin(input.vUV.y * 78.0 - tHeat * 7.4 - input.vUV.x * 23.0) * 0.35;
+        let off = vec2f(wx * 0.00055, wy * 0.00072) * shimmerAmt;
+        let candUV = clamp(input.vUV + off, vec2f(0.001), vec2f(0.999));
+        let candZ = textureSampleLevel(depthTex, depthTexSampler, candUV, 0.0).r;
+        if (candZ > 45.0) {
+            sceneUV = candUV;
+        }
+    }
+
+    var c = textureSampleLevel(textureSampler, textureSamplerSampler, sceneUV, 0.0).rgb;
 
     // Radial smear, on the scene radiance before exposure.
     let dFocus = input.vUV - vec2f(0.5, 0.5);
@@ -187,11 +215,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         c += (near * 0.35 + far * 0.65) * uniforms.bloomAmount;
     }
 
-    // Blown snow, added in exposed linear so its brightness is stated relative
-    // to middle grey rather than to whatever the scene happens to be sitting at.
+    // Blown sand streaks, added in exposed linear so brightness tracks middle grey.
     if (streak > 0.002) {
         let s = streakStrands(dFocus, radius, uniforms.time);
-        c += vec3f(0.88, 0.94, 1.06) * s * streak * 0.16;
+        c += vec3f(1.02, 0.86, 0.62) * s * streak * 0.16;
     }
 
     // Contrast about middle grey, applied in linear before the curve so it

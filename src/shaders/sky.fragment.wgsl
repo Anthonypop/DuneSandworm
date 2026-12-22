@@ -30,85 +30,70 @@ uniform fogHeightFalloff: f32;
 uniform fogStart: f32;
 uniform aerialStrength: f32;
 
-/// Shade a point on the far range.
+/// Radial optical density for the ringed desert moon's gossamer ring plane.
+/// Ring spans r in [1.38, 2.35] planet radii with a Cassini gap near 1.82.
+fn planetRingDensity(rRad: f32) -> f32 {
+    if (rRad < 1.38 || rRad > 2.35) { return 0.0; }
+    let innerFade = smoothstep(1.38, 1.44, rRad);
+    let outerFade = 1.0 - smoothstep(2.26, 2.35, rRad);
+    let gapDist = (rRad - 1.82) / 0.048;
+    let cassini = 1.0 - 0.88 * exp(-gapDist * gapDist);
+    let bands = clamp(
+        0.64 + 0.24 * sin(rRad * 26.0) + 0.12 * cos(rRad * 61.0 + 1.1),
+        0.16, 1.0
+    );
+    return innerFade * outerFade * cassini * bands * 0.62;
+}
+
+/// Shade a point on the far desert mesa / Shield-Wall ring.
 ///
-/// Deliberately the *snow field's* material logic, not a separate one: the same
-/// wrapped diffuse, the same SH ambient, the same near-white albedo that is
-/// never 1.0. A distant mountain rendered with its own ad-hoc lighting is the
-/// classic way a matte painting announces itself — it does not sit in the same
-/// light as the ground in front of it.
+/// Horizontal stratified sandstone & dark basalt escarpments capped by
+/// sun-baked ochre dust on flat plateau table-tops, sharing the ground's exact
+/// SH ambient and aerial perspective convergence so the horizon has zero seam.
 fn shadeRidge(hit: RidgeHit, dir: vec3f) -> vec3f {
     let N = hit.normal;
     let L = uniforms.sunDir;
+    let V = -dir;
 
-    // Snow almost everywhere, rock only on the faces too steep to hold it. This
-    // is a polar range, not an alpine one: there is no snow line to speak of, and
-    // the first version's 120-460 m ramp put rock across the whole visible band
-    // and turned the horizon into a dark smear. Rock is here for the *break* it
-    // gives a white massif, not as a ground cover.
     let steep = 1.0 - N.y;
-    let snowMask = clamp(1.0 - smoothstep(0.46, 0.80, steep), 0.0, 1.0);
+    let capMask = clamp(1.0 - smoothstep(0.14, 0.42, steep), 0.0, 1.0);
 
-    let rock = vec3f(0.085, 0.060, 0.040);
-    let snow = vec3f(0.62, 0.43, 0.25);
-    let albedo = mix(rock, snow, snowMask);
+    // Horizontal sedimentary strata with subtle tectonic warp across XZ.
+    let warp = noise2(hit.pos * 0.00035) * 95.0;
+    let strataY = hit.height + warp;
+    let bedA = 0.5 + 0.5 * sin(strataY * 0.055);
+    let bedB = 0.5 + 0.5 * sin(strataY * 0.145 + 1.7 + noise2(hit.pos * 0.0012) * 2.2);
+    let strata = clamp(bedA * 0.65 + bedB * 0.35, 0.0, 1.0);
+
+    let basaltDark = vec3f(0.085, 0.064, 0.052);
+    let sandstoneBand = vec3f(0.16, 0.11, 0.078);
+    let cliffCol = mix(basaltDark, sandstoneBand, strata);
+
+    let plateauDust = vec3f(0.56, 0.38, 0.22) * (0.94 + 0.12 * bedA);
+    let albedo = mix(cliffCol, plateauDust, capMask);
 
     let shadow = ridgeShadow(hit.pos, hit.height, L, uniforms.ridgeAmp);
 
     const INV_PI: f32 = 0.31830988618;
-    let diff = wrapDiffuse(dot(N, L), mix(0.15, 0.62, snowMask));
+    // Tighter rock wrap diffuse on sheer basalt faces, slightly softer on dusty caps.
+    let diff = wrapDiffuse(dot(N, L), mix(0.08, 0.28, capMask));
     var col = albedo * INV_PI * uniforms.sunRadiance * diff * shadow;
 
-    // --- subsurface ---------------------------------------------------------
-    // The term the first version left out, and the reason the range read as a
-    // different material from the field it stands behind.
-    //
-    // Snow is translucent. The snow shader spends most of its budget saying so,
-    // and a mountain of snow with the sun behind it *glows* — it does not go to a
-    // dark silhouette. Without this the range came out as dark warm shapes
-    // against bright warm haze, which is the one combination that reads as dirt,
-    // and it was most visible in exactly the framing where a range should look
-    // its best: looking into a low sun.
-    //
-    // Same `snowSubsurface` the ground runs, so the two cannot disagree about
-    // what back-lit snow does.
-    let V = -dir;
-    col += snowSubsurface(N, L, V, uniforms.sunRadiance, 0.45, snowMask, 1.0)
-         * albedo * mix(0.5, 1.0, shadow);
+    // Restrained golden dust-rim scatter on backlit cliffs.
+    let backLit = pow(clamp(dot(dir, L), 0.0, 1.0), 5.0);
+    let rim = pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 3.0);
+    col += uniforms.sunRadiance * vec3f(0.42, 0.29, 0.16)
+         * backLit * rim * 0.12 * mix(0.35, 1.0, shadow);
 
-    // Sky fill. At this distance it is most of what is left after extinction,
-    // and it is the reason distant snow reads blue rather than grey.
+    // Sky fill from the shared SH irradiance.
     col += albedo * INV_PI * shIrradiance(N, uniforms.shR) * uniforms.ambientIntensity;
 
-    // Bounce off the range's own snow, exactly as the field does off itself. A
-    // white massif is lit from every direction by the rest of the massif, and
-    // leaving it out is what makes shaded faces read as too dark by a stop.
+    // Subtle desert floor dust bounce onto lower escarpment flanks.
     col += albedo * INV_PI * shIrradiance(vec3f(0.0, 1.0, 0.0), uniforms.shR)
-         * uniforms.ambientIntensity * 0.30 * clamp(-N.y * 0.5 + 0.5, 0.0, 1.0)
-         * snowMask;
+         * uniforms.ambientIntensity * 0.18 * clamp(-N.y * 0.5 + 0.5, 0.0, 1.0)
+         * mix(0.5, 1.0, capMask);
 
-    // ---- aerial perspective ------------------------------------------------
-    //
-    // The scene's own, not a second atmosphere of the range's own — and that
-    // change is most of what makes the range sit *in* the landscape rather than
-    // behind it.
-    //
-    // Deliberately *not* a second, physically-real atmosphere integrated over
-    // the true kilometres. That gives the frame two different atmospheres and
-    // the seam lands exactly where the eye is looking: the scene's haze is
-    // roughly a hundred times thicker than real air, so an 800 m dune is hazed
-    // as though it were eighty kilometres away while a 20 km massif gets a
-    // genuine 20 km of it — and the range comes out sharper and more contrasty
-    // than the ground in front of it, which reads as a matte painting hung
-    // behind the set.
-    //
-    // What makes one atmosphere work at these distances is the height falloff
-    // the field's fog already has: at 0.045 per metre the haze has a 22 m scale
-    // height, so a summit at two kilometres sits almost entirely clear of it
-    // while its own feet are buried. On the current settings a 2 km peak keeps
-    // about two thirds of its contrast at 9 km and a fifth at 35 km, and
-    // anything below ~300 m is gone by 8 km — peaks emerging from a sea of
-    // haze, on the same curve the dunes 600 m away are already on.
+    // ---- aerial perspective (identical convergence to the ground clipmap) ---
     let hitPos = vec3f(hit.pos.x, hit.height, hit.pos.y);
     let t = aerialTransmittance(
         uniforms.cameraPosition, hitPos,
@@ -116,13 +101,6 @@ fn shadeRidge(hit: RidgeHit, dir: vec3f) -> vec3f {
     );
     let ext = clamp(1.0 - pow(t, uniforms.aerialStrength), 0.0, 1.0);
 
-    // The identical inscatter the ground converges to. This is the part that has
-    // to match exactly: the clipmap's far edge and the range's feet are adjacent
-    // pixels in the frame, and if they resolve to two different "fully hazed"
-    // colours there is a visible line between them whatever else is right. At
-    // full extinction it is the plain sky lookup, which is what this shader draws
-    // where the march missed — so a fully hazed massif and the sky beside it are
-    // literally the same value.
     let inscatter = aerialInscatterSky(
         skyLUT, skyLUTSampler, dir, L, uniforms.sunRadiance, ext
     );
@@ -136,6 +114,100 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     let uv = dirToLatLong(dir);
 
     var col = textureSampleLevel(skyLUT, skyLUTSampler, uv, 0.0).rgb;
+
+    // -------------------------------------- giant pale ringed desert moon
+    // Evaluated AFTER skyLUT and BEFORE ridgeMarch + cirrus + dust veil so
+    // distant mesas silhouette cleanly in front of the planet and its rings.
+    const PLANET_DIR: vec3f = normalize(vec3f(0.3350, 0.1994, -0.9209));
+    const PLANET_ANG: f32 = 0.056;
+    let pDot = dot(dir, PLANET_DIR);
+    if (pDot > 0.972) {
+        const INV_PI_P: f32 = 0.31830988618;
+        let pR = sin(PLANET_ANG);
+        let pRight = normalize(cross(vec3f(0.0, 1.0, 0.0), PLANET_DIR));
+        let pUp = cross(PLANET_DIR, pRight);
+        let ringN = normalize(pUp * 0.86 + pRight * 0.36 - PLANET_DIR * 0.36);
+
+        let disc = pDot * pDot - (1.0 - pR * pR);
+        let hitSphere = disc > 0.0;
+        var tSphere = 1e6;
+        var sphereCover = 0.0;
+        var planetRad = vec3f(0.0);
+
+        if (hitSphere) {
+            tSphere = pDot - sqrt(disc);
+            let hitS = dir * tSphere;
+            let sNorm = normalize(hitS - PLANET_DIR);
+            let sNdotV = clamp(dot(sNorm, -dir), 0.0, 1.0);
+            sphereCover = smoothstep(0.0, 0.06, sNdotV);
+
+            let sNdotL = dot(sNorm, uniforms.sunDir);
+            let lit = max(sNdotL + 0.04, 0.0) / 1.04;
+            let phase = smoothstep(-0.04, 0.14, sNdotL) * pow(lit, 0.78);
+            let limb = pow(sNdotV, 0.32) * smoothstep(0.0, 0.08, sNdotV);
+
+            // Ring shadow cast onto the planet sphere.
+            var ringSh = 1.0;
+            let denomSh = dot(uniforms.sunDir, ringN);
+            if (abs(denomSh) > 1e-4) {
+                let tSh = dot(PLANET_DIR - hitS, ringN) / denomSh;
+                if (tSh > 0.0) {
+                    let shRad = length((hitS + uniforms.sunDir * tSh - PLANET_DIR) / pR);
+                    let shDens = planetRingDensity(shRad);
+                    ringSh = 1.0 - shDens * 0.68;
+                }
+            }
+
+            // Subtle dusty surface latitude bands via 3D noise.
+            let lat = dot(sNorm, ringN);
+            let surfN = noise3(sNorm * 5.2 + vec3f(1.3, 4.1, 2.7)) * 0.5 + 0.5;
+            let bands = 0.86 + 0.14 * sin(lat * 15.0 + surfN * 2.4) + 0.08 * (surfN - 0.5);
+            let moonAlb = vec3f(0.86, 0.77, 0.65) * bands;
+
+            planetRad = moonAlb * INV_PI_P * uniforms.sunRadiance * phase * limb * ringSh;
+        }
+
+        // Tilted gossamer ring plane intersection.
+        var ringRad = vec3f(0.0);
+        let denomR = dot(dir, ringN);
+        if (abs(denomR) > 1e-4) {
+            let tRing = dot(PLANET_DIR, ringN) / denomR;
+            if (tRing > 0.0) {
+                let hitR = dir * tRing;
+                let relRing = hitR - PLANET_DIR;
+                let rRad = length(relRing) / pR;
+                let rDens = planetRingDensity(rRad);
+                if (rDens > 0.001) {
+                    // Planet shadow cast onto the anti-solar back ring arm.
+                    var planetSh = 1.0;
+                    let bSh = dot(relRing, uniforms.sunDir);
+                    if (bSh < 0.0) {
+                        let perp2 = dot(relRing, relRing) - bSh * bSh;
+                        planetSh = smoothstep(pR * 0.96, pR * 1.04, sqrt(max(perp2, 0.0)));
+                    }
+
+                    let scatter = 0.48 + 0.35 * max(0.0, dot(dir, uniforms.sunDir));
+                    ringRad = vec3f(0.88, 0.78, 0.64) * INV_PI_P * uniforms.sunRadiance
+                            * rDens * scatter * planetSh;
+
+                    if (hitSphere) {
+                        if (tRing < tSphere) {
+                            // Front ring arm attenuates the lit crescent behind it.
+                            planetRad *= (1.0 - rDens * 0.62);
+                        } else {
+                            // Back ring arm is occluded by the planet disc.
+                            ringRad *= (1.0 - sphereCover);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Physical additive atmospheric veiling so the unlit night side equals
+        // the exact sky colour (zero dark cutout).
+        let atmT = exp(-0.14 / max(dir.y + 0.09, 0.09));
+        col += (planetRad + ringRad) * atmT;
+    }
 
     // ------------------------------------------------------- far-field range
     // Above the band the march's ceiling test rejects immediately, so the upper
@@ -158,11 +230,26 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
         }
     }
 
+    let mu = dot(dir, uniforms.sunDir);
+
+    // ----------------------------------------- warm low-altitude dust veil
+    // Subtle suspended desert dust strata just above the horizon (strictly zero
+    // at dir.y <= 0.0 so the clipmap horizon seam stays seamless).
+    if (dir.y > 0.0 && dir.y < 0.20) {
+        let hBand = smoothstep(0.0, 0.038, dir.y) * (1.0 - smoothstep(0.085, 0.20, dir.y));
+        let az = atan2(dir.x, dir.z);
+        let drift = dot(uniforms.windDir, vec2f(0.7, 0.7)) * uniforms.time * 0.012;
+        let dustStrata = 0.65 + 0.35 * noise2(vec2f(az * 2.4 + drift, dir.y * 28.0));
+        let sunWarm = 0.65 + 0.55 * pow(max(0.0, mu * 0.5 + 0.5), 3.0);
+        let dustTint = mix(vec3f(0.62, 0.44, 0.27), uniforms.sunColor * 0.95, 0.42);
+        let veil = hBand * dustStrata * 0.14;
+        col = mix(col, dustTint * (0.55 + uniforms.sunIntensity * 0.14) * sunWarm, veil);
+    }
+
     // ---------------------------------------------------------- solar disc
     // ~0.53 degrees across, with limb darkening. The glow around it is the
     // aureole: forward-scattered light in the first few degrees, which at this
     // sun elevation is a large part of why the horizon reads warm.
-    let mu = dot(dir, uniforms.sunDir);
     let discCos = cos(0.0046);
     if (mu > discCos) {
         let r = sqrt(max(0.0, 1.0 - mu * mu)) / 0.0046;
