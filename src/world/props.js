@@ -127,15 +127,15 @@ export const OBSTACLE_SPECS = {
 // dramatic destructible landmarks within 2-3 seconds.
 const HERO_SIGHTLINE = [
     { name: "spiceCluster",   along: 27.0, right:   0.5, yawOff: 0.4,  scale: 1.08 },
-    { name: "rockMonolithA",  along: 36.0, right: -11.5, yawOff: 1.1,  scale: 1.02 },
-    { name: "erodedArch",     along: 42.0, right:   0.0, yawOff: 0.0,  scale: 1.00 },
-    { name: "ancientObelisk", along: 33.0, right:  12.0, yawOff: -0.5, scale: 1.04 },
-    { name: "wreckHull",      along: 52.0, right: -14.5, yawOff: 0.8,  scale: 1.00 },
-    { name: "ruinedPillar",   along: 56.0, right:   1.5, yawOff: 2.1,  scale: 1.06 },
-    { name: "bannerShrine",   along: 48.0, right:  15.0, yawOff: 0.2,  scale: 1.08 },
-    { name: "rockOutcropB",   along: 63.0, right:  -7.0, yawOff: -1.2, scale: 1.05 },
-    { name: "wormRibs",       along: 65.0, right:  11.5, yawOff: 0.6,  scale: 1.00 },
-    { name: "spiceCluster",   along: 31.0, right: -19.0, yawOff: 1.8,  scale: 0.96 },
+    { name: "rockMonolithA",  along: 35.0, right: -13.0, yawOff: 1.1,  scale: 1.02 },
+    { name: "erodedArch",     along: 41.0, right:   0.0, yawOff: 0.0,  scale: 1.00 },
+    { name: "ancientObelisk", along: 33.0, right:  12.5, yawOff: -0.5, scale: 1.04 },
+    { name: "wreckHull",      along: 50.0, right: -29.0, yawOff: 0.8,  scale: 1.00 },
+    { name: "ruinedPillar",   along: 48.0, right:  -4.5, yawOff: 2.1,  scale: 1.06 },
+    { name: "bannerShrine",   along: 38.0, right:  24.5, yawOff: 0.2,  scale: 1.08 },
+    { name: "rockOutcropB",   along: 56.0, right:  27.5, yawOff: -1.2, scale: 1.05 },
+    { name: "wormRibs",       along: 62.0, right: -34.0, yawOff: 0.6,  scale: 1.00 },
+    { name: "spiceCluster",   along: 31.0, right: -20.5, yawOff: 1.8,  scale: 0.96 },
 ];
 
 // Remaining 117 destructible obstacles across 45..235 m (1 + 10 + 117 = 128 total)
@@ -233,8 +233,9 @@ function sampleSlopeNormal(terrain, x, z, out) {
 /**
  * Pure deterministic obstacle placement builder (128 obstacles: 1 harvester +
  * 10 hero sightline landmarks + 117 field landmarks). Exported for offline tests.
+ * Optional `exclusionZones` (`Array<{x, z, r}>`) keeps field props clear of monuments.
  */
-export function buildObstaclePlacements(terrain) {
+export function buildObstaclePlacements(terrain, exclusionZones = []) {
     const rnd = makeRng(42019);
     const obstacles = [];
     const nTmp = new Float32Array(3);
@@ -321,10 +322,22 @@ export function buildObstaclePlacements(terrain) {
         obstacles.push(makeEntry(obstacles.length, h.name, x, z, yaw, h.scale));
     }
 
-    // Slots 11..127: 117 field obstacles across 45..235 m with separation & slope checks
-    const isClear = (x, z, sepR, pad) => {
+    // Slots 11..127: 117 field obstacles across 45..235 m with separation, monument exclusion & slope checks
+    const isOutsideExclusions = (x, z, baseR) => {
+        for (let i = 0; i < exclusionZones.length; i++) {
+            const ez = exclusionZones[i];
+            const minD = ez.r + baseR;
+            const dx = x - ez.x;
+            const dz = z - ez.z;
+            if (dx * dx + dz * dz < minD * minD) return false;
+        }
+        return true;
+    };
+
+    const isClear = (x, z, sepR, baseR, pad) => {
         const d0 = Math.hypot(x, z);
         if (d0 < SPAWN_BOWL_CLEAR + sepR * 0.5) return false;
+        if (!isOutsideExclusions(x, z, baseR + 1.5)) return false;
         for (let i = 0; i < obstacles.length; i++) {
             const o = obstacles[i];
             const minD = (sepR + o.sepRadius) * 0.85 + pad;
@@ -341,27 +354,40 @@ export function buildObstaclePlacements(terrain) {
         for (let k = 0; k < count; k++) {
             const scale = 0.85 + rnd() * 0.40;
             const sepR = spec.sepRadius * scale;
+            const baseR = spec.baseRadius * scale;
             let px = 0, pz = 0, placed = false;
 
-            for (let attempt = 0; attempt < 90; attempt++) {
+            for (let attempt = 0; attempt < 110; attempt++) {
                 const a = rnd() * Math.PI * 2;
                 const r = 45 + Math.sqrt(rnd()) * (235 - 45);
                 const cx = Math.sin(a) * r;
                 const cz = Math.cos(a) * r;
-                const pad = attempt < 45 ? 4.0 : 1.5;
-                if (!isClear(cx, cz, sepR, pad)) continue;
+                const pad = attempt < 55 ? 4.0 : 1.5;
+                if (!isClear(cx, cz, sepR, baseR, pad)) continue;
                 const slope = sampleSlopeNormal(terrain, cx, cz, nTmp);
-                const maxSlope = attempt < 55 ? 0.44 : 0.72;
+                const maxSlope = attempt < 65 ? 0.44 : 0.72;
                 if (slope > maxSlope) continue;
                 px = cx; pz = cz; placed = true;
                 break;
             }
             if (!placed) {
-                // Guaranteed safe fallback on outer ring
-                const a = (obstacles.length / OBSTACLE_COUNT) * Math.PI * 2 + 0.37;
-                const r = 180 + (obstacles.length % 11) * 4.8;
-                px = Math.sin(a) * r;
-                pz = Math.cos(a) * r;
+                // Guaranteed safe fallback on outer ring avoiding all monument exclusion zones
+                for (let fb = 0; fb < 64; fb++) {
+                    const a = ((obstacles.length + fb * 1.618) / OBSTACLE_COUNT) * Math.PI * 2 + 0.37;
+                    const r = 180 + ((obstacles.length + fb) % 13) * 4.5;
+                    const cx = Math.sin(a) * r;
+                    const cz = Math.cos(a) * r;
+                    if (isOutsideExclusions(cx, cz, baseR + 1.5)) {
+                        px = cx; pz = cz; placed = true;
+                        break;
+                    }
+                }
+                if (!placed) {
+                    const a = (obstacles.length / OBSTACLE_COUNT) * Math.PI * 2 + 0.37;
+                    const r = 215 + (obstacles.length % 7) * 3.5;
+                    px = Math.sin(a) * r;
+                    pz = Math.cos(a) * r;
+                }
             }
             const yaw = rnd() * Math.PI * 2;
             obstacles.push(makeEntry(obstacles.length, name, px, pz, yaw, scale));
@@ -372,7 +398,7 @@ export function buildObstaclePlacements(terrain) {
 }
 
 export class DesertProps {
-    constructor(scene, sky, shadows, terrain) {
+    constructor(scene, sky, shadows, terrain, exclusionZones = []) {
         this.scene = scene;
         this.sky = sky;
         this.shadows = shadows;
@@ -408,8 +434,8 @@ export class DesertProps {
             this._texData[(PROP_TEX_WIDTH * 2 + i) * 4] = -1;
         }
 
-        // Place 128 hero obstacles
-        this.obstacles = buildObstaclePlacements(terrain);
+        // Place 128 hero obstacles avoiding monument exclusion zones
+        this.obstacles = buildObstaclePlacements(terrain, exclusionZones);
 
         // Write initial intact obstacle transforms into propTex slots 0..127
         for (let i = 0; i < this.obstacles.length; i++) {

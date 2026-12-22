@@ -27,6 +27,7 @@ import { SprayField } from "./vfx/particles.js";
 import { SurfWake } from "./vfx/surfWake.js";
 import { SpellSystem } from "./spells/spellSystem.js";
 import { Sandworm } from "./worm/worm.js";
+import { DesertMonuments } from "./world/monuments.js";
 import { DesertProps } from "./world/props.js";
 import { SpiceGame } from "./game/spice.js";
 import { GameAudio } from "./game/audio.js";
@@ -160,20 +161,26 @@ async function boot() {
     wake.worm = worm;
     figure.solver.worm = worm;
     worm.registerPrepass(depthPass);
+    // Mission 1 brutalist desert megastructures & destructible sanctuary ruins.
+    const monuments = new DesertMonuments(scene, sky, shadows, terrain);
+    // Expand shadow height bounds so 28-54 m tall monuments never near-plane clip in the 3 cascades!
+    shadows.setHeightBounds(shadows.minHeight, Math.max(shadows.maxHeight, monuments.maxWorldY + 6));
+    monuments.registerPrepass(depthPass);
+
     // Round 11 desert landmarks: spires, ruins, wreckage, harvester,
-    // crystals, banners, plants, rib bones. One merged mesh.
-    const props = new DesertProps(scene, sky, shadows, terrain);
+    // crystals, banners, plants, rib bones. Excludes all monument footprints.
+    const props = new DesertProps(scene, sky, shadows, terrain, monuments.getExclusionZones());
     props.registerPrepass(depthPass);
     spells.addConsumers(
         terrain.material, figure.bodyMat, figure.clothMat,
-        wake.material, spray.material, worm.material, props.material
+        wake.material, spray.material, worm.material, monuments.material, props.material
     );
     spells.registerPrepass(depthPass);
 
-    // The rig needs ground heights and worm clearance to stay above terrain & hide.
+    // The rig needs ground heights and obstacle clearance to stay above terrain, worm & monuments.
     rig.groundAt = (x, z) => terrain.heightAt(x, z);
     rig.obstacleCeilingAt = (x, z) => worm.surfaceCeilingAt(x, z);
-    rig.pushOutObstacle = (pos) => worm.pushOutCamera(pos);
+    rig.pushOutObstacle = (pos) => { worm.pushOutCamera(pos); monuments.pushOutCamera(pos); };
 
     const post = new PostChain(scene, rig.camera, depthPass, sky);
 
@@ -191,6 +198,7 @@ async function boot() {
         figure.figure._feetInited = false;
         figure._needSettle = true;
         worm.reset();
+        monuments.reset();
         props.reset();
         rig.yaw = 2.4;
         rig.pitch = 0.17;
@@ -216,6 +224,7 @@ async function boot() {
     await spray.warmUp();
     await wake.warmUp();
     await worm.warmUp();
+    await monuments.warmUp();
     await props.warmUp();
     await spells.warmUp(
         character.position.x + 3, character.position.y, character.position.z + 3
@@ -238,6 +247,7 @@ async function boot() {
     // Only now: the spell and debris meshes had to be standing *through* those
     // frames for their render pipelines to exist. See `WaterBody.warmUp`.
     spells.finishWarmUp();
+    monuments.finishWarmUp();
     props.finishWarmUp();
 
     // ------------------------------------------------------------- run loop
@@ -261,6 +271,8 @@ async function boot() {
 
         character.update(dt, rig);
         terrain.heightfield.clampToPlayArea(character.position);
+        monuments.resolveWalkCollision(character, worm);
+        monuments.resolveWormCollision(character, worm, rig, spray);
         props.resolveWalkCollision(character, worm);
         // Pose and simulate before the contact pass: the footprints are stamped
         // at the boot's actual planted position, which only exists once the
@@ -293,6 +305,7 @@ async function boot() {
         const tSpells = performance.now();
         // Sync worm uniforms after shadow refit so cascade matrices & cameraPos are current.
         worm.sync(rig.camera.position);
+        monuments.update(dt, rig.camera.position, worm, character, rig, spray, audio);
         props.update(dt, rig.camera.position, worm, character, rig, spray, audio);
         terrain.update(rig.camera.position, character.position, dt);
         const tTerrain = performance.now();
@@ -325,7 +338,7 @@ async function boot() {
             (S.showCharacter ? figure.triangles : 0) +
             (wake.mesh.isVisible ? wake.mesh.metadata.triangles : 0) +
             spells.triangles +
-            (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) + props.triangles +
+            (worm.mesh.isVisible ? worm.mesh.metadata.triangles : 0) + monuments.triangles + props.triangles +
             spray.liveCount * 2;
 
         sample(dtMs);
@@ -340,7 +353,7 @@ async function boot() {
 
     globalThis.SNOWFLOW = {
         engine, scene, rig, character, figure, contact, spray, wake, worm, spells,
-        overlay, terrain, sky, shadows, post, depthPass, props,
+        overlay, terrain, sky, shadows, post, depthPass, monuments, props,
         S, input, perfStats: stats,
     };
 }

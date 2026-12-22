@@ -93,7 +93,7 @@ export class GameAudio {
   /**
    * Procedural obstacle destruction shatter sound.
    * Zero runtime AudioBuffer allocations; rate-limited to 60 ms & max 3 overlapping.
-   * @param {"rock"|"ruin"|"metal"|"crystal"|"bone"} matKind
+   * @param {"rock"|"ruin"|"metal"|"crystal"|"bone"|"monolith"} matKind
    * @param {number} [intensity]
    */
   impact(matKind, intensity = 1) {
@@ -176,6 +176,24 @@ export class GameAudio {
         osc.stop(t + delay + 0.44);
         tailNode = osc;
       }
+    } else if (matKind === "monolith") {
+      // Deep brutalist concrete collapse sub-drop (68 -> 18 Hz) + staggered low-pass rubble boom cascade
+      const monoOsc = ctx.createOscillator();
+      const monoGain = ctx.createGain();
+      monoOsc.type = "sine";
+      monoOsc.frequency.setValueAtTime(68, t);
+      monoOsc.frequency.exponentialRampToValueAtTime(18, t + 0.48);
+      monoGain.gain.setValueAtTime(0.001, t);
+      monoGain.gain.linearRampToValueAtTime(0.54 * amp, t + 0.018);
+      monoGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.62);
+      monoOsc.connect(monoGain).connect(this.master);
+      monoOsc.start(t);
+      monoOsc.stop(t + 0.65);
+
+      playNoiseBurst(0.0, 0.34, 210, 0.85, 0.42, "lowpass");
+      playNoiseBurst(0.065, 0.42, 420, 1.15, 0.34, "lowpass");
+      playNoiseBurst(0.15, 0.46, 300, 1.0, 0.28, "lowpass");
+      tailNode = playNoiseBurst(0.24, 0.52, 560, 1.3, 0.20, "lowpass");
     } else if (matKind === "bone") {
       // Dry woody crack + splinter + hollow rumble
       playNoiseBurst(0, 0.10, 960, 3.2, 0.34);

@@ -75,6 +75,10 @@ import propsVert from "./props.vertex.wgsl?raw";
 import propsFrag from "./props.fragment.wgsl?raw";
 import propsDepthVert from "./propsDepth.vertex.wgsl?raw";
 import propsPrepassVert from "./propsPrepass.vertex.wgsl?raw";
+import monumentVert from "./monument.vertex.wgsl?raw";
+import monumentFrag from "./monument.fragment.wgsl?raw";
+import monumentDepthVert from "./monumentDepth.vertex.wgsl?raw";
+import monumentPrepassVert from "./monumentPrepass.vertex.wgsl?raw";
 
 
 const INCLUDES = {
@@ -145,6 +149,10 @@ const SHADERS = {
     propsPixelShader: propsFrag,
     propsDepthVertexShader: propsDepthVert,
     propsPrepassVertexShader: propsPrepassVert,
+    monumentVertexShader: monumentVert,
+    monumentPixelShader: monumentFrag,
+    monumentDepthVertexShader: monumentDepthVert,
+    monumentPrepassVertexShader: monumentPrepassVert,
     wormVertexShader: wormVert,
     wormPixelShader: wormFrag,
     wormDepthVertexShader: wormDepthVert,
