@@ -22,6 +22,7 @@ import { initInput, pollInput, endFrame, input } from "./core/input.js";
 import { CameraRig } from "./core/camera.js";
 import { CharacterController } from "./character/controller.js";
 import { Character } from "./character/character.js";
+import { OUTFITS } from "./character/outfits.js";
 import { SnowContact } from "./character/snowContact.js";
 import { SprayField } from "./vfx/particles.js";
 import { SurfWake } from "./vfx/surfWake.js";
@@ -34,6 +35,7 @@ import { DesertSkimmers } from "./world/skimmers.js";
 import { SpiceGame } from "./game/spice.js";
 import { GameAudio } from "./game/audio.js";
 import { Overlay } from "./ui/overlay.js";
+import { StartMenu } from "./ui/startMenu.js";
 import { Sky } from "./render/sky.js";
 import { ShadowSystem } from "./render/shadows.js";
 import { Terrain } from "./terrain/terrain.js";
@@ -203,26 +205,62 @@ async function boot() {
         rig,
         scene,
         terrain,
+        spells,
     });
     monuments.onBreak = () => spice.onRuinSmashed();
     props.onBreak = () => spice.onRuinSmashed();
+    spells.audio = audio;
+    spells.onFeat = (label, pts) => spice.addFeat(label, pts);
+    spells.onShockwave = (x, z, r) =>
+        monuments.shatterWithinRadius(x, z, r, rig, spray, audio) +
+        props.shatterWithinRadius(x, z, r, rig, spray, audio);
     spells.extraLight = (lights) => {
         if (!spice.done) {
             const p = beacon.worldPos;
             lights.add(p.x, p.y + 3.8, p.z, 24.0, 1.0, 0.48, 0.09, 3.8);
         }
     };
+    const startMenu = new StartMenu({
+        outfits: OUTFITS,
+        initialOutfitId: figure.outfitId,
+        onSelectOutfit: (id) => {
+            figure.setOutfit(id);
+            audio.outfitSwap();
+        },
+        onPlay: () => {
+            startMenu.close();
+            rig.menuMode = false;
+            spice.setMenuOpen(false);
+            audio.menuEnter();
+        },
+    });
+    let booted = false;
+    window.addEventListener("keydown", (e) => {
+        if (!booted || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if (e.code === "KeyC") {
+            if (startMenu.isOpen) {
+                startMenu.close();
+                rig.menuMode = false;
+                spice.setMenuOpen(false);
+            } else {
+                if (document.pointerLockElement && document.exitPointerLock) {
+                    try {
+                        document.exitPointerLock();
+                    } catch {}
+                }
+                rig.menuMode = true;
+                spice.setMenuOpen(true);
+                startMenu.open();
+            }
+        }
+    });
     spice.onRestart = () => {
         character.position.set(0, 0, 0);
-        character.velocity.set(0, 0, 0);
-        character.prevVelocity.set(0, 0, 0);
-        character.acceleration.set(0, 0, 0);
         character.facing = 0;
-        character.emerge = 0;
-        character.surf = 0;
-        character.surfActive = false;
-        character.spiceBoost = 0;
-        character.snapToGround();
+        character.reset();
+        spells.reset();
         figure.figure._feetInited = false;
         figure._needSettle = true;
         worm.reset();
@@ -297,24 +335,31 @@ async function boot() {
         // whole-frame, so the GPU row is a total and these are not subdivisions
         // of it — the overlay labels them `cpu` for that reason.
         const tFrame = performance.now();
+        const menuOpen = startMenu.isOpen;
 
-        character.update(dt, rig);
-        terrain.heightfield.clampToPlayArea(character.position);
-        monuments.resolveWalkCollision(character, worm);
-        monuments.resolveWormCollision(character, worm, rig, spray);
-        props.resolveWalkCollision(character, worm);
+        if (!menuOpen) {
+            character.update(dt, rig);
+            terrain.heightfield.clampToPlayArea(character.position);
+            monuments.resolveWalkCollision(character, worm);
+            monuments.resolveWormCollision(character, worm, rig, spray);
+            props.resolveWalkCollision(character, worm);
+        }
         // Pose and simulate before the contact pass: the footprints are stamped
         // at the boot's actual planted position, which only exists once the
-        // figure has been solved.
+        // figure has been solved. Keeps scarf billowing live in the desert wind on Start Menu.
         figure.update(dt, rig.camera.position);
         terrain.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
         worm.setBootContacts(figure.figure.bootContact, figure.figure.bootAxes);
-        contact.update(dt);
+        if (!menuOpen) {
+            contact.update(dt);
+        }
         const tChar = performance.now();
 
         // Update worm spine & sand brushes BEFORE camera rig so the camera clears
         // THIS frame's exact spine (zero 1-frame lag) and brushes land before terrain.
-        worm.update(dt, rig.camera.position);
+        if (!menuOpen) {
+            worm.update(dt, rig.camera.position);
+        }
 
         _vel.copyFrom(character.velocity);
         rig.update(dt, character.position, _vel, character.lean, character.speed01, character.surf);
@@ -323,14 +368,25 @@ async function boot() {
         // passes derive from the camera. Must be after the rig has moved and
         // before anything reads `scene.getTransformMatrix()` — which the depth
         // prepass and the beauty pass both do.
-        post.update(dt, character.streak01, rig.distance);
+        post.update(dt, menuOpen ? 0 : character.streak01, rig.distance);
         sky.update();
         sky.render(rig, time);
         shadows.update(rig.camera, sky.sunDir);
         // After the shadow refit, so the water and the ice carry this frame's
         // cascade matrices; before the terrain, so the brushes every spell
         // writes are in the staging array when the simulation pass runs.
-        spells.update(dt, rig.camera.position);
+        if (menuOpen) {
+            spells.lights.scale = S.spellLight;
+            spells.lights.begin();
+            if (spells.extraLight) spells.extraLight(spells.lights);
+            for (let i = 0; i < spells._consumers.length; i++) {
+                spells.lights.apply(spells._consumers[i]);
+            }
+            spells.water.update(0, rig.camera.position);
+            spells.crystals.update(0, rig.camera.position);
+        } else {
+            spells.update(dt, rig.camera.position);
+        }
         const tSpells = performance.now();
         // Sync worm uniforms after shadow refit so cascade matrices & cameraPos are current.
         worm.sync(rig.camera.position);
@@ -343,11 +399,13 @@ async function boot() {
         figure.sync(rig.camera.position);
         // Before the spray: the wake decides where its own lip is, and the
         // grains it sheds have to be in the pool before the pool is uploaded.
-        wake.update(dt, rig.camera.position);
-        spice.update(dt);
+        if (!menuOpen) {
+            wake.update(dt, rig.camera.position);
+            spice.update(dt);
+        }
         beacon.update(dt, rig.camera.position, spice.target, character.position, !spice.done, spray);
         skimmers.update(dt, rig.camera.position);
-        audio.update(character.speed01, dt, character.emerge);
+        audio.update(menuOpen ? 0 : character.speed01, dt, menuOpen ? 0 : character.emerge);
         spray.update(dt, rig.camera.position);
         const tVfx = performance.now();
 
@@ -381,11 +439,19 @@ async function boot() {
     });
 
     await loading.done();
+    booted = true;
+    const noMenu = new URLSearchParams(window.location.search).get("nomenu") === "1";
+    if (!noMenu) {
+        rig.menuMode = true;
+        spice.setMenuOpen(true);
+        startMenu.open();
+    }
     setTimeout(() => overlay.resetSpikes(), 800);
 
     globalThis.SNOWFLOW = {
         engine, scene, rig, character, figure, contact, spray, wake, worm, spells,
         overlay, terrain, sky, shadows, post, depthPass, monuments, props, beacon, skimmers, spice,
+        startMenu, OUTFITS,
         S, input, perfStats: stats,
     };
 }

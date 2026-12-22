@@ -115,6 +115,25 @@ export class CharacterController {
         /** 0..1 temporary speed surge granted on spice harvest. */
         this.spiceBoost = 0;
 
+        // ----------------------------------------------- air / dune ability state
+        /** Vertical height above surfaceY during jumps/vaults, metres (>= 0). */
+        this.airHeight = 0;
+        /** Vertical air velocity, m/s. */
+        this.airVel = 0;
+        /** True while airborne above surfaceY. */
+        this.inAir = false;
+        /** Elapsed seconds in the current jump/vault. */
+        this.airTime = 0;
+        /** Optional landing callback: (impactSpeed: number, wasRiding: boolean) => void */
+        this.onLand = null;
+
+        /** Seconds remaining of Leviathan Maker Turbo overdrive. */
+        this.wormTurboTimer = 0;
+        /** 0..1 seismic charge built by On-Foot Thumper; consumed on next worm breach. */
+        this.thumperCharge = 0;
+        /** Internal decaying breach launch boost from consumed thumperCharge. */
+        this._breachBoost = 0;
+
         this._prevSpeed = 0;
     }
 
@@ -145,12 +164,39 @@ export class CharacterController {
         const eSmooth = this.emerge * this.emerge * (3 - 2 * this.emerge);
         this.wormCrestY = this.groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + RIDE_CREST_ABOVE) * eSmooth;
         this.surfaceY = Math.max(this.groundY, this.wormCrestY);
-        this.position.y = this.surfaceY;
+        this.position.y = this.surfaceY + this.airHeight;
         this.onWorm = this.wormCrestY >= this.groundY;
         this.onWorm01 = Scalar.Clamp((this.wormCrestY - this.groundY + 0.04) / 0.12, 0, 1);
     }
 
-    /** Reset riding/emergence state cleanly on game restart. */
+    /** Launch the rider (on-foot or riding the Maker) skyward. */
+    launchAir(vy) {
+        if (!Number.isFinite(vy) || vy <= 0) return;
+        this.airVel = Math.max(this.airVel, vy);
+        this.inAir = true;
+    }
+
+    /** Instant forward lunge burst on foot with smooth facing alignment. */
+    applyDash(fx, fz, speed) {
+        if (!Number.isFinite(fx) || !Number.isFinite(fz) || !Number.isFinite(speed)) return;
+        const len = Math.hypot(fx, fz);
+        if (len < 1e-5) return;
+        const nx = fx / len;
+        const nz = fz / len;
+        this.velocity.x += nx * speed;
+        this.velocity.z += nz * speed;
+        const maxDash = Math.max(24, Math.abs(speed) + RUN_SPEED);
+        const s = Math.hypot(this.velocity.x, this.velocity.z);
+        if (s > maxDash) {
+            const k = maxDash / s;
+            this.velocity.x *= k;
+            this.velocity.z *= k;
+        }
+        const want = Math.atan2(nx, nz);
+        this.facing = this.facing + angleDelta(this.facing, want) * 0.75;
+    }
+
+    /** Reset riding/emergence/ability state cleanly on game restart. */
     reset() {
         this.emerge = 0;
         this.surf = 0;
@@ -159,6 +205,13 @@ export class CharacterController {
         this.carve = 0;
         this.streak01 = 0;
         this.spiceBoost = 0;
+        this.airHeight = 0;
+        this.airVel = 0;
+        this.inAir = false;
+        this.airTime = 0;
+        this.wormTurboTimer = 0;
+        this.thumperCharge = 0;
+        this._breachBoost = 0;
         this.velocity.set(0, 0, 0);
         this.prevVelocity.set(0, 0, 0);
         this.acceleration.set(0, 0, 0);
@@ -180,6 +233,7 @@ export class CharacterController {
         this.surfActive = input.surf;
 
         // Ease the surf blend — entering and exiting are transitions, not switches.
+        const prevEmerge = this.emerge;
         this.surf = expDamp(this.surf, this.surfActive ? 1 : 0, this.surfActive ? 2.6 : 3.4, h);
         const emergeNext = expDamp(this.emerge, this.surfActive ? 1 : 0, this.surfActive ? 1.85 : 2.4, h);
         const maxEmergeStep = 0.60 * h;
@@ -194,6 +248,30 @@ export class CharacterController {
 
         if (this.spiceBoost > 0) {
             this.spiceBoost = Math.max(0, this.spiceBoost - h * 0.42);
+        }
+        if (this.wormTurboTimer > 0) {
+            this.wormTurboTimer = Math.max(0, this.wormTurboTimer - h);
+        }
+        if (this._breachBoost > 0) {
+            this._breachBoost = Math.max(0, this._breachBoost - h * 0.42);
+        }
+
+        // Consume Thumper seismic charge when the Maker breaches for a +35% launch boost.
+        if (this.thumperCharge > 0.01 && prevEmerge <= 0.45 && this.emerge > 0.45) {
+            const charge = Scalar.Clamp(this.thumperCharge, 0, 1);
+            this.thumperCharge = 0;
+            this._breachBoost = Math.max(this._breachBoost, charge);
+            this.spiceBoost = Math.max(this.spiceBoost, charge * 0.85);
+            const bfx = Math.sin(this.facing);
+            const bfz = Math.cos(this.facing);
+            const launchSpd = SURF_MAX * (1 + 0.35 * charge);
+            const curFwd = this.velocity.x * bfx + this.velocity.z * bfz;
+            if (curFwd < launchSpd) {
+                const add = launchSpd - curFwd;
+                this.velocity.x += bfx * add;
+                this.velocity.z += bfz * add;
+            }
+            if (rig && rig.addTrauma) rig.addTrauma(0.24 * charge);
         }
 
         if (this.surf > 0.5) this._surfStep(h, rig);
@@ -220,7 +298,29 @@ export class CharacterController {
         const eSmooth = this.emerge * this.emerge * (3 - 2 * this.emerge);
         this.wormCrestY = this.groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + RIDE_CREST_ABOVE) * eSmooth;
         this.surfaceY = Math.max(this.groundY, this.wormCrestY);
-        this.position.y = this.surfaceY;
+
+        // Gravity integration: ONLY active when airborne (airHeight > 0 || airVel > 0).
+        // When grounded (airHeight === 0), position.y === surfaceY to 0.000 mm.
+        if (this.airHeight > 0 || this.airVel > 0) {
+            this.inAir = true;
+            this.airTime += h;
+            this.airVel -= 24.0 * h;
+            this.airHeight += this.airVel * h;
+            if (!Number.isFinite(this.airHeight) || !Number.isFinite(this.airVel) || this.airHeight <= 0) {
+                const impactSpeed = Number.isFinite(this.airVel) ? Math.abs(this.airVel) : 0;
+                const fireLand = this.airTime > 0.35;
+                const wasRiding = this.emerge > 0.45;
+                this.airHeight = 0;
+                this.airVel = 0;
+                this.airTime = 0;
+                this.inAir = false;
+                if (fireLand && typeof this.onLand === "function") {
+                    this.onLand(impactSpeed, wasRiding);
+                }
+            }
+        }
+
+        this.position.y = this.surfaceY + this.airHeight;
         this.onWorm = this.wormCrestY >= this.groundY;
         this.onWorm01 = Scalar.Clamp((this.wormCrestY - this.groundY + 0.04) / 0.12, 0, 1);
 
@@ -239,7 +339,9 @@ export class CharacterController {
         this.lean = expDamp(this.lean, leanWant, 6.5, h);
         this.carve = expDamp(this.carve, leanWant, 9, h);
 
-        this.streak01 = Math.min(1, this.surf * Scalar.Clamp((this.speed - 7) / 11, 0, 1) + this.spiceBoost * 0.35);
+        this.streak01 = this.wormTurboTimer > 0
+            ? 1
+            : Math.min(1, this.surf * Scalar.Clamp((this.speed - 7) / 11, 0, 1) + this.spiceBoost * 0.35 + this._breachBoost * 0.30);
 
         this._gait(h);
     }
@@ -258,7 +360,7 @@ export class CharacterController {
             _wish.x = (_wish.x / wishLen) * maxSpeed;
             _wish.z = (_wish.z / wishLen) * maxSpeed;
 
-            const a = WALK_ACCEL * h;
+            const a = WALK_ACCEL * (this.inAir ? 0.45 : 1.0) * h;
             this.velocity.x += Scalar.Clamp(_wish.x - this.velocity.x, -a, a);
             this.velocity.z += Scalar.Clamp(_wish.z - this.velocity.z, -a, a);
 
@@ -266,7 +368,7 @@ export class CharacterController {
             const want = Math.atan2(_wish.x, _wish.z);
             this.facing = angleDamp(this.facing, want, 11, h);
         } else {
-            const d = WALK_DECEL * h;
+            const d = WALK_DECEL * (this.inAir ? 0.25 : 1.0) * h;
             const s = Math.hypot(this.velocity.x, this.velocity.z);
             if (s > 0.0001) {
                 const k = Math.max(0, s - d) / s;
@@ -300,7 +402,9 @@ export class CharacterController {
         this.terrain.normalAt(this.position.x, this.position.z, _n);
         const slopeAssist = -(_n.x * fx + _n.z * fz) * 26;
 
-        let thrust = SURF_THRUST + slopeAssist + this.spiceBoost * 10.5;
+        const turboActive = this.wormTurboTimer > 0;
+        let thrust = SURF_THRUST + slopeAssist + this.spiceBoost * 10.5
+            + (turboActive ? 18.0 : 0) + this._breachBoost * 14.0;
         if (input.moveZ < 0) thrust -= 14; // pull back to scrub speed
 
         this.velocity.x += fx * thrust * h;
@@ -316,7 +420,10 @@ export class CharacterController {
         this.velocity.z -= rz * lat * grip;
 
         // Quadratic drag → a natural terminal speed.
-        const maxSpd = SURF_MAX * (1 + this.spiceBoost * 0.22);
+        const maxSpd = Math.min(
+            32.5,
+            SURF_MAX * (1 + this.spiceBoost * 0.22 + (turboActive ? 0.45 : 0) + this._breachBoost * 0.35)
+        );
         const s = Math.hypot(this.velocity.x, this.velocity.z);
         if (s > 0.0001) {
             const drag = SURF_DRAG * s * s * 0.02 + 0.9;
@@ -345,7 +452,7 @@ export class CharacterController {
         // travelling at nineteen metres a second. The gait is distance-driven, so
         // it answered that with a twelve-hertz cadence and the legs blurred. A
         // sprint is the fastest thing anyone walks at; above it, glide.
-        this.stepping = this.surf <= 0.5 && !this.onWorm && this.speed <= RUN_SPEED * 1.2;
+        this.stepping = this.surf <= 0.5 && !this.onWorm && !this.inAir && this.speed <= RUN_SPEED * 1.2;
         if (!this.stepping) {
             this.gaitPhase = 0;
             return;
@@ -391,5 +498,6 @@ export function angleDelta(a, b) {
 
 /** Framerate-independent easing across the shortest arc. */
 export function angleDamp(cur, target, rate, dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return cur;
     return cur + angleDelta(cur, target) * (1 - Math.exp(-rate * dt));
 }

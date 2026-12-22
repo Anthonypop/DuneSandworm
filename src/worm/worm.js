@@ -209,6 +209,9 @@ export class Sandworm {
     const sadRz = -fx;
     const hasAnchor = Number.isFinite(ch.position.x) && Number.isFinite(ch.wormCrestY);
     const wSlope = Number.isFinite(ch.wormSlope) ? ch.wormSlope : 0;
+    const airLift = (Number.isFinite(ch.airHeight) && ch.airHeight > 0 && Number.isFinite(ch.emerge) && ch.emerge > 0.45)
+      ? ch.airHeight
+      : 0;
     const st = this._stations;
     const stLock = this._stationLock;
 
@@ -263,7 +266,11 @@ export class Sandworm {
         }
         const eRaw = Math.min(Math.max(this._emerge * 1.15 - t * 0.15, 0), 1);
         const e = eRaw * eRaw * (3 - 2 * eRaw);
-        const topY = groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + topAbove) * e;
+        let topY = groundY - WORM_BURY_DEPTH + (WORM_BURY_DEPTH + topAbove) * e;
+        if (airLift > 0) {
+          const trailDist = arc > RIDER_ARC ? (arc - RIDER_ARC) : 0;
+          topY += airLift * Math.exp(-trailDist * 0.045);
+        }
         y = topY - rad;
       }
 
@@ -279,12 +286,13 @@ export class Sandworm {
         const along = RIDER_ARC - arc;
         const anchorX = ch.position.x + fx * along;
         const anchorZ = ch.position.z + fz * along;
-        const anchorY = ch.wormCrestY + along * wSlope - rad * SADDLE_TOP_RATIO;
+        const crestBaseY = airLift > 0 ? (ch.wormCrestY + airLift) : ch.wormCrestY;
+        const anchorY = crestBaseY + along * wSlope - rad * SADDLE_TOP_RATIO;
         x += (anchorX - x) * lock;
         z += (anchorZ - z) * lock;
         y += (anchorY - y) * lock;
         if (Math.abs(arc - RIDER_ARC) < 0.4) {
-          this.contactError = (y + rad * SADDLE_TOP_RATIO) - (ch.wormCrestY + along * wSlope);
+          this.contactError = (y + rad * SADDLE_TOP_RATIO) - (crestBaseY + along * wSlope);
         }
       }
 

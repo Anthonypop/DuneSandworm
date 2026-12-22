@@ -23,10 +23,13 @@ import { Vector2, Vector3, Vector4, Color3 } from "@babylonjs/core/Maths/math";
 import { Figure, BONE_COUNT } from "./figure.js";
 import { makePanels, ClothSolver } from "./cloth.js";
 import { buildBody, buildFur, buildClothMesh } from "./build.js";
+import { OUTFITS, DEFAULT_OUTFIT_ID, getOutfit } from "./outfits.js";
 import { S } from "../core/settings.js";
 import { whenReady, bindMatrixArray } from "../core/gpuUtil.js";
 import { CASCADE_COUNT } from "../render/shadows.js";
 import { SPELL_LIGHT_UNIFORMS } from "../spells/spellLights.js";
+
+const OUTFIT_STORAGE_KEY = "dune_rider_outfit";
 
 /** Transform texture geometry. Width covers the widest of bones or panel cols. */
 const TEX_W = 48;
@@ -37,60 +40,10 @@ const CLOTH_ROW0 = 4;
 /** How many cascades the figure casts into. See `ShadowSystem.registerCaster`. */
 const CHAR_CASCADES = 2;
 
-/**
- * Material palette. Eight slots, uploaded as two vec4 arrays so every value is
- * live-tunable and nothing is baked into the shader: deep indigo wool, a
- * lighter blue-grey mantle, a pale under-layer at the collar, dark leather.
- *
- * Two properties of these numbers are deliberate and were measured off the
- * render rather than picked as colours.
- *
- * They are *very* saturated. At thirteen degrees the sun has lost most of its
- * blue — the direct beam here is roughly 17:13:6 — so a merely blue-ish albedo
- * comes back out of the multiply as warm grey. The blue has to be about four
- * times the red in the albedo just to survive to two-to-one in the lit areas.
- *
- * They are *very* dark. AgX compresses hard, so an eighth of the snow's albedo
- * is only about three stops down and lands near mid grey on screen. Anything
- * lighter stops reading as a silhouette against the field, which is the one
- * thing the figure has to do at fifteen metres.
- */
-const PALETTE = [
-    // rgb, roughness. Round 10 stillsuit redesign, original desert design.
-    [0.020, 0.019, 0.022, 0.62], // 0 reference black garment, matte soft sheen
-    [0.013, 0.013, 0.016, 0.58], // 1 reference deep black hood and cape
-    [0.165, 0.132, 0.098, 0.88], // 2 taupe face wrap and chest drape, reference 2
-    [0.055, 0.036, 0.024, 0.55], // 3 harness leather
-    [0.135, 0.095, 0.072, 0.85], // 4 skin, deep in shade
-    [0.500, 0.150, 0.024, 0.68], // 5 spice accent ties and pennant only
-    [0.245, 0.242, 0.238, 0.84], // 6 neutral ash-grey weathered banner scarf (reads grey in sun & shadow)
-    [0.120, 0.085, 0.050, 0.38], // 7 dark bronze hooks and pole
-];
-
-/**
- * (sheen, anisotropy, transmission, weave depth) per slot.
- *
- * Transmission is the number to be careful with. Sunlight through a *blue*
- * robe, multiplied by a *warm* sun, comes back grey — so a generous
- * transmission term does not make the garment glow, it desaturates it to the
- * point where the albedo stops mattering. Heavy wool is close to opaque; only
- * the thin under-layer gets a real value.
- */
-const PARAMS = [
-    [0.16, 0.45, 0.03, 0.70], // stillsuit: low sheen, panel seams in shader
-    [0.30, 0.45, 0.08, 0.95], // cloak: woven, slight transmission at hem
-    [0.32, 0.35, 0.14, 1.05], // face wrap: thin sand cloth
-    [0.08, 0.25, 0.01, 0.30], // leather harness
-    [0.05, 0.00, 0.08, 0.00], // skin
-    [0.28, 0.60, 0.16, 1.00], // spice trim & pennant
-    [0.24, 0.45, 0.14, 1.05], // weathered ash-grey banner scarf: woven wool-linen
-    [0.04, 0.35, 0.00, 0.05], // bronze hardware, near smooth
-];
-
 // ------------------------------------------------------- module-scope scratch
 const _droop = new Vector3();
 const _screen = new Vector2();
-const _furCol = new Color3(0.035, 0.033, 0.038); // black hood rim fringe
+const _furCol = new Color3(0.035, 0.033, 0.038); // synced with active outfit
 
 export class Character {
     /**
@@ -136,18 +89,34 @@ export class Character {
         this.charTex.wrapU = Constants.TEXTURE_CLAMP_ADDRESSMODE;
         this.charTex.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
 
-        // ---- palette ------------------------------------------------------
+        // ---- active outfit & palette buffers -----------------------------
+        let initialId = DEFAULT_OUTFIT_ID;
+        try {
+            const saved = typeof localStorage !== "undefined"
+                ? localStorage.getItem(OUTFIT_STORAGE_KEY)
+                : null;
+            if (saved) initialId = getOutfit(saved).id;
+        } catch {
+            // Storage unavailable or blocked; fall back to default outfit.
+        }
+        this.outfitId = initialId;
         this._matAlbedo = new Float32Array(32);
         this._matParams = new Float32Array(32);
-        for (let i = 0; i < 8; i++) {
-            for (let k = 0; k < 4; k++) {
-                this._matAlbedo[i * 4 + k] = PALETTE[i][k];
-                this._matParams[i * 4 + k] = PARAMS[i][k];
-            }
-        }
+        this._furCol = new Color3(0.035, 0.033, 0.038);
 
-        // ---- meshes and materials -----------------------------------------
-        this.bodyMesh = buildBody(scene);
+        // ---- meshes and shared materials ---------------------------------
+        // Pre-build all 4 outfit body meshes once and share the surface, shadow
+        // depth, and depth-prepass materials across them. Switching outfits is
+        // then a pure visibility + uniform toggle (~0.01 ms, zero GPU stalls).
+        /** @type {Record<string, import("@babylonjs/core/Meshes/mesh").Mesh>} */
+        this.bodyMeshes = {};
+        for (let i = 0; i < OUTFITS.length; i++) {
+            const o = OUTFITS[i];
+            const mesh = buildBody(scene, o.id);
+            mesh.renderingGroupId = 1;
+            this.bodyMeshes[o.id] = mesh;
+        }
+        this.bodyMesh = this.bodyMeshes[this.outfitId];
         this.clothMesh = buildClothMesh(scene, this.panels);
         this.furMesh = buildFur(scene);
 
@@ -155,19 +124,26 @@ export class Character {
         this.clothMat = this._makeSurfaceMaterial("charCloth", "cloth", "char", true);
         this.furMat = this._makeFurMaterial();
 
-        this.bodyMesh.material = this.bodyMat;
+        for (let i = 0; i < OUTFITS.length; i++) {
+            this.bodyMeshes[OUTFITS[i].id].material = this.bodyMat;
+        }
         this.clothMesh.material = this.clothMat;
         this.furMesh.material = this.furMat;
 
-        for (const m of [this.bodyMesh, this.clothMesh, this.furMesh]) {
-            m.renderingGroupId = 1;
-        }
+        this.clothMesh.renderingGroupId = 1;
+        this.furMesh.renderingGroupId = 1;
 
         /** @type {ShaderMaterial[]} */
         this._depthMats = [];
-        shadows.registerCaster(
-            this.bodyMesh, (c) => this._makeDepthMaterial("charDepth", c, false), CHAR_CASCADES
-        );
+        /** @type {ShaderMaterial[]} */
+        this._bodyDepthMats = [];
+        for (let i = 0; i < OUTFITS.length; i++) {
+            shadows.registerCaster(
+                this.bodyMeshes[OUTFITS[i].id],
+                (c) => (this._bodyDepthMats[c] ||= this._makeDepthMaterial("charDepth", c, false)),
+                CHAR_CASCADES
+            );
+        }
         shadows.registerCaster(
             this.clothMesh, (c) => this._makeDepthMaterial("clothDepth", c, true), CHAR_CASCADES
         );
@@ -176,17 +152,13 @@ export class Character {
         // would contribute is a slightly fuzzier edge on a shadow already an
         // order of magnitude softer than that.
 
-        this.triangles =
-            this.bodyMesh.metadata.triangles +
-            this.clothMesh.metadata.triangles +
-            this.furMesh.metadata.triangles;
-
         this._cameraPos = new Vector3();
         this._splits = new Vector4(0, 0, 0, 0);
         this._needSettle = true;
 
-        this._visible = true;
-        this.setVisible(S.showCharacter !== false);
+        this._visible = S.showCharacter !== false;
+        this._applyOutfit(getOutfit(this.outfitId));
+        this.setVisible(this._visible);
     }
 
     /**
@@ -295,35 +267,109 @@ export class Character {
      */
     registerPrepass(depth) {
         this._prepassMats = [];
-        for (const spec of [
-            { mesh: this.bodyMesh, vertex: "charPrepass", cloth: false },
-            { mesh: this.clothMesh, vertex: "clothPrepass", cloth: true },
-        ]) {
-            const uniforms = ["viewProjection"];
-            if (spec.cloth) uniforms.push("panelParams");
-            const mat = new ShaderMaterial(
-                spec.vertex, this.scene,
-                { vertex: spec.vertex, fragment: "prepass" },
-                {
-                    attributes: spec.cloth
-                        ? ["position"]
-                        : ["position", "boneIdx", "boneWt"],
-                    uniforms,
-                    samplers: ["charTex"],
-                    shaderLanguage: ShaderLanguage.WGSL,
-                }
-            );
-            mat.backFaceCulling = false;
-            mat.setTexture("charTex", this.charTex);
-            if (spec.cloth) mat.setArray4("panelParams", this._panelParams);
-            this._prepassMats.push(mat);
-            depth.registerCaster(spec.mesh, mat);
+
+        const bodyPrepassMat = new ShaderMaterial(
+            "charPrepass", this.scene,
+            { vertex: "charPrepass", fragment: "prepass" },
+            {
+                attributes: ["position", "boneIdx", "boneWt"],
+                uniforms: ["viewProjection"],
+                samplers: ["charTex"],
+                shaderLanguage: ShaderLanguage.WGSL,
+            }
+        );
+        bodyPrepassMat.backFaceCulling = false;
+        bodyPrepassMat.setTexture("charTex", this.charTex);
+        this._prepassMats.push(bodyPrepassMat);
+        for (let i = 0; i < OUTFITS.length; i++) {
+            depth.registerCaster(this.bodyMeshes[OUTFITS[i].id], bodyPrepassMat);
         }
+
+        const clothPrepassMat = new ShaderMaterial(
+            "clothPrepass", this.scene,
+            { vertex: "clothPrepass", fragment: "prepass" },
+            {
+                attributes: ["position"],
+                uniforms: ["viewProjection", "panelParams"],
+                samplers: ["charTex"],
+                shaderLanguage: ShaderLanguage.WGSL,
+            }
+        );
+        clothPrepassMat.backFaceCulling = false;
+        clothPrepassMat.setTexture("charTex", this.charTex);
+        clothPrepassMat.setArray4("panelParams", this._panelParams);
+        this._prepassMats.push(clothPrepassMat);
+        depth.registerCaster(this.clothMesh, clothPrepassMat);
+    }
+
+    /**
+     * Apply an outfit's geometry visibility, palette, fabric params, and fur
+     * color immediately with zero GPU reallocations.
+     * @param {import("./outfits.js").CharacterOutfit} outfit
+     */
+    _applyOutfit(outfit) {
+        this.outfitId = outfit.id;
+        this.bodyMesh = this.bodyMeshes[outfit.id];
+
+        for (let i = 0; i < OUTFITS.length; i++) {
+            const id = OUTFITS[i].id;
+            this.bodyMeshes[id].isVisible = this._visible && (id === this.outfitId);
+        }
+
+        for (let i = 0; i < 8; i++) {
+            const pal = outfit.palette[i];
+            const par = outfit.params[i];
+            const o = i * 4;
+            this._matAlbedo[o] = pal[0];
+            this._matAlbedo[o + 1] = pal[1];
+            this._matAlbedo[o + 2] = pal[2];
+            this._matAlbedo[o + 3] = pal[3];
+            this._matParams[o] = par[0];
+            this._matParams[o + 1] = par[1];
+            this._matParams[o + 2] = par[2];
+            this._matParams[o + 3] = par[3];
+        }
+        const fc = outfit.furColor;
+        this._furCol.set(fc[0], fc[1], fc[2]);
+        _furCol.set(fc[0], fc[1], fc[2]);
+
+        this.bodyMat.setArray4("matAlbedo", this._matAlbedo);
+        this.bodyMat.setArray4("matParams", this._matParams);
+        this.clothMat.setArray4("matAlbedo", this._matAlbedo);
+        this.clothMat.setArray4("matParams", this._matParams);
+        this.furMat.setColor3("furColor", this._furCol);
+
+        this.triangles =
+            this.bodyMesh.metadata.triangles +
+            this.clothMesh.metadata.triangles +
+            this.furMesh.metadata.triangles;
+    }
+
+    /**
+     * Instant zero-flicker 3D outfit swap. Updates active body mesh, palette,
+     * scarf/garment colors, fur rim tint, triangle count, and localStorage.
+     * @param {string} outfitId
+     * @returns {import("./outfits.js").CharacterOutfit}
+     */
+    setOutfit(outfitId) {
+        const outfit = getOutfit(outfitId);
+        this._applyOutfit(outfit);
+        try {
+            if (typeof localStorage !== "undefined") {
+                localStorage.setItem(OUTFIT_STORAGE_KEY, outfit.id);
+            }
+        } catch {
+            // Storage unavailable or blocked; keep runtime swap active.
+        }
+        return outfit;
     }
 
     setVisible(v) {
         this._visible = !!v;
-        this.bodyMesh.isVisible = this._visible;
+        for (let i = 0; i < OUTFITS.length; i++) {
+            const id = OUTFITS[i].id;
+            this.bodyMeshes[id].isVisible = this._visible && (id === this.outfitId);
+        }
         this.clothMesh.isVisible = this._visible;
         this.furMesh.isVisible = this._visible;
     }
@@ -487,7 +533,7 @@ export class Character {
 
         this.furMat.setVector3("furDroop", _droop);
         this.furMat.setFloat("furDensity", 250);
-        this.furMat.setColor3("furColor", _furCol);
+        this.furMat.setColor3("furColor", this._furCol);
     }
 
     /** Compile every pipeline behind the loading screen. */
@@ -510,7 +556,9 @@ export class Character {
     }
 
     dispose() {
-        this.bodyMesh.dispose();
+        for (let i = 0; i < OUTFITS.length; i++) {
+            this.bodyMeshes[OUTFITS[i].id].dispose();
+        }
         this.clothMesh.dispose();
         this.furMesh.dispose();
         this.bodyMat.dispose();

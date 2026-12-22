@@ -250,7 +250,7 @@ function limbRings(x0, y0, z0, x1, y1, z1, r0, r1, steps, boneA, boneB, ao, from
  * A thin tube along a point path: harness straps, water tube, maker hooks.
  * Points are [x, y, z, bone]. Radius tapers r0 to r1 along the path.
  */
-function tube(B, points, r0, r1, matId) {
+function tube(B, points, r0, r1, matId, ref = [0, 0, 1]) {
     const rings = [];
     for (let i = 0; i < points.length; i++) {
         const t = points.length > 1 ? i / (points.length - 1) : 0;
@@ -258,7 +258,41 @@ function tube(B, points, r0, r1, matId) {
         rings.push(ring(points[i][0], points[i][1], points[i][2], r, r, 0.55,
             [points[i][3], 1, 0, 0]));
     }
-    loft(B, rings, matId, [0, 0, 1], true, true);
+    loft(B, rings, matId, ref, true, true);
+}
+
+/**
+ * Shared flat-sole desert boot builder.
+ * Rings 0..4 have a flat sole at exact y = 0.000 m in bind pose; ring 5 toe tip
+ * carries a +0.004 m rocker while the ankle sits at y = 0.090 m.
+ */
+function buildBootFoot(B, s, ft, matId = M_LEATHER) {
+    const boot = [
+        ring(s * 0.100, 0.052, -0.088, 0.046, 0.052, 0.35, [ft, 1, 0, 0]),
+        ring(s * 0.100, 0.058, -0.050, 0.056, 0.058, 0.38, [ft, 1, 0, 0]),
+        ring(s * 0.100, 0.056, 0.010, 0.058, 0.056, 0.42, [ft, 1, 0, 0]),
+        ring(s * 0.100, 0.048, 0.078, 0.056, 0.048, 0.45, [ft, 1, 0, 0]),
+        ring(s * 0.108, 0.042, 0.175, 0.052, 0.042, 0.48, [ft, 1, 0, 0]),
+        ring(s * 0.108, 0.032, 0.235, 0.030, 0.028, 0.48, [ft, 1, 0, 0]),
+    ];
+    const bootStartVert = B.pos.length / 3;
+    loft(B, boot, matId, [0, 1, 0], true, true);
+    // Flatten the bottom sole vertices (with ref = [0,1,0], W points downward so
+    // s = 0, 1, SEG - 1 form the flat underside of each cross-section ring).
+    for (let r = 0; r < boot.length; r++) {
+        const soleY = r < 5 ? 0.0 : 0.004;
+        for (let si = 0; si < SEG; si++) {
+            const vi = bootStartVert + r * SEG + si;
+            const a = (si / SEG) * Math.PI * 2;
+            const ca = Math.cos(a);
+            const yIdx = vi * 3 + 1;
+            if (ca > 0.72) {
+                B.pos[yIdx] = soleY;
+            } else if (B.pos[yIdx] < soleY) {
+                B.pos[yIdx] = soleY;
+            }
+        }
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -274,8 +308,17 @@ function tube(B, points, r0, r1, matId) {
  */
 /**
  * Assemble raw bind-pose body geometry (shared by `buildBody` and offline verification).
+ * @param {string} [outfitId="obsidian"]
  */
-export function buildBodyData() {
+export function buildBodyData(outfitId = "obsidian") {
+    if (outfitId === "drifter") return buildDrifterBody();
+    if (outfitId === "scout") return buildScoutBody();
+    if (outfitId === "citadel") return buildCitadelBody();
+    return buildObsidianBody();
+}
+
+/** Default Round 13 OBSIDIAN RIDER — preserved 100% verbatim. */
+function buildObsidianBody() {
     const B = new Builder();
 
     // ---- torso ------------------------------------------------------------
@@ -583,43 +626,820 @@ export function buildBodyData() {
         ];
         loft(B, cuff, M_TRIM, [0, 0, 1], false, false);
 
-        // The boot runs along the foot's own axis, so it swings with the ankle
-        // roll rather than being a block bolted to the shin.
-        // Rings 0..4 have a flat sole at exact y = 0.000 m in bind pose; ring 5
-        // toe tip carries a +0.004 m rocker while ankle sits at y = 0.090 m.
-        const boot = [
-            ring(s * 0.100, 0.052, -0.088, 0.046, 0.052, 0.35, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.058, -0.050, 0.056, 0.058, 0.38, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.056, 0.010, 0.058, 0.056, 0.42, [ft, 1, 0, 0]),
-            ring(s * 0.100, 0.048, 0.078, 0.056, 0.048, 0.45, [ft, 1, 0, 0]),
-            ring(s * 0.108, 0.042, 0.175, 0.052, 0.042, 0.48, [ft, 1, 0, 0]),
-            ring(s * 0.108, 0.032, 0.235, 0.030, 0.028, 0.48, [ft, 1, 0, 0]),
-        ];
-        const bootStartVert = B.pos.length / 3;
-        loft(B, boot, M_LEATHER, [0, 1, 0], true, true);
-        // Flatten the bottom sole vertices (with ref = [0,1,0], W points downward so
-        // s = 0, 1, SEG - 1 form the flat underside of each cross-section ring).
-        for (let r = 0; r < boot.length; r++) {
-            const soleY = r < 5 ? 0.0 : 0.004;
-            for (let si = 0; si < SEG; si++) {
-                const vi = bootStartVert + r * SEG + si;
-                const a = (si / SEG) * Math.PI * 2;
-                const ca = Math.cos(a);
-                const yIdx = vi * 3 + 1;
-                if (ca > 0.72) {
-                    B.pos[yIdx] = soleY;
-                } else if (B.pos[yIdx] < soleY) {
-                    B.pos[yIdx] = soleY;
-                }
-            }
-        }
+        buildBootFoot(B, s, ft, M_LEATHER);
     }
 
     return B;
 }
 
-export function buildBody(scene) {
-    return finishSkinned(scene, "charBody", buildBodyData());
+// -----------------------------------------------------------------------------
+//  Shared core helpers for alternate desert silhouettes
+// -----------------------------------------------------------------------------
+
+function buildCoreNeckHead(B, wrapStripeMat = M_TRIM) {
+    const neck = [
+        ring(0, 1.42, -0.005, 0.062, 0.058, 0.35, [B_NECK, 1, B_HEAD, 0]),
+        ring(0, 1.50, 0.000, 0.058, 0.055, 0.30, [B_NECK, 0.5, B_HEAD, 0.5]),
+        ring(0, 1.56, 0.002, 0.062, 0.060, 0.28, [B_HEAD, 1, 0, 0]),
+    ];
+    loft(B, neck, M_SKIN, [0, 0, 1], false, false);
+
+    const head = [];
+    for (let i = 0; i <= 8; i++) {
+        const a = (i / 8) * Math.PI;
+        const y = HEAD_C[1] - Math.cos(a) * 0.105;
+        const r = Math.sin(a);
+        head.push(ring(
+            0, y, HEAD_C[2] + r * 0.006,
+            0.082 * r + 0.004, 0.092 * r + 0.004,
+            0.22, [B_HEAD, 1, 0, 0]
+        ));
+    }
+    loft(B, head, M_SKIN, [0, 0, 1], true, true);
+
+    const scarf = [
+        ring(0, 1.545, 0.010, 0.090, 0.096, 0.30, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.595, 0.014, 0.098, 0.104, 0.34, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.645, 0.010, 0.094, 0.100, 0.30, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.685, 0.004, 0.084, 0.090, 0.28, [B_HEAD, 1, 0, 0]),
+        ring(0, 1.712, 0.002, 0.078, 0.086, 0.26, [B_HEAD, 1, 0, 0]),
+    ];
+    loft(B, scarf, M_TUNIC, [0, 0, 1], false, false);
+
+    if (wrapStripeMat !== null) {
+        const wrapStripe = [
+            ring(0, 1.592, 0.012, 0.095, 0.101, 0.36, [B_HEAD, 1, 0, 0]),
+            ring(0, 1.608, 0.012, 0.095, 0.101, 0.36, [B_HEAD, 1, 0, 0]),
+        ];
+        loft(B, wrapStripe, wrapStripeMat, [0, 0, 1], false, false);
+    }
+}
+
+function buildCoreArmAndHook(B, a, gloveMat = M_LEATHER, hookMat = M_HARDWARE) {
+    const s = a === 0 ? -1 : 1;
+    const up = a === 0 ? B_UPPER_L : B_UPPER_R;
+    const fo = a === 0 ? B_FORE_L : B_FORE_R;
+    const hd = a === 0 ? B_HAND_L : B_HAND_R;
+
+    const upper = limbRings(
+        s * 0.215, 1.415, 0, s * 0.252, 1.123, 0,
+        0.072, 0.054, 4, up, fo, 0.55, 0.72, 1.0
+    );
+    loft(B, upper, M_ROBE, [0, 0, 1], true, false);
+
+    const fore = limbRings(
+        s * 0.252, 1.123, 0, s * 0.262, 0.866, 0.016,
+        0.056, 0.052, 4, fo, hd, 0.62, 0.75, 1.0
+    );
+    loft(B, fore, M_ROBE, [0, 0, 1], false, false);
+
+    const hand = [
+        ring(s * 0.262, 0.866, 0.016, 0.044, 0.038, 0.55, [hd, 1, 0, 0]),
+        ring(s * 0.264, 0.815, 0.024, 0.050, 0.040, 0.55, [hd, 1, 0, 0]),
+        ring(s * 0.266, 0.770, 0.032, 0.046, 0.036, 0.52, [hd, 1, 0, 0]),
+        ring(s * 0.267, 0.740, 0.038, 0.030, 0.026, 0.50, [hd, 1, 0, 0]),
+    ];
+    loft(B, hand, gloveMat, [0, 0, 1], false, true);
+
+    // Maker hook gripped in the hand
+    tube(B, [
+        [s * 0.264, 0.845, 0.020, hd], [s * 0.278, 0.700, 0.018, hd],
+        [s * 0.288, 0.565, 0.035, hd], [s * 0.288, 0.485, 0.105, hd],
+        [s * 0.280, 0.490, 0.195, hd], [s * 0.270, 0.565, 0.245, hd],
+    ], 0.0145, 0.0075, hookMat);
+    tube(B, [
+        [s * 0.264, 0.850, 0.020, hd], [s * 0.269, 0.770, 0.019, hd],
+    ], 0.017, 0.017, M_LEATHER);
+}
+
+// -----------------------------------------------------------------------------
+//  Outfit 2: BONE DRIFTER — Sun-Bleached Monolith
+// -----------------------------------------------------------------------------
+function buildDrifterBody() {
+    const B = new Builder();
+
+    // ---- monolith draped torso (fuller tunic column with cinched waist) ----
+    const TORSO = [
+        [0.86, 0.162, 0.126], [0.96, 0.130, 0.102], [1.05, 0.114, 0.090],
+        [1.14, 0.138, 0.104], [1.23, 0.168, 0.114], [1.32, 0.192, 0.122],
+        [1.40, 0.196, 0.122], [1.47, 0.164, 0.108],
+    ];
+    const torso = [];
+    for (let i = 0; i < TORSO.length; i++) {
+        const [y, rx, rz] = TORSO[i];
+        torso.push(ring(0, y, 0, rx, rz, 0.74, spineBones(y)));
+    }
+    loft(B, torso, M_ROBE, [0, 0, 1], true, false);
+
+    // ---- sculptural tall layered storm-collar ring around neck/chest -------
+    // Three stacked, flaring sandstone-linen monolith rings on B_CHEST/B_NECK.
+    const collarLower = [
+        ring(0, 1.340, 0.004, 0.215, 0.156, 0.68, [B_CHEST, 0.85, B_NECK, 0.15]),
+        ring(0, 1.405, 0.008, 0.205, 0.152, 0.74, [B_CHEST, 0.55, B_NECK, 0.45]),
+        ring(0, 1.460, 0.010, 0.184, 0.142, 0.78, [B_CHEST, 0.25, B_NECK, 0.75]),
+    ];
+    loft(B, collarLower, M_MANTLE, [0, 0, 1], false, false);
+
+    const collarUpper = [
+        ring(0, 1.445, 0.010, 0.172, 0.144, 0.72, [B_CHEST, 0.30, B_NECK, 0.70]),
+        ring(0, 1.515, 0.016, 0.160, 0.148, 0.78, [B_NECK, 0.85, B_CHEST, 0.15]),
+        ring(0, 1.580, 0.020, 0.152, 0.146, 0.84, [B_NECK, 1, 0, 0]),
+        ring(0, 1.595, 0.018, 0.138, 0.134, 0.65, [B_NECK, 1, 0, 0]),
+    ];
+    loft(B, collarUpper, M_TUNIC, [0, 0, 1], false, false);
+
+    // Burnt terracotta upper edge piping on the storm collar
+    const collarTrim = [
+        ring(0, 1.568, 0.020, 0.155, 0.149, 0.84, [B_NECK, 1, 0, 0]),
+        ring(0, 1.588, 0.020, 0.154, 0.148, 0.86, [B_NECK, 1, 0, 0]),
+    ];
+    loft(B, collarTrim, M_TRIM, [0, 0, 1], false, false);
+
+    // ---- wider asymmetric draped left-shoulder poncho capelet (M_MANTLE) ---
+    // Sweeps broad and sculptural over the left shoulder (-X), tapering higher
+    // across the right shoulder for an unmistakable asymmetric desert silhouette.
+    const poncho = [
+        ring(-0.020, 1.465, -0.004, 0.245, 0.168, 0.78, [B_CHEST, 0.75, B_NECK, 0.25]),
+        ring(-0.052, 1.385, 0.000, 0.305, 0.194, 0.74, [B_CHEST, 1, 0, 0]),
+        ring(-0.072, 1.275, 0.004, 0.335, 0.205, 0.70, [B_CHEST, 0.85, B_SPINE, 0.15]),
+        ring(-0.088, 1.155, 0.008, 0.348, 0.208, 0.64, [B_CHEST, 0.55, B_SPINE, 0.45]),
+        ring(-0.095, 1.075, 0.010, 0.352, 0.204, 0.58, [B_SPINE, 0.75, B_CHEST, 0.25]),
+    ];
+    loft(B, poncho, M_MANTLE, [0, 0, 1], false, false);
+
+    // Terracotta woven border along the asymmetric poncho hem
+    const ponchoHem = [
+        ring(-0.093, 1.100, 0.009, 0.353, 0.207, 0.62, [B_SPINE, 0.70, B_CHEST, 0.30]),
+        ring(-0.096, 1.068, 0.010, 0.356, 0.206, 0.58, [B_SPINE, 0.80, B_CHEST, 0.20]),
+    ];
+    loft(B, ponchoHem, M_TRIM, [0, 0, 1], false, false);
+
+    // Sculpted left-shoulder layered capelet fold tracking left upper arm
+    const leftDrape = [
+        ring(-0.225, 1.445, 0.002, 0.135, 0.155, 0.76, [B_CHEST, 0.75, B_UPPER_L, 0.25]),
+        ring(-0.268, 1.335, 0.004, 0.145, 0.160, 0.70, [B_CHEST, 0.50, B_UPPER_L, 0.50]),
+        ring(-0.285, 1.210, 0.006, 0.125, 0.135, 0.62, [B_UPPER_L, 0.75, B_CHEST, 0.25]),
+    ];
+    loft(B, leftDrape, M_MANTLE, [0, 0, 1], true, true);
+
+    // Subtle right-shoulder draped linen wrap
+    const rightFold = [
+        ring(0.205, 1.435, 0.000, 0.095, 0.115, 0.72, [B_CHEST, 0.80, B_UPPER_R, 0.20]),
+        ring(0.225, 1.355, 0.002, 0.102, 0.118, 0.68, [B_CHEST, 0.65, B_UPPER_R, 0.35]),
+    ];
+    loft(B, rightFold, M_TUNIC, [0, 0, 1], true, true);
+
+    // ---- monolith layered linen overskirt & wide waist obi -----------------
+    const overskirt = [
+        ring(0, 0.945, 0, 0.180, 0.146, 0.64, spineBones(0.945)),
+        ring(0, 0.855, 0, 0.214, 0.172, 0.58, spineBones(0.855)),
+        ring(0, 0.765, 0, 0.232, 0.186, 0.54, spineBones(0.765)),
+    ];
+    loft(B, overskirt, M_MANTLE, [0, 0, 1], false, false);
+
+    // Wide pale chalk-linen obi sash cinched by twin dark espresso leather straps
+    const obi = [
+        ring(0, 0.945, 0, 0.168, 0.136, 0.64, spineBones(0.945)),
+        ring(0, 1.005, 0, 0.176, 0.142, 0.72, spineBones(1.005)),
+        ring(0, 1.065, 0, 0.162, 0.130, 0.66, spineBones(1.065)),
+    ];
+    loft(B, obi, M_TUNIC, [0, 0, 1], false, false);
+
+    for (const cy of [0.972, 1.032]) {
+        const cinch = [
+            ring(0, cy - 0.013, 0, 0.178, 0.144, 0.60, spineBones(cy)),
+            ring(0, cy + 0.013, 0, 0.178, 0.144, 0.66, spineBones(cy)),
+        ];
+        loft(B, cinch, M_LEATHER, [0, 0, 1], false, false);
+    }
+    // Matte dark oxide buckle rings at front waist
+    for (const bx of [-0.052, 0.052]) {
+        tube(B, [
+            [bx, 1.045, 0.144, B_ROOT], [bx, 0.960, 0.148, B_ROOT],
+        ], 0.016, 0.016, M_HARDWARE);
+    }
+
+    // ---- long hanging dual waist cinch straps (M_LEATHER on B_ROOT/B_THIGH) -
+    for (const sgn of [-1, 1]) {
+        const th = sgn < 0 ? B_THIGH_L : B_THIGH_R;
+        // Primary long front-side hanging leather cinch strap
+        tube(B, [
+            [sgn * 0.068, 1.015, 0.144, B_ROOT],
+            [sgn * 0.095, 0.865, 0.178, B_ROOT],
+            [sgn * 0.118, 0.695, 0.174, th],
+            [sgn * 0.130, 0.515, 0.160, th],
+        ], 0.020, 0.016, M_LEATHER);
+        // Weighted burnt terracotta end-tab
+        tube(B, [
+            [sgn * 0.130, 0.515, 0.160, th],
+            [sgn * 0.135, 0.455, 0.155, th],
+        ], 0.022, 0.008, M_TRIM);
+
+        // Secondary outer-hip companion cinch strap
+        tube(B, [
+            [sgn * 0.155, 0.990, 0.075, B_ROOT],
+            [sgn * 0.195, 0.835, 0.098, B_ROOT],
+            [sgn * 0.210, 0.670, 0.090, th],
+            [sgn * 0.214, 0.545, 0.082, th],
+        ], 0.015, 0.012, M_LEATHER);
+        // Oxide cinch keeper ring
+        tube(B, [
+            [sgn * 0.092, 0.890, 0.175, B_ROOT],
+            [sgn * 0.098, 0.850, 0.179, B_ROOT],
+        ], 0.023, 0.023, M_HARDWARE);
+    }
+
+    // ---- head, face wrap & oversized deep pointed desert cowl --------------
+    buildCoreNeckHead(B, M_TRIM);
+    buildHood(B, "drifter");
+
+    // ---- arms with soft wrapped linen forearm cuffs ------------------------
+    for (let a = 0; a < 2; a++) {
+        const s = a === 0 ? -1 : 1;
+        const fo = a === 0 ? B_FORE_L : B_FORE_R;
+        const hd = a === 0 ? B_HAND_L : B_HAND_R;
+        buildCoreArmAndHook(B, a, M_LEATHER, M_HARDWARE);
+
+        // Soft layered linen sleeve wraps around lower forearm
+        const wrapSleeve = limbRings(
+            s * 0.256, 1.075, 0.004, s * 0.264, 0.890, 0.014,
+            0.078, 0.070, 4, fo, hd, 0.66, 0.78, 1.0
+        );
+        loft(B, wrapSleeve, M_TUNIC, [0, 0, 1], true, true);
+        // Espresso leather wrist cinch band
+        const wristCinch = [
+            ring(s * 0.263, 0.930, 0.012, 0.076, 0.076, 0.58, [fo, 0.8, hd, 0.2]),
+            ring(s * 0.264, 0.902, 0.014, 0.075, 0.075, 0.56, [fo, 0.6, hd, 0.4]),
+        ];
+        loft(B, wristCinch, M_LEATHER, [0, 0, 1], false, false);
+    }
+
+    // ---- legs, twin sand-wrapped shin gaiter cuffs & 0.000 m flat boots ----
+    for (let l = 0; l < 2; l++) {
+        const s = l === 0 ? -1 : 1;
+        const th = l === 0 ? B_THIGH_L : B_THIGH_R;
+        const sh = l === 0 ? B_SHIN_L : B_SHIN_R;
+        const ft = l === 0 ? B_FOOT_L : B_FOOT_R;
+
+        // Billowing desert trousers
+        const thigh = limbRings(
+            s * 0.108, 0.905, 0, s * 0.108, 0.460, 0,
+            0.150, 0.112, 5, th, sh, 0.56, 0.74, 1.0
+        );
+        loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
+
+        const shin = [
+            ring(s * 0.108, 0.460, 0, 0.096, 0.096, 0.56, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.360, 0.004, 0.076, 0.076, 0.56, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.270, 0.006, 0.068, 0.068, 0.54, [sh, 1, 0, 0]),
+            ring(s * 0.100, 0.200, 0.006, 0.076, 0.078, 0.50, [sh, 0.6, ft, 0.4]),
+            ring(s * 0.100, 0.140, 0.004, 0.080, 0.082, 0.46, [sh, 0.25, ft, 0.75]),
+            ring(s * 0.100, 0.100, 0.000, 0.074, 0.078, 0.44, [ft, 1, 0, 0]),
+        ];
+        loft(B, shin, M_ROBE, [0, 0, 1], false, false);
+
+        // Twin sand-wrapped shin gaiter cuffs (strictly above y = 0.155 m)
+        const gaiter = [
+            ring(s * 0.108, 0.435, 0.002, 0.104, 0.104, 0.66, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.375, 0.004, 0.092, 0.092, 0.64, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.310, 0.006, 0.088, 0.088, 0.62, [sh, 1, 0, 0]),
+            ring(s * 0.105, 0.245, 0.006, 0.086, 0.088, 0.60, [sh, 0.85, ft, 0.15]),
+            ring(s * 0.102, 0.180, 0.005, 0.090, 0.092, 0.58, [sh, 0.50, ft, 0.50]),
+            ring(s * 0.100, 0.155, 0.004, 0.088, 0.090, 0.55, [sh, 0.35, ft, 0.65]),
+        ];
+        loft(B, gaiter, M_TUNIC, [0, 0, 1], true, true);
+
+        // Terracotta top gaiter binding + 3 dark espresso leather wrap straps
+        const topTie = [
+            ring(s * 0.108, 0.438, 0.002, 0.106, 0.106, 0.68, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.416, 0.003, 0.103, 0.103, 0.66, [sh, 1, 0, 0]),
+        ];
+        loft(B, topTie, M_TRIM, [0, 0, 1], false, false);
+
+        for (const [gy, gr] of [[0.355, 0.096], [0.280, 0.092], [0.205, 0.093]]) {
+            const strap = [
+                ring(s * 0.106, gy + 0.011, 0.006, gr, gr, 0.56, [sh, 0.85, ft, 0.15]),
+                ring(s * 0.106, gy - 0.011, 0.006, gr, gr, 0.54, [sh, 0.85, ft, 0.15]),
+            ];
+            loft(B, strap, M_LEATHER, [0, 0, 1], false, false);
+        }
+
+        buildBootFoot(B, s, ft, M_LEATHER);
+    }
+
+    return B;
+}
+
+// -----------------------------------------------------------------------------
+//  Outfit 3: BADLANDS SCOUT — Tactical Harvester
+// -----------------------------------------------------------------------------
+function buildScoutBody() {
+    const B = new Builder();
+
+    // ---- lean athletic tactical torso --------------------------------------
+    const TORSO = [
+        [0.86, 0.146, 0.114], [0.96, 0.120, 0.092], [1.05, 0.104, 0.082],
+        [1.14, 0.122, 0.094], [1.23, 0.154, 0.106], [1.32, 0.180, 0.114],
+        [1.40, 0.186, 0.116], [1.47, 0.158, 0.102],
+    ];
+    const torso = [];
+    for (let i = 0; i < TORSO.length; i++) {
+        const [y, rx, rz] = TORSO[i];
+        torso.push(ring(0, y, 0, rx, rz, 0.70, spineBones(y)));
+    }
+    loft(B, torso, M_ROBE, [0, 0, 1], true, false);
+
+    // ---- cropped tactical chest rig plates (high-cut above waist) ----------
+    const rigShell = [
+        ring(0, 1.165, 0.006, 0.152, 0.114, 0.62, spineBones(1.17)),
+        ring(0, 1.245, 0.014, 0.178, 0.126, 0.68, spineBones(1.25)),
+        ring(0, 1.335, 0.016, 0.198, 0.132, 0.72, spineBones(1.34)),
+        ring(0, 1.415, 0.010, 0.186, 0.122, 0.70, spineBones(1.42)),
+    ];
+    loft(B, rigShell, M_LEATHER, [0, 0, 1], true, true);
+
+    // Sculpted sternum armor plate & copper lower hem clips
+    const frontPlate = [
+        ring(0, 1.185, 0.030, 0.128, 0.106, 0.66, [B_CHEST, 0.6, B_SPINE, 0.4]),
+        ring(0, 1.290, 0.036, 0.148, 0.112, 0.72, [B_CHEST, 1, 0, 0]),
+        ring(0, 1.385, 0.028, 0.132, 0.104, 0.70, [B_CHEST, 1, 0, 0]),
+    ];
+    loft(B, frontPlate, M_MANTLE, [0, 0, 1], true, true);
+
+    // Compact dorsal spice-harvester breather pack on upper back (B_CHEST)
+    const backPack = [
+        ring(0, 1.180, -0.145, 0.105, 0.048, 0.56, [B_CHEST, 0.7, B_SPINE, 0.3]),
+        ring(0, 1.300, -0.155, 0.122, 0.056, 0.64, [B_CHEST, 1, 0, 0]),
+        ring(0, 1.405, -0.142, 0.108, 0.046, 0.68, [B_CHEST, 1, 0, 0]),
+    ];
+    loft(B, backPack, M_LEATHER, [0, 0, 1], true, true);
+    // Twin vertical brushed-steel vent cylinders on back pack
+    for (const vx of [-0.058, 0.058]) {
+        tube(B, [
+            [vx, 1.210, -0.195, B_CHEST], [vx, 1.395, -0.190, B_CHEST],
+        ], 0.024, 0.022, M_HARDWARE);
+        tube(B, [
+            [vx, 1.395, -0.190, B_CHEST], [vx, 1.425, -0.185, B_CHEST],
+        ], 0.026, 0.018, M_TRIM);
+    }
+
+    // Compact sleek tactical shoulder caps (narrower than obsidian pauldrons)
+    for (const sgn of [-1, 1]) {
+        const cap = [
+            ring(sgn * 0.198, 1.355, 0, 0.094, 0.104, 0.64, [B_CHEST, 0.8, sgn < 0 ? B_UPPER_L : B_UPPER_R, 0.2]),
+            ring(sgn * 0.208, 1.418, 0, 0.104, 0.112, 0.72, [B_CHEST, 1, 0, 0]),
+            ring(sgn * 0.182, 1.472, 0, 0.072, 0.082, 0.76, [B_CHEST, 0.7, B_NECK, 0.3]),
+        ];
+        loft(B, cap, M_MANTLE, [0, 0, 1], true, true);
+        // Rusted copper shoulder D-ring latch
+        tube(B, [
+            [sgn * 0.145, 1.455, 0.075, B_CHEST], [sgn * 0.165, 1.430, 0.088, B_CHEST],
+        ], 0.016, 0.016, M_TRIM);
+    }
+
+    // ---- diagonal cross-chest bandolier strap + twin metallic chest canisters
+    // Front diagonal bandolier (left shoulder to right hip)
+    tube(B, [
+        [-0.135, 1.445, 0.082, B_CHEST],
+        [-0.065, 1.355, 0.144, B_CHEST],
+        [0.015, 1.255, 0.152, B_CHEST],
+        [0.095, 1.145, 0.136, B_SPINE],
+        [0.145, 1.025, 0.105, B_ROOT],
+    ], 0.024, 0.022, M_LEATHER);
+    // Back diagonal bandolier return
+    tube(B, [
+        [-0.135, 1.445, -0.078, B_CHEST],
+        [-0.045, 1.320, -0.150, B_CHEST],
+        [0.065, 1.180, -0.145, B_SPINE],
+        [0.145, 1.025, -0.095, B_ROOT],
+    ], 0.022, 0.020, M_LEATHER);
+    // Rusted copper central bandolier buckle
+    tube(B, [
+        [-0.005, 1.280, 0.160, B_CHEST], [0.032, 1.238, 0.160, B_CHEST],
+    ], 0.028, 0.028, M_TRIM);
+
+    // Twin metallic chest canisters mounted along the upper chest bandolier (B_CHEST)
+    for (const [cx, cy, cz] of [[-0.075, 1.335, 0.164], [-0.018, 1.290, 0.172]]) {
+        const canister = [
+            ring(cx, cy - 0.056, cz, 0.024, 0.024, 0.62, [B_CHEST, 1, 0, 0]),
+            ring(cx, cy, cz + 0.004, 0.026, 0.026, 0.72, [B_CHEST, 1, 0, 0]),
+            ring(cx, cy + 0.056, cz, 0.024, 0.024, 0.74, [B_CHEST, 1, 0, 0]),
+        ];
+        loft(B, canister, M_HARDWARE, [0, 0, 1], true, true);
+        // Rusted copper canister cap & lower collar
+        const topCap = [
+            ring(cx, cy + 0.044, cz, 0.028, 0.028, 0.74, [B_CHEST, 1, 0, 0]),
+            ring(cx, cy + 0.066, cz, 0.026, 0.026, 0.76, [B_CHEST, 1, 0, 0]),
+        ];
+        loft(B, topCap, M_TRIM, [0, 0, 1], false, true);
+        const botCap = [
+            ring(cx, cy - 0.064, cz, 0.026, 0.026, 0.58, [B_CHEST, 1, 0, 0]),
+            ring(cx, cy - 0.044, cz, 0.028, 0.028, 0.60, [B_CHEST, 1, 0, 0]),
+        ];
+        loft(B, botCap, M_TRIM, [0, 0, 1], true, false);
+    }
+    // Breather feed hose from chest rig up right side to cheek respirator
+    tube(B, [
+        [0.095, 1.31, 0.125, B_CHEST], [0.122, 1.41, 0.095, B_CHEST],
+        [0.114, 1.50, 0.075, B_NECK],
+    ], 0.009, 0.009, M_HARDWARE);
+    tube(B, [
+        [0.114, 1.50, 0.075, B_HEAD], [0.095, 1.575, 0.092, B_HEAD],
+        [0.062, 1.605, 0.105, B_HEAD],
+    ], 0.009, 0.008, M_HARDWARE);
+
+    // ---- rugged tactical utility belt & rear harvester tool roll -----------
+    const belt = [
+        ring(0, 0.945, 0, 0.162, 0.128, 0.60, spineBones(0.945)),
+        ring(0, 0.995, 0, 0.168, 0.134, 0.68, spineBones(0.995)),
+        ring(0, 1.038, 0, 0.156, 0.124, 0.62, spineBones(1.038)),
+    ];
+    loft(B, belt, M_LEATHER, [0, 0, 1], false, false);
+    // Front copper tactical belt buckle
+    tube(B, [
+        [-0.032, 0.992, 0.140, B_ROOT], [0.032, 0.992, 0.140, B_ROOT],
+    ], 0.024, 0.024, M_TRIM, [0, 1, 0]);
+    // Rear horizontal harvester tool roll on lower back
+    tube(B, [
+        [-0.105, 0.960, -0.142, B_ROOT], [0.0, 0.955, -0.155, B_ROOT],
+        [0.105, 0.960, -0.142, B_ROOT],
+    ], 0.038, 0.038, M_MANTLE, [0, 1, 0]);
+
+    // ---- head, cheek respirator canisters & swept-back recon head-wrap -----
+    buildCoreNeckHead(B, M_TRIM);
+    // Twin cheek respirator pods (B_HEAD)
+    for (const sgn of [-1, 1]) {
+        tube(B, [
+            [sgn * 0.068, 1.595, 0.088, B_HEAD],
+            [sgn * 0.096, 1.588, 0.098, B_HEAD],
+        ], 0.022, 0.024, M_HARDWARE, [0, 1, 0]);
+        tube(B, [
+            [sgn * 0.092, 1.588, 0.097, B_HEAD],
+            [sgn * 0.104, 1.586, 0.101, B_HEAD],
+        ], 0.024, 0.018, M_TRIM, [0, 1, 0]);
+    }
+    buildHood(B, "scout");
+
+    // ---- arms with coiled forearm wrap bands (B_FORE_L / B_FORE_R) ---------
+    for (let a = 0; a < 2; a++) {
+        const s = a === 0 ? -1 : 1;
+        const up = a === 0 ? B_UPPER_L : B_UPPER_R;
+        const fo = a === 0 ? B_FORE_L : B_FORE_R;
+        const hd = a === 0 ? B_HAND_L : B_HAND_R;
+        buildCoreArmAndHook(B, a, M_LEATHER, M_HARDWARE);
+
+        // Tactical bicep strap
+        const bicep = [
+            ring(s * 0.236, 1.275, 0, 0.078, 0.078, 0.58, [up, 1, 0, 0]),
+            ring(s * 0.241, 1.235, 0, 0.076, 0.076, 0.56, [up, 1, 0, 0]),
+        ];
+        loft(B, bicep, M_LEATHER, [0, 0, 1], false, false);
+
+        // 5 stacked coiled forearm wrap bands alternating dusty taupe & charcoal leather
+        for (let wi = 0; wi < 5; wi++) {
+            const wy = 1.075 - wi * 0.038;
+            const wx = s * (0.254 + wi * 0.0022);
+            const wz = 0.004 + wi * 0.0026;
+            const rad = 0.082 - wi * 0.0028;
+            const mat = wi % 2 === 0 ? M_TUNIC : M_LEATHER;
+            const coil = [
+                ring(wx, wy + 0.015, wz, rad, rad, 0.62, [fo, 1, 0, 0]),
+                ring(wx, wy, wz + 0.001, rad + 0.005, rad + 0.005, 0.66, [fo, 1, 0, 0]),
+                ring(wx, wy - 0.015, wz + 0.002, rad - 0.001, rad - 0.001, 0.58, [fo, 0.9, hd, 0.1]),
+            ];
+            loft(B, coil, mat, [0, 0, 1], false, false);
+        }
+        // Copper tactical wrist buckle clasp
+        tube(B, [
+            [s * 0.305, 0.922, 0.014, fo], [s * 0.307, 0.892, 0.018, hd],
+        ], 0.013, 0.013, M_TRIM);
+    }
+
+    // ---- legs, twin rugged side thigh utility pouches & 0.000 m flat boots -
+    for (let l = 0; l < 2; l++) {
+        const s = l === 0 ? -1 : 1;
+        const th = l === 0 ? B_THIGH_L : B_THIGH_R;
+        const sh = l === 0 ? B_SHIN_L : B_SHIN_R;
+        const ft = l === 0 ? B_FOOT_L : B_FOOT_R;
+
+        const thigh = limbRings(
+            s * 0.108, 0.905, 0, s * 0.108, 0.460, 0,
+            0.136, 0.098, 5, th, sh, 0.52, 0.74, 1.0
+        );
+        loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
+
+        // Twin rugged side thigh utility pouches (B_THIGH_L / B_THIGH_R)
+        // Horizontal drop-leg holster straps around the thigh
+        for (const ty of [0.735, 0.605]) {
+            const hStrap = [
+                ring(s * 0.108, ty + 0.014, 0, 0.132, 0.128, 0.54, [th, 1, 0, 0]),
+                ring(s * 0.108, ty - 0.014, 0, 0.130, 0.126, 0.52, [th, 1, 0, 0]),
+            ];
+            loft(B, hStrap, M_LEATHER, [0, 0, 1], false, false);
+        }
+        // Belt-to-thigh drop suspender strap
+        tube(B, [
+            [s * 0.165, 0.975, 0.018, B_ROOT],
+            [s * 0.215, 0.835, 0.022, th],
+            [s * 0.228, 0.715, 0.020, th],
+        ], 0.016, 0.015, M_LEATHER);
+
+        // Main outer thigh utility pouch (rugged boxy profile)
+        const mainPouch = [
+            ring(s * 0.232, 0.750, 0.022, 0.056, 0.088, 0.58, [th, 1, 0, 0]),
+            ring(s * 0.244, 0.665, 0.022, 0.062, 0.094, 0.62, [th, 1, 0, 0]),
+            ring(s * 0.234, 0.575, 0.018, 0.056, 0.086, 0.54, [th, 1, 0, 0]),
+        ];
+        loft(B, mainPouch, M_LEATHER, [0, 0, 1], true, true);
+        // Scorched umber storm-flap lid & copper latch
+        const pouchFlap = [
+            ring(s * 0.240, 0.758, 0.022, 0.062, 0.094, 0.64, [th, 1, 0, 0]),
+            ring(s * 0.248, 0.712, 0.024, 0.064, 0.096, 0.62, [th, 1, 0, 0]),
+        ];
+        loft(B, pouchFlap, M_MANTLE, [0, 0, 1], true, false);
+        tube(B, [
+            [s * 0.296, 0.715, 0.026, th], [s * 0.298, 0.680, 0.026, th],
+        ], 0.014, 0.014, M_TRIM);
+        // Companion front-side utility canister on thigh
+        const sidePod = [
+            ring(s * 0.195, 0.720, 0.105, 0.030, 0.030, 0.60, [th, 1, 0, 0]),
+            ring(s * 0.195, 0.615, 0.105, 0.030, 0.030, 0.56, [th, 1, 0, 0]),
+        ];
+        loft(B, sidePod, M_HARDWARE, [0, 0, 1], true, true);
+
+        const shin = [
+            ring(s * 0.108, 0.460, 0, 0.090, 0.090, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.360, 0.004, 0.072, 0.072, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.270, 0.006, 0.064, 0.064, 0.52, [sh, 1, 0, 0]),
+            ring(s * 0.100, 0.200, 0.006, 0.075, 0.076, 0.48, [sh, 0.6, ft, 0.4]),
+            ring(s * 0.100, 0.140, 0.004, 0.080, 0.082, 0.44, [sh, 0.25, ft, 0.75]),
+            ring(s * 0.100, 0.100, 0.000, 0.074, 0.078, 0.42, [ft, 1, 0, 0]),
+        ];
+        loft(B, shin, M_ROBE, [0, 0, 1], false, false);
+
+        // Tactical knee guard with copper rivet bar & boot-top strap
+        const knee = [
+            ring(s * 0.104, 0.502, 0.012, 0.094, 0.098, 0.58, [th, 0.35, sh, 0.65]),
+            ring(s * 0.104, 0.455, 0.016, 0.098, 0.102, 0.62, [sh, 1, 0, 0]),
+            ring(s * 0.104, 0.408, 0.012, 0.088, 0.092, 0.56, [sh, 1, 0, 0]),
+        ];
+        loft(B, knee, M_LEATHER, [0, 0, 1], true, true);
+        const cuff = [
+            ring(s * 0.100, 0.190, 0.005, 0.084, 0.086, 0.54, [sh, 0.5, ft, 0.5]),
+            ring(s * 0.100, 0.160, 0.004, 0.085, 0.087, 0.52, [sh, 0.35, ft, 0.65]),
+        ];
+        loft(B, cuff, M_TRIM, [0, 0, 1], false, false);
+
+        buildBootFoot(B, s, ft, M_LEATHER);
+    }
+
+    return B;
+}
+
+// -----------------------------------------------------------------------------
+//  Outfit 4: CITADEL NOMAD — Imperial Silk & Bronze
+// -----------------------------------------------------------------------------
+function buildCitadelBody() {
+    const B = new Builder();
+
+    // ---- sleek imperial silk torso -----------------------------------------
+    const TORSO = [
+        [0.86, 0.150, 0.116], [0.96, 0.120, 0.094], [1.05, 0.102, 0.082],
+        [1.14, 0.124, 0.094], [1.23, 0.158, 0.108], [1.32, 0.188, 0.118],
+        [1.40, 0.194, 0.120], [1.47, 0.162, 0.104],
+    ];
+    const torso = [];
+    for (let i = 0; i < TORSO.length; i++) {
+        const [y, rx, rz] = TORSO[i];
+        torso.push(ring(0, y, 0, rx, rz, 0.72, spineBones(y)));
+    }
+    loft(B, torso, M_ROBE, [0, 0, 1], true, false);
+
+    // ---- sculpted faceted bronze chest cuirass (M_LEATHER = antique bronze) -
+    const cuirass = [
+        ring(0, 1.115, 0.008, 0.132, 0.104, 0.66, spineBones(1.12)),
+        ring(0, 1.185, 0.016, 0.160, 0.118, 0.72, spineBones(1.19)),
+        ring(0, 1.275, 0.024, 0.196, 0.134, 0.78, spineBones(1.28)),
+        ring(0, 1.365, 0.022, 0.208, 0.136, 0.82, spineBones(1.37)),
+        ring(0, 1.435, 0.012, 0.186, 0.122, 0.80, spineBones(1.44)),
+    ];
+    loft(B, cuirass, M_LEATHER, [0, 0, 1], true, true);
+
+    // Raised gilded sternum keel & high imperial gorget collar (M_TRIM/M_HARDWARE)
+    tube(B, [
+        [0, 1.445, 0.128, B_CHEST], [0, 1.345, 0.162, B_CHEST],
+        [0, 1.235, 0.150, B_CHEST], [0, 1.135, 0.122, B_SPINE],
+    ], 0.022, 0.014, M_TRIM);
+    // Faceted bronze-and-gold chest V-chevron ribs
+    for (const sgn of [-1, 1]) {
+        tube(B, [
+            [0, 1.310, 0.162, B_CHEST],
+            [sgn * 0.095, 1.365, 0.145, B_CHEST],
+            [sgn * 0.175, 1.415, 0.088, B_CHEST],
+        ], 0.015, 0.012, M_HARDWARE);
+        tube(B, [
+            [0, 1.215, 0.148, B_CHEST],
+            [sgn * 0.088, 1.255, 0.132, B_CHEST],
+            [sgn * 0.155, 1.295, 0.080, B_CHEST],
+        ], 0.012, 0.010, M_TRIM);
+    }
+    // Gilded royal gorget ring around collarbone
+    const gorget = [
+        ring(0, 1.430, 0.010, 0.182, 0.126, 0.80, [B_CHEST, 0.55, B_NECK, 0.45]),
+        ring(0, 1.472, 0.012, 0.164, 0.118, 0.84, [B_NECK, 0.80, B_CHEST, 0.20]),
+        ring(0, 1.505, 0.010, 0.140, 0.108, 0.82, [B_NECK, 1, 0, 0]),
+    ];
+    loft(B, gorget, M_TRIM, [0, 0, 1], false, false);
+
+    // ---- curved twin imperial shoulder pauldrons (B_CHEST, B_UPPER_L/R) ----
+    for (const sgn of [-1, 1]) {
+        const up = sgn < 0 ? B_UPPER_L : B_UPPER_R;
+        // Upper sweeping imperial arch pauldron
+        const pauldronTop = [
+            ring(sgn * 0.195, 1.375, 0.000, 0.115, 0.132, 0.72, [B_CHEST, 0.65, up, 0.35]),
+            ring(sgn * 0.238, 1.445, 0.000, 0.144, 0.152, 0.80, [B_CHEST, 0.85, up, 0.15]),
+            ring(sgn * 0.248, 1.512, 0.000, 0.118, 0.124, 0.86, [B_CHEST, 0.80, B_NECK, 0.20]),
+            ring(sgn * 0.215, 1.555, 0.000, 0.056, 0.068, 0.88, [B_CHEST, 0.60, B_NECK, 0.40]),
+        ];
+        loft(B, pauldronTop, M_LEATHER, [0, 0, 1], true, true);
+
+        // Curved lower articulating wing plate skinned to upper arm
+        const pauldronWing = [
+            ring(sgn * 0.235, 1.365, 0.000, 0.116, 0.124, 0.72, [up, 0.75, B_CHEST, 0.25]),
+            ring(sgn * 0.252, 1.295, 0.000, 0.106, 0.112, 0.68, [up, 1, 0, 0]),
+            ring(sgn * 0.255, 1.235, 0.000, 0.088, 0.094, 0.64, [up, 1, 0, 0]),
+        ];
+        loft(B, pauldronWing, M_LEATHER, [0, 0, 1], true, true);
+
+        // Imperial gold raised ridge crest sweeping along pauldron crown
+        tube(B, [
+            [sgn * 0.190, 1.545, 0.000, B_CHEST],
+            [sgn * 0.275, 1.480, 0.000, B_CHEST],
+            [sgn * 0.320, 1.390, 0.000, up],
+            [sgn * 0.310, 1.290, 0.000, up],
+        ], 0.016, 0.011, M_HARDWARE);
+        const rimGold = [
+            ring(sgn * 0.254, 1.250, 0.000, 0.095, 0.101, 0.74, [up, 1, 0, 0]),
+            ring(sgn * 0.256, 1.230, 0.000, 0.091, 0.097, 0.74, [up, 1, 0, 0]),
+        ];
+        loft(B, rimGold, M_TRIM, [0, 0, 1], false, false);
+    }
+
+    // ---- wide layered royal cummerbund waist sash (B_ROOT / B_SPINE) -------
+    const cummerbund = [
+        ring(0, 0.895, 0, 0.178, 0.144, 0.62, spineBones(0.895)),
+        ring(0, 0.960, 0, 0.172, 0.138, 0.70, spineBones(0.960)),
+        ring(0, 1.035, 0, 0.164, 0.132, 0.72, spineBones(1.035)),
+        ring(0, 1.105, 0, 0.154, 0.124, 0.68, spineBones(1.105)),
+    ];
+    loft(B, cummerbund, M_MANTLE, [0, 0, 1], false, false);
+
+    // Pale sage-ash silk diagonal sash pleat layered over the cummerbund
+    const sageFold = [
+        ring(0, 0.965, 0.005, 0.177, 0.144, 0.74, spineBones(0.965)),
+        ring(0, 1.020, 0.006, 0.174, 0.142, 0.78, spineBones(1.020)),
+        ring(0, 1.062, 0.005, 0.166, 0.135, 0.74, spineBones(1.062)),
+    ];
+    loft(B, sageFold, M_TUNIC, [0, 0, 1], false, false);
+
+    // Dual gilded imperial filigree belt bands & front solar emblem clasp
+    for (const gy of [0.925, 1.088]) {
+        const gBand = [
+            ring(0, gy - 0.012, 0, 0.180, 0.146, 0.78, spineBones(gy)),
+            ring(0, gy + 0.012, 0, 0.180, 0.146, 0.82, spineBones(gy)),
+        ];
+        loft(B, gBand, M_HARDWARE, [0, 0, 1], false, false);
+    }
+    tube(B, [
+        [0, 1.075, 0.148, B_SPINE], [0, 0.945, 0.154, B_ROOT],
+    ], 0.030, 0.024, M_TRIM);
+
+    // Royal embroidered front & rear tabard panels hanging from the cummerbund
+    for (const zDir of [1, -1]) {
+        const tabard = [
+            ring(0, 0.930, zDir * 0.140, 0.092, 0.022, 0.66, [B_ROOT, 1, 0, 0]),
+            ring(0, 0.810, zDir * 0.164, 0.106, 0.022, 0.62, [B_ROOT, 1, 0, 0]),
+            ring(0, 0.695, zDir * 0.172, 0.088, 0.018, 0.58, [B_ROOT, 1, 0, 0]),
+        ];
+        loft(B, tabard, M_MANTLE, [0, 0, 1], true, true);
+        const tabardEdge = [
+            ring(0, 0.715, zDir * 0.172, 0.094, 0.021, 0.68, [B_ROOT, 1, 0, 0]),
+            ring(0, 0.688, zDir * 0.173, 0.086, 0.019, 0.68, [B_ROOT, 1, 0, 0]),
+        ];
+        loft(B, tabardEdge, M_TRIM, [0, 0, 1], false, true);
+    }
+
+    // ---- head, sage-ash cowl & geometric gilded brow-diadem crest ----------
+    buildCoreNeckHead(B, M_HARDWARE);
+    buildHood(B, "citadel");
+
+    // Geometric gilded brow-diadem crest arcing along the upper hood rim (B_HOOD)
+    const diademPts = [];
+    const rimP = [0, 0, 0];
+    for (let i = -4; i <= 4; i++) {
+        const sParam = ((i * 0.042) + 1) % 1;
+        hoodRimPoint(sParam, rimP);
+        const peak = Math.max(0, 1 - Math.abs(i) / 4);
+        diademPts.push([
+            rimP[0] * 1.04,
+            rimP[1] + 0.012 + peak * 0.032,
+            rimP[2] + 0.018 + peak * 0.014,
+            B_HOOD,
+        ]);
+    }
+    tube(B, diademPts, 0.011, 0.011, M_HARDWARE, [0, 1, 0]);
+    // Central geometric solar diamond spire above the brow
+    hoodRimPoint(0, rimP);
+    const spire = [
+        ring(rimP[0], rimP[1] + 0.018, rimP[2] + 0.026, 0.026, 0.014, 0.86, [B_HOOD, 1, 0, 0]),
+        ring(rimP[0], rimP[1] + 0.062, rimP[2] + 0.032, 0.034, 0.016, 0.90, [B_HOOD, 1, 0, 0]),
+        ring(rimP[0], rimP[1] + 0.112, rimP[2] + 0.024, 0.008, 0.008, 0.92, [B_HOOD, 1, 0, 0]),
+    ];
+    loft(B, spire, M_TRIM, [0, 0, 1], true, true);
+
+    // ---- arms with flared burnished-bronze forearm bracers (B_FORE_L/R) ----
+    for (let a = 0; a < 2; a++) {
+        const s = a === 0 ? -1 : 1;
+        const fo = a === 0 ? B_FORE_L : B_FORE_R;
+        const hd = a === 0 ? B_HAND_L : B_HAND_R;
+        buildCoreArmAndHook(B, a, M_ROBE, M_HARDWARE);
+
+        // Flared bronze vambrace bracer (flares boldly near elbow, tapers to wrist)
+        const bracer = [
+            ring(s * 0.253, 1.105, 0.003, 0.098, 0.094, 0.78, [fo, 1, 0, 0]),
+            ring(s * 0.256, 1.035, 0.006, 0.088, 0.086, 0.74, [fo, 1, 0, 0]),
+            ring(s * 0.260, 0.955, 0.011, 0.076, 0.075, 0.70, [fo, 0.85, hd, 0.15]),
+            ring(s * 0.263, 0.892, 0.015, 0.072, 0.070, 0.68, [fo, 0.55, hd, 0.45]),
+        ];
+        loft(B, bracer, M_LEATHER, [0, 0, 1], true, true);
+        // Gilded elbow flare rim & wrist ring + outer bronze ridge
+        const elbowRim = [
+            ring(s * 0.252, 1.112, 0.003, 0.102, 0.098, 0.82, [fo, 1, 0, 0]),
+            ring(s * 0.254, 1.092, 0.004, 0.097, 0.093, 0.80, [fo, 1, 0, 0]),
+        ];
+        loft(B, elbowRim, M_TRIM, [0, 0, 1], false, false);
+        const wristRim = [
+            ring(s * 0.263, 0.908, 0.014, 0.076, 0.074, 0.76, [fo, 0.65, hd, 0.35]),
+            ring(s * 0.264, 0.888, 0.015, 0.075, 0.073, 0.74, [fo, 0.50, hd, 0.50]),
+        ];
+        loft(B, wristRim, M_HARDWARE, [0, 0, 1], false, false);
+    }
+
+    // ---- legs with flared bronze shin greaves & 0.000 m flat boots ---------
+    for (let l = 0; l < 2; l++) {
+        const s = l === 0 ? -1 : 1;
+        const th = l === 0 ? B_THIGH_L : B_THIGH_R;
+        const sh = l === 0 ? B_SHIN_L : B_SHIN_R;
+        const ft = l === 0 ? B_FOOT_L : B_FOOT_R;
+
+        const thigh = limbRings(
+            s * 0.108, 0.905, 0, s * 0.108, 0.460, 0,
+            0.144, 0.104, 5, th, sh, 0.54, 0.74, 1.0
+        );
+        loft(B, thigh, M_ROBE, [0, 0, 1], true, false);
+
+        const shin = [
+            ring(s * 0.108, 0.460, 0, 0.092, 0.092, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.360, 0.004, 0.072, 0.072, 0.55, [sh, 1, 0, 0]),
+            ring(s * 0.108, 0.270, 0.006, 0.064, 0.064, 0.52, [sh, 1, 0, 0]),
+            ring(s * 0.100, 0.200, 0.006, 0.075, 0.076, 0.48, [sh, 0.6, ft, 0.4]),
+            ring(s * 0.100, 0.140, 0.004, 0.080, 0.082, 0.44, [sh, 0.25, ft, 0.75]),
+            ring(s * 0.100, 0.100, 0.000, 0.074, 0.078, 0.42, [ft, 1, 0, 0]),
+        ];
+        loft(B, shin, M_ROBE, [0, 0, 1], false, false);
+
+        // Flared burnished-bronze shin greave (strictly above y = 0.155 m)
+        const greave = [
+            ring(s * 0.106, 0.515, 0.010, 0.104, 0.108, 0.76, [th, 0.25, sh, 0.75]),
+            ring(s * 0.107, 0.445, 0.012, 0.102, 0.106, 0.78, [sh, 1, 0, 0]),
+            ring(s * 0.107, 0.345, 0.009, 0.088, 0.092, 0.72, [sh, 1, 0, 0]),
+            ring(s * 0.104, 0.240, 0.008, 0.084, 0.088, 0.68, [sh, 0.85, ft, 0.15]),
+            ring(s * 0.101, 0.165, 0.007, 0.096, 0.100, 0.72, [sh, 0.45, ft, 0.55]),
+        ];
+        loft(B, greave, M_LEATHER, [0, 0, 1], true, true);
+
+        // Imperial gold front shin ridge & flared ankle collar
+        tube(B, [
+            [s * 0.106, 0.515, 0.118, sh],
+            [s * 0.106, 0.350, 0.102, sh],
+            [s * 0.102, 0.175, 0.106, sh],
+        ], 0.015, 0.012, M_TRIM);
+        const ankleTrim = [
+            ring(s * 0.101, 0.178, 0.007, 0.098, 0.102, 0.76, [sh, 0.50, ft, 0.50]),
+            ring(s * 0.101, 0.158, 0.006, 0.099, 0.103, 0.74, [sh, 0.40, ft, 0.60]),
+        ];
+        loft(B, ankleTrim, M_HARDWARE, [0, 0, 1], false, false);
+
+        // Dark espresso-obsidian imperial boots with exact 0.000 m flat soles
+        buildBootFoot(B, s, ft, M_ROBE);
+    }
+
+    return B;
+}
+
+export function buildBody(scene, outfitId = "obsidian") {
+    const name = outfitId === "obsidian" ? "charBody" : "charBody_" + outfitId;
+    return finishSkinned(scene, name, buildBodyData(outfitId));
 }
 
 /**
@@ -659,18 +1479,40 @@ export function hoodRimPoint(s, out) {
     return out;
 }
 
-function hoodBasePoint(s, out) {
+function hoodBasePoint(s, out, style = "obsidian") {
     const a = s * Math.PI * 2;
+    if (style === "drifter") {
+        // Wider monolith shoulder spread
+        out[0] = 0.305 * Math.sin(a);
+        out[1] = 1.295;
+        out[2] = -0.028 - 0.265 * Math.cos(a);
+        return out;
+    }
+    if (style === "scout") {
+        // Compact close-fitting tactical recon wrap
+        out[0] = 0.244 * Math.sin(a);
+        out[1] = 1.345;
+        out[2] = -0.015 - 0.204 * Math.cos(a);
+        return out;
+    }
+    if (style === "citadel") {
+        // Structured royal cowl sitting cleanly atop the bronze gorget
+        out[0] = 0.274 * Math.sin(a);
+        out[1] = 1.325;
+        out[2] = -0.022 - 0.232 * Math.cos(a);
+        return out;
+    }
     out[0] = 0.268 * Math.sin(a);
     out[1] = 1.318;
     out[2] = -0.020 - 0.224 * Math.cos(a);
     return out;
 }
 
-function buildHood(B) {
+function buildHood(B, style = "obsidian") {
     const rim = [0, 0, 0];
     const base = [0, 0, 0];
     let prevRow = null;
+    const matId = style === "citadel" ? M_TUNIC : M_MANTLE;
 
     for (let r = 0; r <= HOOD_ROWS; r++) {
         const t = r / HOOD_ROWS;
@@ -678,7 +1520,7 @@ function buildHood(B) {
         for (let c = 0; c < HOOD_COLS; c++) {
             const s = c / HOOD_COLS;
             hoodRimPoint(s, rim);
-            hoodBasePoint(s, base);
+            hoodBasePoint(s, base, style);
 
             // Control point.
             //
@@ -701,10 +1543,29 @@ function buildHood(B) {
             nx /= nl; ny /= nl; nz /= nl;
             // Radius out from the head: widest over the crown, tightest at the
             // throat, which is what gives the cowl its peak.
-            const rad = 0.238 + 0.105 * ca;
+            let rad = 0.238 + 0.105 * ca;
+            let peakY = 0;
+            let peakZ = 0;
+            if (style === "drifter") {
+                // Oversized deep pointed desert cowl: dramatic monolith peak
+                const crown = Math.max(0, ca);
+                rad = 0.264 + 0.156 * ca + 0.052 * crown * crown;
+                peakY = 0.055 * crown * crown;
+                peakZ = -0.075 * crown * crown;
+            } else if (style === "scout") {
+                // Sleek swept-back recon wrap: hugs tighter with swept crown ridge
+                const crown = Math.max(0, ca);
+                rad = 0.214 + 0.078 * ca;
+                peakZ = -0.048 * crown * crown;
+            } else if (style === "citadel") {
+                // Architectural royal sage-ash cowl with noble arch
+                const crown = Math.max(0, ca);
+                rad = 0.246 + 0.118 * ca;
+                peakY = 0.024 * crown;
+            }
             const mx = HEAD_C[0] + nx * rad;
-            const my = HEAD_C[1] + ny * rad;
-            const mz = HEAD_C[2] + nz * rad;
+            const my = HEAD_C[1] + ny * rad + peakY;
+            const mz = HEAD_C[2] + nz * rad + peakZ;
 
             const it = 1 - t;
             const px = it * it * rim[0] + 2 * it * t * mx + t * t * base[0];
@@ -716,7 +1577,7 @@ function buildHood(B) {
             const ao = 0.34 + 0.55 * Math.min(1, t * 2.2);
             // UVs in metres: the rim is about a metre round and the sweep from
             // rim to shoulder about 45 cm.
-            row.push(B.vert(px, py, pz, s * 1.02, t * 0.45, M_MANTLE, ao, B_HOOD, 1, 0, 0));
+            row.push(B.vert(px, py, pz, s * 1.02, t * 0.45, matId, ao, B_HOOD, 1, 0, 0));
         }
         if (prevRow) {
             for (let c = 0; c < HOOD_COLS; c++) {
@@ -725,6 +1586,34 @@ function buildHood(B) {
             }
         }
         prevRow = row;
+    }
+
+    // Style-specific sculptural cowl crests on B_HOOD
+    if (style === "drifter") {
+        // Trailing pointed monolith cowl tail behind the crown
+        const tail = [
+            ring(0, 1.855, -0.145, 0.068, 0.056, 0.72, [B_HOOD, 1, 0, 0]),
+            ring(0, 1.885, -0.265, 0.046, 0.036, 0.76, [B_HOOD, 1, 0, 0]),
+            ring(0, 1.845, -0.365, 0.018, 0.014, 0.78, [B_HOOD, 1, 0, 0]),
+        ];
+        loft(B, tail, M_MANTLE, [0, 1, 0], true, true);
+    } else if (style === "scout") {
+        // Sleek swept-back desert recon head-wrap dorsal crest & brow visor
+        const crest = [
+            ring(0, 1.805, 0.045, 0.022, 0.028, 0.72, [B_HOOD, 1, 0, 0]),
+            ring(0, 1.842, -0.065, 0.028, 0.042, 0.78, [B_HOOD, 1, 0, 0]),
+            ring(0, 1.812, -0.215, 0.022, 0.034, 0.76, [B_HOOD, 1, 0, 0]),
+            ring(0, 1.735, -0.315, 0.010, 0.014, 0.72, [B_HOOD, 1, 0, 0]),
+        ];
+        loft(B, crest, M_MANTLE, [0, 1, 0], true, true);
+        // Brushed dark steel recon visor brow bar
+        const visorPts = [];
+        for (let i = -3; i <= 3; i++) {
+            const sp = ((i * 0.045) + 1) % 1;
+            hoodRimPoint(sp, rim);
+            visorPts.push([rim[0] * 1.02, rim[1] - 0.010, rim[2] + 0.020, B_HOOD]);
+        }
+        tube(B, visorPts, 0.012, 0.012, M_HARDWARE, [0, 1, 0]);
     }
 }
 

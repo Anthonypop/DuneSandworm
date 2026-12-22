@@ -1062,6 +1062,34 @@ export class DesertMonuments {
         }
     }
 
+    /**
+     * Shatter all intact destructible ruins within `radius` metres of (x, z)
+     * with outward radial shockwave velocity. NaN-guarded and zero allocations.
+     * @returns {number} number of ruins shattered
+     */
+    shatterWithinRadius(x, z, radius, rig, spray, audio) {
+        if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(radius) || radius <= 0) {
+            return 0;
+        }
+        let count = 0;
+        for (let i = 0; i < this.destructibles.length; i++) {
+            const m = this.destructibles[i];
+            if (m.state !== STATE_INTACT) continue;
+            const dx = m.x - x;
+            const dz = m.z - z;
+            const d = Math.hypot(dx, dz);
+            const maxR = radius + (m.hitRadius || m.radius || 3.0);
+            if (d <= maxR) {
+                const inv = d > 1e-4 ? 1 / d : 0;
+                const wvx = inv > 0 ? dx * inv * 18.0 : 18.0;
+                const wvz = inv > 0 ? dz * inv * 18.0 : 0.0;
+                this._smashRuin(m, wvx, wvz, rig, spray, audio);
+                count++;
+            }
+        }
+        return count;
+    }
+
     _checkWormSmashes(worm, character, rig, spray, audio) {
         if (!worm || worm._emerge <= 0.35 || !character || !(character.speed > 2.0)) return;
         const head = worm._head;

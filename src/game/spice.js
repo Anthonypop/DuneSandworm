@@ -10,6 +10,18 @@ const HUD_CSS = `
   font-family: "Segoe UI", "Inter", ui-sans-serif, system-ui, sans-serif;
   color: #fff5e1;
   user-select: none;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 320ms ease, visibility 320ms ease;
+}
+#spice-hud.menu-hidden {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+body.menu-open #hint {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Subtle cinematic edge corona glow that warms softly at top worm speed */
@@ -24,7 +36,12 @@ const HUD_CSS = `
   position: fixed; inset: 0; pointer-events: none;
   box-shadow: inset 0 0 96px rgba(242, 166, 66, 0.34);
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity 280ms ease, box-shadow 320ms ease;
+}
+#spice-hud .dune-surge.prescience {
+  box-shadow:
+    inset 0 0 124px rgba(255, 198, 78, 0.56),
+    inset 0 0 42px rgba(255, 232, 160, 0.36);
 }
 
 /* ---- Top-left: Solar Eclipse Spice Ring ---- */
@@ -139,6 +156,22 @@ const HUD_CSS = `
   color: #f6b65c;
   text-shadow: 0 0 14px rgba(242, 166, 66, 0.55), 0 1px 8px rgba(0, 0, 0, 0.92);
 }
+#spice-hud #spice-feat {
+  margin-top: 7px;
+  min-height: 15px;
+  font-size: 10px; font-weight: 500; letter-spacing: 0.30em; text-indent: 0.30em;
+  text-transform: uppercase;
+  color: #ffe3a3;
+  text-shadow: 0 0 16px rgba(245, 179, 82, 0.88), 0 1px 8px rgba(0, 0, 0, 0.96);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+#spice-hud #spice-feat.show {
+  opacity: 1;
+  transform: translateY(0);
+}
 
 /* ---- Top-right: Velocity & Anamorphic Flare Gauge ---- */
 #spice-hud .hud-vel {
@@ -226,7 +259,7 @@ body.ov-open #spice-hud .hud-vel {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
   display: flex; align-items: center; gap: 4px;
   padding: 7px 22px;
-  background: linear-gradient(90deg, transparent 0%, rgba(8, 7, 5, 0.56) 14%, rgba(8, 7, 5, 0.56) 86%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(8, 7, 5, 0.56) 10%, rgba(8, 7, 5, 0.56) 90%, transparent 100%);
 }
 #spice-hud .hud-abilities::before {
   content: ""; position: absolute; left: 10%; right: 10%; top: 0; height: 1px;
@@ -236,29 +269,70 @@ body.ov-open #spice-hud .hud-vel {
   content: ""; position: absolute; left: 18%; right: 18%; bottom: 0; height: 1px;
   background: linear-gradient(90deg, transparent, rgba(79, 170, 184, 0.35), transparent);
 }
+#spice-hud .hud-kit-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 72px;
+  margin-right: 8px;
+  padding: 3px 9px;
+  border-radius: 2px;
+  border: 1px solid rgba(79, 170, 184, 0.52);
+  background: rgba(7, 30, 36, 0.72);
+  font-size: 8.5px; font-weight: 500; letter-spacing: 0.28em; text-indent: 0.28em;
+  text-transform: uppercase;
+  color: #8de0ec;
+  text-shadow: 0 0 10px rgba(79, 170, 184, 0.55);
+  white-space: nowrap;
+  transition: all 240ms ease;
+}
+#spice-hud .hud-kit-badge.riding {
+  border-color: rgba(245, 179, 82, 0.72);
+  background: rgba(42, 22, 6, 0.78);
+  color: #ffe3a3;
+  text-shadow: 0 0 12px rgba(245, 179, 82, 0.78);
+  box-shadow: 0 0 14px rgba(245, 179, 82, 0.30);
+}
 #spice-hud .ab-slot {
   position: relative;
   display: flex; align-items: center; gap: 7px;
-  padding: 3px 12px;
-  font-size: 9px; letter-spacing: 0.26em; text-transform: uppercase;
-  color: rgba(226, 202, 168, 0.76);
+  padding: 4px 12px 6px;
+  font-size: 9px; letter-spacing: 0.24em; text-transform: uppercase;
+  color: rgba(226, 202, 168, 0.80);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
-  transition: color 180ms ease, text-shadow 180ms ease;
+  white-space: nowrap;
+  transition: color 180ms ease, text-shadow 180ms ease, opacity 180ms ease;
 }
 #spice-hud .ab-slot:not(:last-child)::after {
-  content: ""; position: absolute; right: 0; top: 25%; bottom: 25%; width: 1px;
+  content: ""; position: absolute; right: 0; top: 22%; bottom: 26%; width: 1px;
   background: rgba(245, 179, 82, 0.22);
 }
 #spice-hud .ab-key {
   display: inline-grid; place-items: center;
-  width: 17px; height: 17px; border-radius: 50%;
+  width: 17px; height: 17px; border-radius: 50%; flex-shrink: 0;
   border: 1px solid rgba(245, 179, 82, 0.42);
   font-size: 9px; letter-spacing: 0; font-weight: 400;
   color: #ffe6b6;
   background: rgba(14, 10, 6, 0.55);
   transition: all 180ms ease;
 }
+#spice-hud .ab-cd {
+  position: absolute;
+  left: 0; bottom: 0;
+  height: 1.5px;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(242, 170, 76, 0.42), #ffd88a, #fff8e6);
+  box-shadow: 0 0 8px rgba(245, 179, 82, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+#spice-hud .ab-slot.cooldown {
+  opacity: 0.46;
+}
+#spice-hud .ab-slot.cooldown .ab-cd {
+  opacity: 0.95;
+}
 #spice-hud .ab-slot.active {
+  opacity: 1;
   color: #fff8ea;
   text-shadow: 0 0 14px rgba(255, 198, 100, 0.92);
 }
@@ -267,6 +341,10 @@ body.ov-open #spice-hud .hud-vel {
   background: rgba(242, 170, 76, 0.42);
   box-shadow: 0 0 14px 2px rgba(245, 179, 82, 0.85);
   color: #ffffff;
+}
+#spice-hud .ab-slot.active .ab-cd {
+  opacity: 1;
+  box-shadow: 0 0 12px 1px rgba(255, 206, 118, 0.95);
 }
 
 /* ---- Center Cinematic Event Banner ---- */
@@ -333,6 +411,16 @@ body.ov-open #spice-hud .hud-vel {
   font-variant-numeric: tabular-nums;
   color: #fff6e6;
 }
+#spice-hud .sum-stat-wide {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+  border-top: 1px solid rgba(245, 179, 82, 0.20);
+}
+#spice-hud .sum-stat-wide .sum-stat-val {
+  font-size: 26px;
+  color: #ffe3a3;
+  text-shadow: 0 0 18px rgba(245, 179, 82, 0.65);
+}
 #spice-hud .sum-foot {
   font-size: 10px; letter-spacing: 0.34em; text-transform: uppercase;
   color: #f6b65c;
@@ -389,7 +477,7 @@ export function pickClearSpiceTarget(px, pz, facing, first, exclusionZones = [],
 export class SpiceGame {
   /**
    * @param {import("../character/controller.js").CharacterController} character
-   * @param {{ exclusionZones?: Array<{x:number,z:number,r:number}>, audio?: any, beacon?: any, spray?: any, rig?: any, scene?: any, terrain?: any }} [opts]
+   * @param {{ exclusionZones?: Array<{x:number,z:number,r:number}>, audio?: any, beacon?: any, spray?: any, rig?: any, scene?: any, terrain?: any, spells?: any }} [opts]
    */
   constructor(character, opts = {}) {
     this.ch = character;
@@ -400,6 +488,7 @@ export class SpiceGame {
     this.rig = opts.rig || null;
     this.scene = opts.scene || null;
     this.terrain = opts.terrain || null;
+    this.spells = opts.spells || null;
 
     let cycleSec = 120;
     if (typeof window !== "undefined" && window.location && window.location.search) {
@@ -412,6 +501,16 @@ export class SpiceGame {
     this.started = false; this.done = false;
     this.combo = 0; this.maxCombo = 0; this.comboTimer = 0;
     this.ruinsSmashed = 0; this.peakKmh = 0; this.elapsed = 0;
+    this.score = 0;
+    this._menuOpen = false;
+    this._featTimer = 0;
+    this._hudTime = 0;
+    this._prescienceOn = false;
+    this._kitMode = "";
+    this._slotNames = ["", "", "", "", ""];
+    this._slotCdPct = [-1, -1, -1, -1, -1];
+    this._slotActive = [false, false, false, false, false];
+    this._slotCooldown = [false, false, false, false, false];
     this.target = { x: 0, z: 56 };
     this._place(true);
 
@@ -453,13 +552,14 @@ export class SpiceGame {
           '<div id="spice-time">2:00</div>' +
           '<div class="hud-hairline"></div>' +
           '<div id="spice-nav">spice ahead</div>' +
+          '<div id="spice-feat"></div>' +
         '</div>' +
 
         '<div class="hud-vel">' +
           '<div class="vel-row"><div id="spice-speed">0</div><div class="vel-unit">KM/H</div></div>' +
           '<div class="vel-bar"><div class="vel-bar-fill" id="vel-bar-fill"></div></div>' +
           '<div class="vel-state" id="vel-state">ON FOOT</div>' +
-          '<div class="vel-meta" id="vel-meta">R RESTART &middot; M SOUND</div>' +
+          '<div class="vel-meta" id="vel-meta">R RESTART &middot; C GARB &middot; M SOUND</div>' +
         '</div>' +
 
         '<div class="hud-msg-wrap" id="hud-msg-wrap">' +
@@ -476,19 +576,22 @@ export class SpiceGame {
             '<div><div class="sum-stat-label">PEAK SPEED</div><div class="sum-stat-val" id="sum-speed">0 KM/H</div></div>' +
             '<div><div class="sum-stat-label">RUINS SMASHED</div><div class="sum-stat-val" id="sum-ruins">0</div></div>' +
             '<div><div class="sum-stat-label">MAX CHAIN</div><div class="sum-stat-val" id="sum-chain">x0</div></div>' +
+            '<div class="sum-stat-wide"><div class="sum-stat-label">STYLE SCORE</div><div class="sum-stat-val" id="sum-score">0</div></div>' +
           '</div>' +
           '<div class="sum-foot">PRESS R TO RIDE AGAIN</div>' +
         '</div>' +
 
         '<div class="hud-abilities" id="hud-abilities">' +
-          '<div class="ab-slot" data-ab="1"><span class="ab-key">1</span><span>SURGE</span></div>' +
-          '<div class="ab-slot" data-ab="2"><span class="ab-key">2</span><span>LASH</span></div>' +
-          '<div class="ab-slot" data-ab="3"><span class="ab-key">3</span><span>BLOW</span></div>' +
-          '<div class="ab-slot" data-ab="4"><span class="ab-key">4</span><span>SHARDS</span></div>' +
-          '<div class="ab-slot" data-ab="5"><span class="ab-key">5</span><span>DEVIL</span></div>' +
+          '<div class="hud-kit-badge" id="hud-kit-badge">ON FOOT</div>' +
+          '<div class="ab-slot" data-ab="1"><span class="ab-key">1</span><span class="ab-name">SAND DASH</span><span class="ab-cd"></span></div>' +
+          '<div class="ab-slot" data-ab="2"><span class="ab-key">2</span><span class="ab-name">THUMPER</span><span class="ab-cd"></span></div>' +
+          '<div class="ab-slot" data-ab="3"><span class="ab-key">3</span><span class="ab-name">SPICE GEYSER</span><span class="ab-cd"></span></div>' +
+          '<div class="ab-slot" data-ab="4"><span class="ab-key">4</span><span class="ab-name">GLASS SPIRES</span><span class="ab-cd"></span></div>' +
+          '<div class="ab-slot" data-ab="5"><span class="ab-key">5</span><span class="ab-name">KHAMSIN</span><span class="ab-cd"></span></div>' +
         '</div>';
 
       document.body.appendChild(el);
+      this.elRoot = el;
       this.elSpice = el.querySelector("#hud-spice");
       this.elRing = el.querySelector("#spice-ring");
       this.elCount = el.querySelector("#spice-count");
@@ -500,6 +603,7 @@ export class SpiceGame {
       this.elVelMeta = el.querySelector("#vel-meta");
       this.elSurge = el.querySelector("#dune-surge");
       this.elNav = el.querySelector("#spice-nav");
+      this.elFeat = el.querySelector("#spice-feat");
       this.elMsg = el.querySelector("#spice-msg");
       this.elMsgWrap = el.querySelector("#hud-msg-wrap");
       this.elPin = el.querySelector("#spice-pin");
@@ -510,6 +614,8 @@ export class SpiceGame {
       this.elSumSpeed = el.querySelector("#sum-speed");
       this.elSumRuins = el.querySelector("#sum-ruins");
       this.elSumChain = el.querySelector("#sum-chain");
+      this.elSumScore = el.querySelector("#sum-score");
+      this.elKitBadge = el.querySelector("#hud-kit-badge");
       this.abSlots = {
         1: el.querySelector('[data-ab="1"]'),
         2: el.querySelector('[data-ab="2"]'),
@@ -517,6 +623,11 @@ export class SpiceGame {
         4: el.querySelector('[data-ab="4"]'),
         5: el.querySelector('[data-ab="5"]'),
       };
+      this._abSlotArr = [
+        this.abSlots[1], this.abSlots[2], this.abSlots[3], this.abSlots[4], this.abSlots[5],
+      ];
+      this._abNameArr = this._abSlotArr.map((s) => s ? s.querySelector(".ab-name") : null);
+      this._abCdArr = this._abSlotArr.map((s) => s ? s.querySelector(".ab-cd") : null);
       this._abTimers = {};
       this._muted = false;
       this._wasRiding = false;
@@ -526,37 +637,72 @@ export class SpiceGame {
         const b = document.getElementById("boot");
         return !b || b.classList.contains("gone");
       };
-      window.addEventListener("pointerdown", () => { if (bootGone()) this.started = true; });
+      window.addEventListener("pointerdown", () => {
+        if (bootGone() && !this._menuOpen) this.started = true;
+      });
       window.addEventListener("keydown", (e) => {
-        if (e.code === "KeyR") this.restart();
+        if (e.code === "KeyR" && !this._menuOpen) this.restart();
         if (e.code === "KeyM" && !e.repeat) {
           this._muted = !this._muted;
           if (this.elVelMeta) {
-            this.elVelMeta.textContent = this._muted ? "R RESTART \u00b7 M MUTED" : "R RESTART \u00b7 M SOUND";
+            this.elVelMeta.textContent = this._muted
+              ? "R RESTART \u00b7 C GARB \u00b7 M MUTED"
+              : "R RESTART \u00b7 C GARB \u00b7 M SOUND";
           }
         }
-        if (bootGone() && e.code !== "F1" && e.code !== "KeyM") this.started = true;
-        const ab = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5 }[e.code];
-        if (ab && this.abSlots[ab]) {
-          if (!e.repeat && this.audio && this.audio.ability) this.audio.ability(ab);
-          const slot = this.abSlots[ab];
-          slot.classList.add("active");
-          if (ab !== 2) {
-            clearTimeout(this._abTimers[ab]);
-            this._abTimers[ab] = setTimeout(() => slot.classList.remove("active"), 480);
+        if (bootGone() && !this._menuOpen && e.code !== "F1" && e.code !== "KeyM" && e.code !== "KeyC") {
+          this.started = true;
+        }
+        if (!this.spells && !this._menuOpen) {
+          const ab = { Digit1: 1, Digit2: 2, Digit3: 3, Digit4: 4, Digit5: 5 }[e.code];
+          if (ab && this.abSlots[ab]) {
+            if (!e.repeat && this.audio && this.audio.ability) this.audio.ability(ab);
+            const slot = this.abSlots[ab];
+            slot.classList.add("active");
+            if (ab !== 2) {
+              clearTimeout(this._abTimers[ab]);
+              this._abTimers[ab] = setTimeout(() => slot.classList.remove("active"), 480);
+            }
           }
         }
       });
       window.addEventListener("keyup", (e) => {
-        if (e.code === "Digit2" && this.abSlots[2]) {
+        if (!this.spells && e.code === "Digit2" && this.abSlots[2]) {
           this.abSlots[2].classList.remove("active");
         }
       });
     }
   }
 
+  /** Toggle HUD & hint visibility cleanly while the Start Menu / Wardrobe is open. */
+  setMenuOpen(open) {
+    this._menuOpen = !!open;
+    if (this.elRoot) {
+      this.elRoot.classList.toggle("menu-hidden", this._menuOpen);
+    }
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("menu-open", this._menuOpen);
+    }
+  }
+
+  /** Award style points and pop a sleek golden feat toast below the compass. */
+  addFeat(label, points = 0) {
+    const pts = Number.isFinite(points) && points > 0 ? Math.round(points) : 0;
+    if (pts > 0) this.score += pts;
+    if (!this.elFeat) return;
+    const text = pts > 0 ? ("+" + pts + " \u00b7 " + label) : String(label || "");
+    if (!text) return;
+    this.elFeat.textContent = text;
+    this.elFeat.classList.add("show");
+    clearTimeout(this._featTimer);
+    this._featTimer = setTimeout(() => {
+      if (this.elFeat) this.elFeat.classList.remove("show");
+    }, 1600);
+  }
+
   onRuinSmashed() {
     this.ruinsSmashed++;
+    this.score += 80;
   }
 
   _flashMsg(text, ms = 1600) {
@@ -581,6 +727,7 @@ export class SpiceGame {
     this.elSumSpeed.textContent = Math.round(this.peakKmh) + " KM/H";
     this.elSumRuins.textContent = String(this.ruinsSmashed);
     this.elSumChain.textContent = "x" + Math.max(1, this.maxCombo);
+    if (this.elSumScore) this.elSumScore.textContent = Math.round(this.score).toLocaleString();
     this.elSummary.classList.add("show");
   }
 
@@ -603,10 +750,13 @@ export class SpiceGame {
     this.count = 0; this.timeLeft = this.cycleSec; this.done = false;
     this.combo = 0; this.maxCombo = 0; this.comboTimer = 0;
     this.ruinsSmashed = 0; this.peakKmh = 0; this.elapsed = 0;
+    this.score = 0;
     this._wasRiding = false;
     clearTimeout(this._msgTimer);
+    clearTimeout(this._featTimer);
     if (this.elMsg) this.elMsg.textContent = "";
     if (this.elMsgWrap) this.elMsgWrap.classList.remove("show");
+    if (this.elFeat) { this.elFeat.textContent = ""; this.elFeat.classList.remove("show"); }
     if (this.elSummary) this.elSummary.classList.remove("show");
     if (this.elChain) { this.elChain.textContent = ""; this.elChain.classList.remove("show"); }
     if (this.elRing) this.elRing.style.strokeDashoffset = RING_CIRC.toFixed(2);
@@ -666,8 +816,51 @@ export class SpiceGame {
     }
   }
 
+  _syncAbilityDock() {
+    if (!this.spells || !this.spells.getAbilityHUDState || !this._abSlotArr) return;
+    const hud = this.spells.getAbilityHUDState();
+    const modeKey = hud.riding ? "MAKER" : "ON FOOT";
+    if (this.elKitBadge && modeKey !== this._kitMode) {
+      this._kitMode = modeKey;
+      this.elKitBadge.textContent = modeKey;
+      this.elKitBadge.classList.toggle("riding", hud.riding);
+    }
+    const slots = hud.slots;
+    for (let i = 0; i < 5; i++) {
+      const s = slots[i];
+      const slotEl = this._abSlotArr[i];
+      const nameEl = this._abNameArr[i];
+      const cdEl = this._abCdArr[i];
+      if (!slotEl || !s) continue;
+
+      if (nameEl && s.name !== this._slotNames[i]) {
+        this._slotNames[i] = s.name;
+        nameEl.textContent = s.name;
+      }
+
+      const onCd = !s.ready;
+      if (onCd !== this._slotCooldown[i]) {
+        this._slotCooldown[i] = onCd;
+        slotEl.classList.toggle("cooldown", onCd);
+      }
+
+      const act = !!s.active;
+      if (act !== this._slotActive[i]) {
+        this._slotActive[i] = act;
+        slotEl.classList.toggle("active", act);
+      }
+
+      const pct = Math.round(Math.min(1, Math.max(0, s.progress)) * 100);
+      if (cdEl && pct !== this._slotCdPct[i]) {
+        this._slotCdPct[i] = pct;
+        cdEl.style.width = pct + "%";
+      }
+    }
+  }
+
   update(dt) {
     if (!Number.isFinite(dt) || dt <= 0) return;
+    this._hudTime += dt;
     const ch = this.ch;
     if (!Number.isFinite(ch.position.x) || !Number.isFinite(ch.position.z)) return;
 
@@ -689,16 +882,20 @@ export class SpiceGame {
       }
     }
 
+    const prescience = !!(this.spells && this.spells.prescienceActive);
+    const captureRadius = prescience ? 24.0 : 9.5;
+
     const dx = this.target.x - ch.position.x;
     const dz = this.target.z - ch.position.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (!this.done && dist < 9.5) {
+    if (!this.done && dist < captureRadius) {
       const oldX = this.target.x;
       const oldZ = this.target.z;
       this.count++;
       this.combo = this.comboTimer > 0 ? this.combo + 1 : 1;
       this.comboTimer = 18.0;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+      this.score += 100 * this.combo;
       ch.spiceBoost = 1.0;
 
       if (this.beacon && this.beacon.triggerCollect) {
@@ -776,14 +973,21 @@ export class SpiceGame {
       this.elVelBar.style.width = pct + "%";
     }
 
+    if (this.elSurge && prescience !== this._prescienceOn) {
+      this._prescienceOn = prescience;
+      this.elSurge.classList.toggle("prescience", prescience);
+    }
+
     const boost = Number.isFinite(ch.spiceBoost) ? ch.spiceBoost : 0;
-    const surgeOp = Math.min(1, Math.max(0, (kmh - 46) / 36) * 0.78 + boost * 0.55);
+    const prescienceGlow = prescience ? (0.68 + 0.14 * Math.sin(this._hudTime * 5.2)) : 0;
+    const surgeOp = Math.min(1, Math.max(prescienceGlow, Math.max(0, (kmh - 46) / 36) * 0.78 + boost * 0.55));
     const surgeBucket = Math.round(surgeOp * 20);
     if (this.elSurge && surgeBucket !== this._surgeBucket) {
       this._surgeBucket = surgeBucket;
       this.elSurge.style.opacity = surgeOp.toFixed(2);
     }
 
+    this._syncAbilityDock();
     this._updateWaypointPin(dist);
   }
 }

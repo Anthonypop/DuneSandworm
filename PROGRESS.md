@@ -249,3 +249,23 @@ Four integrated systems built, verified offline (25/25 QA gates, 130/130 suite c
 4. Spatial Waypoint Diamond, Ruins Smashed Telemetry & 2026 Eclipse Summary (`src/game/spice.js`, `src/main.js`, `scripts/verify-r15.mjs`, `scripts/qa-gate.mjs`):
    - Added 3D screen-projected solar-diamond waypoint pin (`#spice-pin`), live combo chain readout (`CHAIN xN · SURGE`), ruins-smashed tracking across `DesertMonuments` and `DesertProps`, and the 2026 solar-eclipse `ECLIPSE COMPLETE` / `THE SPICE IS YOURS` end-of-run summary card (Spice Harvested, Peak Speed KM/H, Ruins Smashed, Max Chain, `PRESS R TO RIDE AGAIN`).
    - Added WebGPU `uncapturederror` console reporting in `src/main.js`, `scripts/verify-r15.mjs` (9/9 pass), and permanent WGSL vertex-signature / `setColor3("sunRadiance")` checks in `scripts/qa-gate.mjs` (25/25 pass).
+
+## Round 16, Dec 22 2026, MEGACOOK 4 Desert Character Models, Solar-Eclipse Start Menu & Dual On-Foot / Riding 1-5 Ability Kits (Antigravity 5-Subagent Swarm)
+
+Built across 5 parallel/staged subagents and verified offline (27/27 QA gates, 140/140 suite checks across 7 suites) and live in WebGPU across 5 showcase screenshots:
+
+1. 3 New Desert Character Models + Instant Hot-Swap (`src/character/outfits.js`, `src/character/build.js`, `src/character/character.js`):
+   - Added 3 original desert-wear character silhouettes alongside the classic **Obsidian Rider** (`6,926 tris`), all prebuilt on shared beauty/shadow/prepass materials for ~0.01 ms zero-flicker hot-swap via `figure.setOutfit(id)` (persisted to `localStorage`), keeping exact `0.000 m` flat boot soles and the isolated 3.99 m flying banner scarf on slot 6:
+     - **Bone Drifter** (`5,694 tris`): sun-bleached bone/sand-ecru cloak, sculptural stacked storm collar, asymmetric draped left-shoulder poncho capelet, pointed monolith cowl, terracotta trim, sand-wrapped shin gaiters, and terracotta linen scarf.
+     - **Badlands Scout** (`7,346 tris`): dark olive-charcoal & scorched-umber tactical chest rig, cross-chest bandolier with brushed-steel canisters, side thigh pouches, coiled forearm wraps, swept recon head-wrap crest, and luminous saffron-ochre banner scarf.
+     - **Citadel Nomad** (`6,310 tris`): burnished antique-bronze faceted chest cuirass, curved imperial shoulder pauldrons, gilded brow-diadem & solar spire, wide royal cummerbund & tabards, bronze bracers/greaves, and pale sage-silver silk banner scarf.
+
+2. 2026 Solar-Eclipse Start Menu & Portrait Orbit Camera (`src/ui/startMenu.js`, `src/core/camera.js`, `src/main.js`):
+   - Built transparent right-docked Desert Wardrobe (`01/04`..`04/04`) with live 3D portrait showcase orbit camera framing the rider, billowing scarf, glowing Spice Blow Beacon, Gate Pylons, and patrolling skimmers. Supports click & Arrow-key outfit switching, previews both 1-5 ability kits, launches via `ENTER THE DESERT` / `Enter`, and re-opens mid-run via `C`.
+
+3. Dual 5-Ability Dune Kits (`src/spells/spellSystem.js`, `src/character/controller.js`, `src/worm/worm.js`, `src/world/monuments.js`, `src/world/props.js`):
+   - **On-Foot Kit (1-5)**: `1 SAND DASH` (+16.5 m/s forward burst + crescent sand slash), `2 THUMPER` (hold rhythmic seismic rings + golden pulse + charges next Maker breach +35%), `3 SPICE GEYSER` (underfoot molten blow launching the rider skyward at +13.5 m/s), `4 GLASS SPIRES` (aimed desert-glass spire arc), `5 KHAMSIN` (swirling dust-devil cyclone).
+   - **Riding the Maker Kit (1-5)**: `1 MAKER TURBO` (+45% seismic overdrive up to ~115 KM/H + twin crescent sweeps), `2 DUNE JUMP` (arcs the 63 m sandworm & rider airborne off dunes with a colossal landing Dune Slam crater), `3 SEISMIC ROAR` (28 m shockwave shattering every nearby destructible ruin & obstacle via `shatterWithinRadius`), `4 PRESCIENCE` (5.5 s golden aura expanding spice harvest radius from 9.5 m to 24 m), `5 CORIOLIS` (raging storm vortex ahead of the speeding worm).
+
+4. Dynamic Dual-Kit HUD, Style Score, 10-Ability Audio & QA (`src/game/spice.js`, `src/game/audio.js`, `scripts/verify-r16.mjs`, `scripts/qa-gate.mjs`):
+   - Bottom optical ability dock morphs seamlessly between teal `ON FOOT` and gold `MAKER` kits with per-slot cooldown hairlines, floating feat toasts (`+120 · SPICE VAULT!`, `+150 · MAKER TURBO!`, `+350 · SEISMIC SHATTER!`), live `STYLE SCORE`, 10 distinct zero-alloc procedural ability SFX + `outfitSwap()` + `menuEnter()`, and `scripts/verify-r16.mjs` (10/10 pass).

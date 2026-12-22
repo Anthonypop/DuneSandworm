@@ -321,6 +321,20 @@ check(
     badVertSigs.length || badSunRad.length ? `vert=[${badVertSigs}] sunRad=[${badSunRad}]` : "clean"
 );
 
+const r16Hooks = [
+    ["new StartMenu", /\bnew\s+StartMenu\s*\(/],
+    ["figure.setOutfit", /\bfigure\.setOutfit\s*\(/],
+    ["spells.onShockwave", /\bspells\.onShockwave\b/],
+    ["spells.onFeat", /\bspells\.onFeat\b/],
+    ["rig.menuMode", /\brig\.menuMode\b/],
+];
+const missingR16 = r16Hooks.filter(([, re]) => !re.test(mainSrc)).map(([name]) => name);
+check(
+    "Round 16 StartMenu, outfit swap, and dual-kit hooks wired cleanly in src/main.js",
+    missingR16.length === 0,
+    missingR16.length ? `missing: ${missingR16.join(", ")}` : "all 5 hooks wired"
+);
+
 // =========================================================================
 // 5. Syntax Validation (`node --check`) on EVERY .js/.mjs in src/ & scripts/
 // =========================================================================
@@ -404,6 +418,7 @@ const SUITES = [
     "scripts/verify-scarf.mjs",
     "scripts/verify-monuments.mjs",
     "scripts/verify-r15.mjs",
+    "scripts/verify-r16.mjs",
 ];
 
 for (const rel of SUITES) {

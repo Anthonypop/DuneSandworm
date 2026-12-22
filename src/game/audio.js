@@ -4,7 +4,8 @@
 // - Maker breach sub-bass roar and dive groan
 // - Material-aware obstacle & monolith collapse impacts
 // - Ethereal spice harvest harmonic swell (combo-pitched)
-// - 5 distinct desert ability SFX
+// - 10 distinct zero-alloc procedural Dune ability SFX (5 on-foot + 5 riding)
+// - Wardrobe outfit swap & cinematic solar-eclipse menu enter SFX
 // Starts on first user gesture; pre-allocates reusable noise buffer once.
 
 export class GameAudio {
@@ -122,23 +123,80 @@ export class GameAudio {
   }
 
   _noiseBurst(delay, dur, freq, q, gainPeak, filterType = "bandpass") {
+    return this._sweptNoiseBurst(delay, dur, freq, freq, q, gainPeak, filterType, null);
+  }
+
+  /** Zero-alloc filtered noise burst reusing pre-allocated white-noise buffer. */
+  _sweptNoiseBurst(delay, dur, f0, f1, q, gainPeak, filterType = "bandpass", fMid = null) {
     if (!this.ctx || !this.master || !this._impactBuf) return null;
     const ctx = this.ctx;
-    const t = ctx.currentTime;
+    const d = Number.isFinite(delay) && delay >= 0 ? delay : 0;
+    const len = Number.isFinite(dur) && dur > 0.02 ? dur : 0.1;
+    const freq0 = Number.isFinite(f0) && f0 > 20 ? f0 : 400;
+    const freq1 = Number.isFinite(f1) && f1 > 20 ? f1 : freq0;
+    const qVal = Number.isFinite(q) && q > 0.05 ? q : 1.0;
+    const peak = Number.isFinite(gainPeak) && gainPeak > 0.001 ? Math.min(gainPeak, 0.7) : 0.1;
+    const t = ctx.currentTime + d;
+
     const src = ctx.createBufferSource();
     src.buffer = this._impactBuf;
+    src.loop = true;
+
     const flt = ctx.createBiquadFilter();
     flt.type = filterType;
-    flt.frequency.setValueAtTime(freq, t + delay);
-    flt.Q.value = q;
+    flt.frequency.setValueAtTime(freq0, t);
+    if (Number.isFinite(fMid) && fMid > 20) {
+      flt.frequency.exponentialRampToValueAtTime(fMid, t + len * 0.45);
+      flt.frequency.exponentialRampToValueAtTime(freq1, t + len);
+    } else if (Math.abs(freq1 - freq0) > 1) {
+      flt.frequency.exponentialRampToValueAtTime(freq1, t + len);
+    }
+    flt.Q.value = qVal;
+
+    const atk = Math.min(0.018, len * 0.25);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0008, t + delay);
-    g.gain.linearRampToValueAtTime(gainPeak, t + delay + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + delay + dur);
+    g.gain.setValueAtTime(0.0008, t);
+    g.gain.linearRampToValueAtTime(peak, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+
     src.connect(flt).connect(g).connect(this.master);
-    const offset = Math.random() * Math.max(0.05, 0.95 - dur);
-    src.start(t + delay, offset, dur + 0.02);
+    const offset = Math.random() * 0.85;
+    src.start(t, offset);
+    src.stop(t + len + 0.02);
     return src;
+  }
+
+  /** Zero-alloc oscillator helper with safe frequency & gain clamping. */
+  _tone(delay, dur, f0, f1, gainPeak, type = "sine", attack = 0.014, fMid = null) {
+    if (!this.ctx || !this.master) return null;
+    const ctx = this.ctx;
+    const d = Number.isFinite(delay) && delay >= 0 ? delay : 0;
+    const len = Number.isFinite(dur) && dur > 0.02 ? dur : 0.2;
+    const freq0 = Number.isFinite(f0) && f0 > 10 ? f0 : 110;
+    const freq1 = Number.isFinite(f1) && f1 > 10 ? f1 : freq0;
+    const peak = Number.isFinite(gainPeak) && gainPeak > 0.001 ? Math.min(gainPeak, 0.7) : 0.1;
+    const atk = Math.min(Number.isFinite(attack) && attack > 0.002 ? attack : 0.014, len * 0.45);
+    const t = ctx.currentTime + d;
+
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq0, t);
+    if (Number.isFinite(fMid) && fMid > 10) {
+      osc.frequency.exponentialRampToValueAtTime(fMid, t + len * 0.42);
+      osc.frequency.exponentialRampToValueAtTime(freq1, t + len);
+    } else if (Math.abs(freq1 - freq0) > 0.25) {
+      osc.frequency.exponentialRampToValueAtTime(freq1, t + len);
+    }
+
+    g.gain.setValueAtTime(0.0008, t);
+    g.gain.linearRampToValueAtTime(peak, t + atk);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + len);
+
+    osc.connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + len + 0.025);
+    return osc;
   }
 
   /** Rhythmic desert thumper beat while summoning the sandworm. */
@@ -237,52 +295,187 @@ export class GameAudio {
     }
   }
 
-  /** Distinct procedural SFX for abilities 1..5. */
-  ability(slot) {
+  /**
+   * 10 distinct zero-alloc procedural Dune ability SFX:
+   * - On-Foot (isRiding = false): 1 SAND DASH, 2 THUMPER, 3 SPICE GEYSER, 4 GLASS SPIRES, 5 KHAMSIN
+   * - Riding  (isRiding = true):  1 MAKER TURBO, 2 DUNE JUMP, 3 SEISMIC ROAR, 4 PRESCIENCE, 5 CORIOLIS
+   * @param {number} slot 1..5
+   * @param {boolean} [isRiding]
+   */
+  ability(slot, isRiding = false) {
+    if (this.muted || !this.ctx || !this.master) return;
+    const s = Math.floor(Number(slot));
+    if (!Number.isFinite(s) || s < 1 || s > 5) return;
+    const riding = !!isRiding;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    if (!riding) {
+      // ---------------------- ON-FOOT KIT (1..5) ----------------------
+      if (s === 1) {
+        // 1. SAND DASH: crisp forward wind-slash whoosh + dry sand burst
+        this._sweptNoiseBurst(0, 0.26, 380, 2200, 1.8, 0.24, "bandpass");
+        this._sweptNoiseBurst(0.025, 0.19, 2500, 1180, 1.2, 0.17, "bandpass");
+        this._tone(0, 0.16, 195, 64, 0.14, "sine", 0.008);
+      } else if (s === 2) {
+        // 2. THUMPER: deep rhythmic metallic sand-thumper beat
+        this._tone(0, 0.20, 92, 26, 0.30, "sine", 0.008);
+        this._tone(0, 0.22, 420, 392, 0.10, "triangle", 0.006);
+        this._tone(0.005, 0.18, 1190, 1110, 0.06, "triangle", 0.005);
+        this._sweptNoiseBurst(0, 0.11, 1480, 1260, 7.5, 0.15, "bandpass");
+        // Rhythmic mechanical echo thump
+        this._tone(0.14, 0.15, 76, 25, 0.16, "sine", 0.007);
+        this._sweptNoiseBurst(0.14, 0.08, 640, 420, 2.4, 0.09, "bandpass");
+      } else if (s === 3) {
+        // 3. SPICE GEYSER: rising volcanic spice updraft roar + warm chime
+        this._sweptNoiseBurst(0, 0.54, 175, 1180, 1.1, 0.26, "lowpass");
+        this._sweptNoiseBurst(0.06, 0.44, 580, 2450, 1.6, 0.15, "bandpass");
+        this._tone(0, 0.48, 48, 38, 0.24, "triangle", 0.03, 98);
+        const chime = [523.25, 783.99, 1046.5];
+        for (let i = 0; i < chime.length; i++) {
+          this._tone(0.10 + i * 0.038, 0.56, chime[i], chime[i] * 1.005, 0.095 - i * 0.016, i === 0 ? "triangle" : "sine", 0.018);
+        }
+      } else if (s === 4) {
+        // 4. GLASS SPIRES: sharp resonant desert-glass crystal chord arpeggio
+        this._sweptNoiseBurst(0, 0.14, 3100, 4800, 1.0, 0.15, "highpass");
+        const glass = [880, 1108.73, 1318.51, 1760, 2217.46];
+        for (let i = 0; i < glass.length; i++) {
+          const d = i * 0.026;
+          this._tone(d, 0.44, glass[i], glass[i] * 0.996, 0.095 - i * 0.012, i % 2 === 0 ? "sine" : "triangle", 0.006);
+        }
+      } else if (s === 5) {
+        // 5. KHAMSIN: swirling bandpass wind-vortex gust
+        this._sweptNoiseBurst(0, 0.68, 360, 480, 3.4, 0.22, "bandpass", 1360);
+        this._sweptNoiseBurst(0.09, 0.60, 980, 840, 2.8, 0.18, "bandpass", 300);
+        this._tone(0.02, 0.62, 72, 56, 0.12, "sine", 0.06, 112);
+      }
+      return;
+    }
+
+    // ---------------------- RIDING THE MAKER KIT (1..5) ----------------------
+    if (s === 1) {
+      // 1. MAKER TURBO: seismic sub-bass turbine surge + howling wind roar
+      const flt = ctx.createBiquadFilter();
+      flt.type = "lowpass";
+      flt.frequency.setValueAtTime(125, t);
+      flt.frequency.exponentialRampToValueAtTime(540, t + 0.34);
+      flt.frequency.exponentialRampToValueAtTime(160, t + 0.62);
+      flt.Q.value = 1.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.24, t + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.64);
+      const turb = ctx.createOscillator();
+      turb.type = "sawtooth";
+      turb.frequency.setValueAtTime(42, t);
+      turb.frequency.exponentialRampToValueAtTime(92, t + 0.36);
+      turb.frequency.exponentialRampToValueAtTime(54, t + 0.62);
+      turb.connect(flt).connect(g).connect(this.master);
+      turb.start(t);
+      turb.stop(t + 0.66);
+
+      this._tone(0, 0.60, 38, 48, 0.28, "sine", 0.04, 68);
+      this._sweptNoiseBurst(0, 0.62, 420, 1880, 2.1, 0.24, "bandpass");
+      this._sweptNoiseBurst(0.04, 0.56, 260, 940, 0.9, 0.22, "lowpass");
+    } else if (s === 2) {
+      // 2. DUNE JUMP: heavy rising leviathan breach heave + sand spray rush
+      this._tone(0, 0.44, 32, 78, 0.34, "triangle", 0.035);
+      this._tone(0.02, 0.54, 56, 38, 0.26, "sine", 0.04, 114);
+      this._sweptNoiseBurst(0, 0.50, 210, 1120, 0.85, 0.28, "lowpass");
+      this._sweptNoiseBurst(0.07, 0.46, 1650, 740, 1.15, 0.19, "bandpass");
+    } else if (s === 3) {
+      // 3. SEISMIC ROAR: colossal 52->16 Hz sub-bass horn roar + rubble shockwave
+      const hornFlt = ctx.createBiquadFilter();
+      hornFlt.type = "lowpass";
+      hornFlt.frequency.setValueAtTime(480, t);
+      hornFlt.frequency.exponentialRampToValueAtTime(92, t + 0.92);
+      hornFlt.Q.value = 2.0;
+      const hornGain = ctx.createGain();
+      hornGain.gain.setValueAtTime(0.001, t);
+      hornGain.gain.linearRampToValueAtTime(0.30, t + 0.045);
+      hornGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.96);
+      hornFlt.connect(hornGain).connect(this.master);
+
+      for (const detuneHz of [0, 0.65]) {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(52 + detuneHz, t);
+        osc.frequency.exponentialRampToValueAtTime(16 + detuneHz * 0.25, t + 0.92);
+        osc.connect(hornFlt);
+        osc.start(t);
+        osc.stop(t + 0.98);
+      }
+
+      this._tone(0, 0.95, 52, 16, 0.38, "sine", 0.03);
+      this._sweptNoiseBurst(0, 0.68, 250, 88, 0.9, 0.32, "lowpass");
+      this._sweptNoiseBurst(0.12, 0.62, 640, 170, 1.2, 0.22, "lowpass");
+    } else if (s === 4) {
+      // 4. PRESCIENCE: shimmering mystical harmonic fifth crystal swell
+      this._tone(0, 0.98, 110, 110, 0.16, "sine", 0.16);
+      this._tone(0.02, 0.96, 164.81, 164.81, 0.12, "sine", 0.18);
+      const fifths = [220, 329.63, 440, 659.25, 987.77, 1318.51];
+      for (let i = 0; i < fifths.length; i++) {
+        const d = i * 0.042;
+        this._tone(d, 0.92, fifths[i], fifths[i] * 1.004, 0.088 - i * 0.01, i % 2 === 0 ? "sine" : "triangle", 0.09);
+      }
+      this._sweptNoiseBurst(0.04, 0.72, 3400, 5200, 1.4, 0.055, "highpass");
+    } else if (s === 5) {
+      // 5. CORIOLIS: roaring wide-band desert tempest storm surge
+      this._sweptNoiseBurst(0, 0.94, 240, 310, 0.75, 0.30, "lowpass", 920);
+      this._sweptNoiseBurst(0.06, 0.88, 720, 620, 2.4, 0.22, "bandpass", 2150);
+      this._sweptNoiseBurst(0.10, 0.76, 2300, 3900, 0.9, 0.14, "highpass");
+      this._tone(0, 0.92, 42, 24, 0.28, "triangle", 0.08, 66);
+    }
+  }
+
+  /** Crisp cloth-rustle + warm bronze chime on wardrobe outfit selection. */
+  outfitSwap() {
+    if (this.muted || !this.ctx || !this.master) return;
+    // Crisp fabric rustle
+    this._sweptNoiseBurst(0, 0.11, 1420, 920, 1.6, 0.12, "bandpass");
+    this._sweptNoiseBurst(0.042, 0.09, 2280, 1480, 2.0, 0.085, "bandpass");
+    // Warm bronze harmonic chime (G4 - D5 - D6)
+    this._tone(0.015, 0.46, 392.0, 390.5, 0.10, "triangle", 0.010);
+    this._tone(0.032, 0.50, 587.33, 586.0, 0.085, "sine", 0.012);
+    this._tone(0.045, 0.36, 1174.66, 1170.0, 0.038, "sine", 0.008);
+  }
+
+  /** Cinematic low solar-eclipse bass swell + airy gold shimmer on launching into the desert. */
+  menuEnter() {
     if (this.muted || !this.ctx || !this.master) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
-    if (slot === 1) {
-      // Crescent Surge: sweeping low-mid sand whoosh
-      this._noiseBurst(0, 0.34, 520, 1.4, 0.22, "bandpass");
-      this._noiseBurst(0.04, 0.28, 1100, 1.8, 0.12, "bandpass");
-    } else if (slot === 2) {
-      // Spice Lash: taut whip crack
-      this._noiseBurst(0, 0.14, 1850, 2.5, 0.18, "bandpass");
-    } else if (slot === 3) {
-      // Spice Blow: deep resonant blast + shimmer
+
+    // Low solar-eclipse brass-sub swell (A1 + E2 fifth)
+    this._tone(0, 1.25, 55.0, 49.0, 0.28, "sine", 0.18);
+    const flt = ctx.createBiquadFilter();
+    flt.type = "lowpass";
+    flt.frequency.setValueAtTime(110, t);
+    flt.frequency.exponentialRampToValueAtTime(440, t + 0.38);
+    flt.frequency.exponentialRampToValueAtTime(135, t + 1.22);
+    flt.Q.value = 1.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + 1.26);
+    flt.connect(g).connect(this.master);
+
+    for (const freq of [55.0, 82.41]) {
       const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(110, t);
-      osc.frequency.exponentialRampToValueAtTime(28, t + 0.36);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.30, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.42);
-      osc.connect(g).connect(this.master);
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, t);
+      osc.connect(flt);
       osc.start(t);
-      osc.stop(t + 0.45);
-      this._noiseBurst(0.02, 0.36, 440, 1.1, 0.24, "lowpass");
-    } else if (slot === 4) {
-      // Spice Shards: crisp glass-crystal arpeggio
-      const freqs = [1046.5, 1318.5, 1568.0];
-      for (let i = 0; i < freqs.length; i++) {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freqs[i], t + i * 0.03);
-        g.gain.setValueAtTime(0.001, t + i * 0.03);
-        g.gain.linearRampToValueAtTime(0.09, t + i * 0.03 + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0008, t + i * 0.03 + 0.32);
-        osc.connect(g).connect(this.master);
-        osc.start(t + i * 0.03);
-        osc.stop(t + i * 0.03 + 0.35);
-      }
-    } else if (slot === 5) {
-      // Dust Devil: swirling wind vortex gust
-      this._noiseBurst(0, 0.58, 620, 3.2, 0.20, "bandpass");
-      this._noiseBurst(0.10, 0.48, 340, 1.6, 0.18, "bandpass");
+      osc.stop(t + 1.30);
     }
+
+    // Airy gold shimmer veil (A4, E5, A5, E6)
+    const gold = [440.0, 659.25, 880.0, 1318.51];
+    for (let i = 0; i < gold.length; i++) {
+      const d = 0.05 + i * 0.055;
+      this._tone(d, 1.05, gold[i], gold[i] * 1.003, 0.08 - i * 0.012, i === 0 ? "triangle" : "sine", 0.12);
+    }
+    this._sweptNoiseBurst(0.04, 0.80, 2400, 4400, 1.2, 0.055, "highpass");
   }
 
   /**

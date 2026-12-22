@@ -22,6 +22,11 @@ const _fwd = new Vector3();
 const _right = new Vector3();
 const _up = new Vector3();
 const _tmp = new Vector3();
+const _menuPos = new Vector3();
+const _menuLook = new Vector3();
+const _gameLook = new Vector3();
+const _blendPos = new Vector3();
+const _blendLook = new Vector3();
 
 /** Height probes taken along the spring arm each frame. */
 const ARM_SAMPLES = 8;
@@ -30,6 +35,15 @@ const PITCH_MIN = -0.62; // looking up
 const PITCH_MAX = 1.05; // looking down
 const DIST_MIN = 2.6;
 const DIST_MAX = 11.0;
+
+/** Menu portrait showcase framing constants. */
+const MENU_RADIUS = 3.55;
+const MENU_HEIGHT = 1.32;
+const MENU_LOOK_HEIGHT = 1.08;
+const MENU_LOOK_RIGHT_OFFSET = 0.78;
+const MENU_ORBIT_SWING = 0.36;
+const MENU_ORBIT_SPEED = 0.14;
+const MENU_FOV = 0.90;
 
 export class CameraRig {
     /**
@@ -96,6 +110,13 @@ export class CameraRig {
         /** Eased lift currently being applied to stay above the surface. */
         this.groundLift = 0;
 
+        /** Portrait showcase orbit mode for the Start Menu wardrobe. */
+        this.menuMode = false;
+        this._menuAngle = 0.55;
+        this._menuBlend = 0;
+        this._smoothPos = new Vector3(0, 3, -6);
+        this._smoothLook = new Vector3(0, 1, 0);
+
         this._first = true;
     }
 
@@ -112,53 +133,81 @@ export class CameraRig {
      * @param {number} speed01 normalised speed for FOV widening
      */
     update(dt, targetPos, targetVel, lean, speed01, surf01 = 0) {
-        if (!Number.isFinite(dt) || dt < 0) dt = 0;
+        const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
         lean = Number.isFinite(lean) ? lean : 0;
         speed01 = Number.isFinite(speed01) ? speed01 : 0;
         surf01 = Number.isFinite(surf01) ? surf01 : 0;
-        // ------------------------------------------------------------- look
-        this.yaw += input.lookX;
-        this.pitch = Scalar.Clamp(this.pitch + input.lookY, PITCH_MIN, PITCH_MAX);
 
-        // ------------------------------------------------------------- zoom
-        this.distanceTarget = Scalar.Clamp(
-            this.distanceTarget + input.zoomDelta * (this.distanceTarget * 0.35),
-            DIST_MIN,
-            DIST_MAX
-        );
+        const tx = targetPos && Number.isFinite(targetPos.x) ? targetPos.x : 0;
+        const ty = targetPos && Number.isFinite(targetPos.y) ? targetPos.y : 0;
+        const tz = targetPos && Number.isFinite(targetPos.z) ? targetPos.z : 0;
+        const vx = targetVel && Number.isFinite(targetVel.x) ? targetVel.x : 0;
+        const vz = targetVel && Number.isFinite(targetVel.z) ? targetVel.z : 0;
+
+        const wasFirst = this._first;
+
+        // ------------------------------------------------------------- look
+        if (!this.menuMode) {
+            this.yaw += input.lookX;
+            this.pitch = Scalar.Clamp(this.pitch + input.lookY, PITCH_MIN, PITCH_MAX);
+
+            // --------------------------------------------------------- zoom
+            this.distanceTarget = Scalar.Clamp(
+                this.distanceTarget + input.zoomDelta * (this.distanceTarget * 0.35),
+                DIST_MIN,
+                DIST_MAX
+            );
+        }
         // Eased zoom — expDamp is framerate-independent.
-        this.distance = expDamp(this.distance, this.distanceTarget, 9, dt);
+        if (safeDt > 0) {
+            this.distance = expDamp(this.distance, this.distanceTarget, 9, safeDt);
+        }
 
         // ------------------------------------------------------------ pivot
-        _pivot.copyFrom(targetPos);
-        _pivot.y += this.pivotHeight;
+        _pivot.set(tx, ty + this.pivotHeight, tz);
 
         // Lead the camera slightly into the direction of travel so fast motion
         // shows more of what's ahead.
         const lead = Math.min(1, speed01) * 1.35;
-        _pivot.x += targetVel.x * lead * 0.09;
-        _pivot.z += targetVel.z * lead * 0.09;
+        _pivot.x += vx * lead * 0.09;
+        _pivot.z += vz * lead * 0.09;
 
-        if (this._first) {
+        if (wasFirst) {
             this.pivot.copyFrom(_pivot);
+            this._menuBlend = this.menuMode ? 1 : 0;
             this._first = false;
-        } else {
+        } else if (safeDt > 0) {
             // Softer spring under acceleration = the arm stretches, then recovers.
-            springDamp(this.pivot, this.pivotVel, _pivot, 7.5, 1.0, dt);
+            springDamp(this.pivot, this.pivotVel, _pivot, 7.5, 1.0, safeDt);
+            const blendTarget = this.menuMode ? 1 : 0;
+            this._menuBlend = expDamp(this._menuBlend, blendTarget, 4.8, safeDt);
+            if (Math.abs(this._menuBlend - blendTarget) < 0.0005) {
+                this._menuBlend = blendTarget;
+            }
         }
 
         // -------------------------------------------------------------- fov
-        const fovWant = this.baseFov * (1 + speed01 * 0.19);
-        this.fov = expDamp(this.fov, fovWant, 3.2, dt);
+        const ease = this._menuBlend * this._menuBlend * (3 - 2 * this._menuBlend);
+        const gameFovWant = this.baseFov * (1 + speed01 * 0.19);
+        const fovWant = gameFovWant * (1 - ease) + MENU_FOV * ease;
+        if (wasFirst) {
+            this.fov = fovWant;
+        } else if (safeDt > 0) {
+            this.fov = expDamp(this.fov, fovWant, 3.6, safeDt);
+        }
 
         // ------------------------------------------------------------- bank
         this.rollTarget = -lean * 0.085;
-        this.roll = expDamp(this.roll, this.rollTarget, 5.0, dt);
+        if (safeDt > 0) {
+            this.roll = expDamp(this.roll, this.rollTarget, 5.0, safeDt);
+        }
 
         // ------------------------------------------------------------ shake
-        this.trauma = Math.max(0, this.trauma - dt * 1.15);
-        this.shakeTime += dt;
-        const shake = this.trauma * this.trauma;
+        if (safeDt > 0) {
+            this.trauma = Math.max(0, this.trauma - safeDt * 1.15);
+            this.shakeTime += safeDt;
+        }
+        const shake = this.trauma * this.trauma * (1 - ease);
 
         // ------------------------------------------------------ compose xform
         const cp = Math.cos(this.pitch);
@@ -203,9 +252,11 @@ export class CameraRig {
                 if (d > need) need = d;
             }
 
-            this.groundLift = expDamp(
-                this.groundLift, need, need > this.groundLift ? 26 : 4.5, dt
-            );
+            if (safeDt > 0) {
+                this.groundLift = expDamp(
+                    this.groundLift, need, need > this.groundLift ? 26 : 4.5, safeDt
+                );
+            }
             _desired.y += this.groundLift;
         }
 
@@ -232,6 +283,98 @@ export class CameraRig {
         }
 
         const cam = this.camera;
+
+        // Gameplay look target along the exact gameplay camera forward ray
+        _gameLook.copyFrom(_desired).addInPlace(_tmp.copyFrom(_fwd).scaleInPlace(this.distance));
+
+        if (this._menuBlend > 0) {
+            if (this.menuMode && safeDt > 0) {
+                const nextAngle = this._menuAngle + safeDt * MENU_ORBIT_SPEED;
+                this._menuAngle = Number.isFinite(nextAngle) ? nextAngle : 0.55;
+            }
+
+            // Gentle portrait showcase orbit around the rider, framing rider on left-center
+            // third while Gate Pylons, Spice Blow Beacon & skimmers sit in the sunlit desert behind.
+            const orbitYaw = this.yaw + Math.sin(this._menuAngle) * MENU_ORBIT_SWING;
+            const sinO = Math.sin(orbitYaw);
+            const cosO = Math.cos(orbitYaw);
+
+            _menuPos.set(
+                tx - sinO * MENU_RADIUS,
+                ty + MENU_HEIGHT,
+                tz - cosO * MENU_RADIUS
+            );
+            if (this.pushOutObstacle) {
+                this.pushOutObstacle(_menuPos);
+            }
+            if (this.groundAt) {
+                const minMenuY = this.groundAt(_menuPos.x, _menuPos.z) + 0.65;
+                if (_menuPos.y < minMenuY) _menuPos.y = minMenuY;
+            }
+
+            // Shift look target toward camera-right so rider stands cleanly on left-center third
+            const mrx = cosO;
+            const mrz = -sinO;
+            _menuLook.set(
+                tx + mrx * MENU_LOOK_RIGHT_OFFSET,
+                ty + MENU_LOOK_HEIGHT,
+                tz + mrz * MENU_LOOK_RIGHT_OFFSET
+            );
+
+            _blendPos.set(
+                _desired.x + (_menuPos.x - _desired.x) * ease,
+                _desired.y + (_menuPos.y - _desired.y) * ease,
+                _desired.z + (_menuPos.z - _desired.z) * ease
+            );
+            _blendLook.set(
+                _gameLook.x + (_menuLook.x - _gameLook.x) * ease,
+                _gameLook.y + (_menuLook.y - _gameLook.y) * ease,
+                _gameLook.z + (_menuLook.z - _gameLook.z) * ease
+            );
+
+            if (wasFirst) {
+                this._smoothPos.copyFrom(_blendPos);
+                this._smoothLook.copyFrom(_blendLook);
+            } else if (safeDt > 0) {
+                this._smoothPos.x = expDamp(this._smoothPos.x, _blendPos.x, 7.5, safeDt);
+                this._smoothPos.y = expDamp(this._smoothPos.y, _blendPos.y, 7.5, safeDt);
+                this._smoothPos.z = expDamp(this._smoothPos.z, _blendPos.z, 7.5, safeDt);
+                this._smoothLook.x = expDamp(this._smoothLook.x, _blendLook.x, 7.5, safeDt);
+                this._smoothLook.y = expDamp(this._smoothLook.y, _blendLook.y, 7.5, safeDt);
+                this._smoothLook.z = expDamp(this._smoothLook.z, _blendLook.z, 7.5, safeDt);
+            }
+
+            if (this.pushOutObstacle) {
+                this.pushOutObstacle(this._smoothPos);
+            }
+            if (this.groundAt) {
+                const minSmoothY = this.groundAt(this._smoothPos.x, this._smoothPos.z) + 0.45;
+                if (this._smoothPos.y < minSmoothY) this._smoothPos.y = minSmoothY;
+            }
+
+            const dx = this._smoothLook.x - this._smoothPos.x;
+            const dy = this._smoothLook.y - this._smoothPos.y;
+            const dz = this._smoothLook.z - this._smoothPos.z;
+            const horiz = Math.hypot(dx, dz);
+            const camYaw = horiz > 1e-5 ? Math.atan2(dx, dz) : this.yaw;
+            const camPitch = horiz > 1e-5 ? Math.atan2(-dy, horiz) : this.pitch;
+
+            const cpm = Math.cos(camPitch);
+            this.forward.set(Math.sin(camYaw) * cpm, -Math.sin(camPitch), Math.cos(camYaw) * cpm);
+            this.right.set(Math.cos(camYaw), 0, -Math.sin(camYaw));
+            Vector3.CrossToRef(this.right, this.forward, this.up);
+            this.up.normalize();
+
+            cam.position.copyFrom(this._smoothPos);
+            cam.fov = this.fov;
+            cam.rotation.set(camPitch, camYaw, this.roll * (1 - ease));
+            return;
+        }
+
+        // Settled gameplay camera: keep showcase dampers synced for seamless future transitions
+        this._smoothPos.copyFrom(_desired);
+        this._smoothLook.copyFrom(_gameLook);
+
         cam.position.copyFrom(_desired);
         cam.fov = this.fov;
         cam.rotation.set(
