@@ -219,4 +219,13 @@ Four scoped commits built and verified with offline suites, full `npm run qa`, p
    - Verified with WebGPU Screenshot Gate 3 (0 console errors).
 
 4. QA gate expansion:
-   - Extended `scripts/qa-gate.mjs` to enforce Round 13 monument hooks in `src/main.js` and run all 5 offline verification suites (`contact`, `worm`, `obstacles`, `scarf`, `monuments` = 120 suite checks inside 22 top-level QA gates).
+   - Extended `scripts/qa-gate.mjs` to enforce Round 13 monument hooks in `src/main.js` and run all 5 offline verification suites (`contact`, `worm`, `obstacles`, `scarf`, `monuments` = 121 suite checks inside 22 top-level QA gates).
+
+## Round 14, Dec 22 2026, Solar-Eclipse 2026 VFX UX/UI Redesign (Antigravity Team 2)
+
+Redesigned the boot screen, in-game HUD, and F1 settings console in an original 2026 solar-eclipse cinematic VFX language (amber-gold upper corona, obsidian core, deep teal-abyss lower filaments, twin horizontal anamorphic lens flare, and wide-tracked minimal display type), keeping all 6 frozen boot DOM IDs, `<title>SANDWORM</title>`, all HUD IDs, and all frozen 3D lighting values untouched:
+
+- `index.html`: Live Canvas2D `#boot-corona` drawing 260 smooth quadratic-curved radial solar-corona plasma filaments transitioning from warm amber-gold above to deep teal below, drifting ember motes, dark eclipsed central orb, soft circular axial diamond blooms, twin horizontal anamorphic solar flare and glint across wide-tracked `SANDWORM`, glowing solar progress hairline (`#boot-bar`), matching `#nogpu`, and whisper-thin `#hint` flare strip. Animation loop auto-cancels as soon as `#boot` hides.
+- `src/game/spice.js`: Seamless floating diegetic HUD with feathered radial aura backdrops (zero rectangular card borders): top-left inline SVG Eclipse Progress Ring (`#spice-ring`) with solar/teal rim halo and flare pulse on collect, top-center `ECLIPSE CYCLE` countdown + hairline glint + glowing spice compass (`#spice-nav`), top-right speed + expanding golden anamorphic velocity flare bar + live state indicator (`ON FOOT` / `BREACHING` / `RIDING THE MAKER`) that glides smoothly left when F1 opens, subtle edge speed-surge glow, bottom-center 5-key optical Ability Dock (`1 SURGE` through `5 DEVIL`) with live active solar glow, and horizontal-flare center banners (`THE MAKER RISES`, `SPICE X / 12`, `THE SPICE IS YOURS`).
+- `src/ui/overlay.js`: Restyled F1 telemetry and settings drawer (`#ov`) to obsidian + solar amber-gold + teal eclipse glass, updated header to `SANDWORM`, relabeled leftover snow sections to desert terms (`Sand`, `Worm-ride`, `SSR (salt glaze)`), and toggled `body.ov-open` so the top-right velocity HUD slides cleanly clear of the drawer.
+- Verified via `npm run qa` (22/22 pass, 121/121 suite checks), `npm run build`, and 4 live WebGPU UI screenshots (boot corona, spawn HUD, active riding + `THE MAKER RISES` + `1 SURGE` flare, F1 eclipse drawer) with 0 console errors.

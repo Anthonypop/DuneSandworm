@@ -6,12 +6,14 @@
 <title>SANDWORM</title>
 <style>
     :root {
-        /* Cool-shadow palette pulled from the Horizon reference. */
-        --ink:      #160e08;
-        --ink-2:    #241610;
-        --frost:    #f2e3c6;
-        --frost-dim:#b89a72;
-        --accent:   #e07b2a;
+        --umbra:      #070605;
+        --amber-deep: #241304;
+        --teal-abyss: #071e24;
+        --ivory:      #fff6e5;
+        --sand-dim:   #c6a77c;
+        --solar:      #f2aa4c;
+        --solar-hot:  #ffe3a8;
+        --teal-glow:  #4faab8;
     }
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -20,9 +22,9 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: var(--ink);
-        color: var(--frost);
-        font-family: ui-sans-serif, "Inter", "Segoe UI", system-ui, sans-serif;
+        background: var(--umbra);
+        color: var(--ivory);
+        font-family: "Segoe UI", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
         -webkit-font-smoothing: antialiased;
     }
 
@@ -36,7 +38,7 @@
         touch-action: none;
     }
 
-    /* ---------------------------------------------------------------- boot */
+    /* ---------------------------------------------------- solar-eclipse boot */
 
     #boot {
         position: fixed;
@@ -44,23 +46,37 @@
         z-index: 100;
         display: grid;
         place-items: center;
+        overflow: hidden;
         background:
-            radial-gradient(120% 90% at 50% 42%, #2e1d10 0%, #180f08 55%, #0d0704 100%);
-        transition: opacity 900ms cubic-bezier(0.4, 0, 0.2, 1);
+            radial-gradient(62% 46% at 50% 8%, rgba(214, 134, 42, 0.34) 0%, rgba(42, 22, 6, 0.12) 48%, transparent 76%),
+            radial-gradient(68% 42% at 50% 96%, rgba(28, 120, 134, 0.26) 0%, rgba(7, 30, 36, 0.14) 50%, transparent 78%),
+            radial-gradient(40% 40% at 50% 50%, #070605 0%, #090705 55%, #040506 100%);
+        transition: opacity 950ms cubic-bezier(0.4, 0, 0.2, 1);
     }
 
     #boot.gone { opacity: 0; pointer-events: none; }
 
-    /* Faint drifting grain so the boot screen is never a flat fill. */
+    #boot-corona {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    /* Subtle film grain for optical texture */
     #boot::after {
         content: "";
         position: absolute;
         inset: -50%;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-        opacity: 0.035;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+        opacity: 0.038;
         mix-blend-mode: screen;
         animation: drift 24s linear infinite;
         pointer-events: none;
+        z-index: 2;
     }
 
     @keyframes drift {
@@ -70,64 +86,141 @@
 
     .boot-inner {
         position: relative;
-        z-index: 1;
-        width: min(560px, 78vw);
+        z-index: 3;
+        width: min(760px, 88vw);
         text-align: center;
     }
 
-    .wordmark {
-        font-size: clamp(28px, 4.4vw, 54px);
-        font-weight: 200;
-        letter-spacing: 0.62em;
-        text-indent: 0.62em; /* optical re-centre against the trailing track */
-        color: var(--frost);
+    .wordmark-wrap {
+        position: relative;
+        display: inline-block;
+        padding: 12px 0;
+    }
+
+    /* Twin horizontal anamorphic solar flare slicing across the title */
+    .wordmark-flare {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: min(88vw, 1040px);
+        height: 1px;
+        transform: translate(-50%, -50%);
+        background: linear-gradient(
+            90deg,
+            transparent 0%,
+            rgba(242, 170, 76, 0.12) 18%,
+            rgba(255, 224, 160, 0.55) 48%,
+            rgba(255, 250, 232, 0.98) 72%,
+            rgba(242, 170, 76, 0.42) 86%,
+            transparent 100%
+        );
+        box-shadow:
+            0 -4px 0 -0.2px rgba(255, 224, 152, 0.32),
+            0 4px 0 -0.2px rgba(255, 224, 152, 0.32),
+            0 0 12px 1px rgba(255, 200, 108, 0.45);
         opacity: 0;
-        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
+        animation: flareIn 1100ms cubic-bezier(0.16, 1, 0.3, 1) 80ms forwards;
+        pointer-events: none;
+    }
+
+    .wordmark-glint {
+        position: absolute;
+        left: 84%;
+        top: 50%;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        transform: translate(-50%, -50%);
+        background: radial-gradient(circle, #ffffff 0%, #fff0c8 26%, rgba(242, 170, 76, 0.48) 54%, transparent 100%);
+        box-shadow: 0 0 36px 10px rgba(255, 206, 118, 0.72);
+        opacity: 0;
+        animation: glintPulse 3.8s ease-in-out 180ms infinite;
+        pointer-events: none;
+    }
+
+    @keyframes flareIn {
+        from { opacity: 0; transform: translate(-50%, -50%) scaleX(0.35); }
+        to   { opacity: 0.92; transform: translate(-50%, -50%) scaleX(1); }
+    }
+
+    @keyframes glintPulse {
+        0%, 100% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.92); }
+        50%      { opacity: 1.0;  transform: translate(-50%, -50%) scale(1.16); }
+    }
+
+    .wordmark {
+        position: relative;
+        font-size: clamp(28px, 5.2vw, 62px);
+        font-weight: 100;
+        letter-spacing: 0.72em;
+        text-indent: 0.72em;
+        color: var(--ivory);
+        text-shadow:
+            0 0 18px rgba(255, 224, 162, 0.42),
+            0 0 48px rgba(232, 146, 44, 0.28);
+        opacity: 0;
+        animation: rise 900ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
     }
 
     .tagline {
-        margin-top: 1.4em;
+        margin-top: 1.8em;
         font-size: 11px;
-        font-weight: 400;
-        letter-spacing: 0.34em;
-        text-indent: 0.34em;
+        font-weight: 300;
+        letter-spacing: 0.54em;
+        text-indent: 0.54em;
         text-transform: uppercase;
-        color: var(--frost-dim);
+        color: rgba(255, 232, 196, 0.76);
+        text-shadow: 0 0 14px rgba(242, 170, 76, 0.25);
         opacity: 0;
-        animation: rise 1400ms cubic-bezier(0.16, 1, 0.3, 1) 420ms forwards;
+        animation: rise 950ms cubic-bezier(0.16, 1, 0.3, 1) 180ms forwards;
     }
 
     @keyframes rise {
-        from { opacity: 0; transform: translate3d(0, 14px, 0); }
+        from { opacity: 0; transform: translate3d(0, 12px, 0); }
         to   { opacity: 1; transform: none; }
     }
 
     .bar {
         position: relative;
-        margin: 3.6em auto 0;
-        width: 100%;
+        margin: 4.2em auto 0;
+        width: min(440px, 76vw);
         height: 1px;
-        background: rgba(242, 227, 198, 0.13);
-        overflow: hidden;
+        background: linear-gradient(90deg, transparent, rgba(255, 226, 175, 0.22) 20%, rgba(255, 226, 175, 0.22) 80%, transparent);
+        overflow: visible;
     }
 
     .bar-fill {
         position: absolute;
         inset: 0 auto 0 0;
         width: 0%;
-        background: linear-gradient(90deg, transparent, var(--accent) 60%, #fff3dd);
-        box-shadow: 0 0 14px rgba(224, 123, 42, 0.55);
-        transition: width 380ms cubic-bezier(0.4, 0, 0.2, 1);
+        height: 1px;
+        background: linear-gradient(90deg, rgba(79, 170, 184, 0.35), var(--solar) 65%, #fff9ec);
+        box-shadow: 0 0 14px rgba(242, 170, 76, 0.75);
+        transition: width 360ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .bar-fill::after {
+        content: "";
+        position: absolute;
+        right: -3px;
+        top: 50%;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        transform: translateY(-50%);
+        background: #fff9ec;
+        box-shadow: 0 0 14px 3px rgba(255, 210, 128, 0.85);
     }
 
     .phase {
-        margin-top: 1.5em;
-        height: 1em;
+        margin-top: 1.7em;
+        height: 1.2em;
         font-size: 10px;
-        font-weight: 400;
-        letter-spacing: 0.2em;
+        font-weight: 300;
+        letter-spacing: 0.34em;
+        text-indent: 0.34em;
         text-transform: uppercase;
-        color: var(--frost-dim);
+        color: rgba(214, 184, 144, 0.78);
         font-variant-numeric: tabular-nums;
     }
 
@@ -139,40 +232,62 @@
         z-index: 200;
         display: none;
         place-items: center;
-        background: var(--ink);
+        background:
+            radial-gradient(60% 45% at 50% 10%, rgba(214, 134, 42, 0.22), transparent 72%),
+            radial-gradient(60% 45% at 50% 95%, rgba(28, 120, 134, 0.22), transparent 72%),
+            var(--umbra);
         padding: 2rem;
         text-align: center;
         font-size: 13px;
-        letter-spacing: 0.06em;
-        line-height: 1.7;
-        color: var(--frost-dim);
+        letter-spacing: 0.12em;
+        line-height: 1.85;
+        color: var(--sand-dim);
     }
 
     #nogpu.show { display: grid; }
-    #nogpu b { color: var(--frost); font-weight: 500; }
+    #nogpu b {
+        color: var(--ivory);
+        font-weight: 400;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        text-shadow: 0 0 16px rgba(242, 170, 76, 0.4);
+    }
 
-    /* ------------------------------------------------------------- hint */
+    /* ----------------------------------------------------- whisper hint bar */
 
     #hint {
         position: fixed;
         left: 50%;
-        bottom: 38px;
-        z-index: 50;
+        bottom: 66px;
+        z-index: 62;
         transform: translateX(-50%);
-        font-size: 12px;
-        letter-spacing: 0.14em;
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0.28em;
         text-transform: uppercase;
-        color: rgba(242, 227, 198, 0.88);
-        text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
+        color: rgba(255, 238, 206, 0.88);
+        text-shadow: 0 1px 12px rgba(0, 0, 0, 0.9), 0 0 18px rgba(242, 170, 76, 0.35);
         pointer-events: none;
-        width: min(1100px, 94vw);
+        width: min(920px, 92vw);
         text-align: center;
-        line-height: 1.7;
-        padding: 8px 14px;
-        background: rgba(20, 12, 6, 0.55);
+        line-height: 1.6;
+        padding: 6px 22px;
+        background: linear-gradient(90deg, transparent 0%, rgba(10, 7, 4, 0.52) 20%, rgba(10, 7, 4, 0.52) 80%, transparent 100%);
         opacity: 0;
-        transition: opacity 700ms ease;
+        transition: opacity 750ms ease;
     }
+
+    #hint::before,
+    #hint::after {
+        content: "";
+        position: absolute;
+        left: 16%;
+        right: 16%;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(242, 170, 76, 0.36), transparent);
+    }
+    #hint::before { top: 0; }
+    #hint::after  { bottom: 0; }
 
     #hint.show { opacity: 1; }
 </style>
@@ -180,12 +295,17 @@
 <body>
     <canvas id="view" tabindex="0"></canvas>
 
-    <div id="hint">click to look · wasd to move · hold right click ride worm · 1 surge · hold 2 lash · 3 blow · 4 shards · 5 devil · f1 settings</div>
+    <div id="hint">click to look &middot; wasd move &middot; hold right click or space to ride &middot; f1 settings</div>
 
     <div id="boot">
+        <canvas id="boot-corona" aria-hidden="true"></canvas>
         <div class="boot-inner">
-            <div class="wordmark">SANDWORM</div>
-            <div class="tagline">ride the maker, collect the spice</div>
+            <div class="wordmark-wrap">
+                <div class="wordmark-flare"></div>
+                <div class="wordmark-glint"></div>
+                <div class="wordmark">SANDWORM</div>
+            </div>
+            <div class="tagline">ride the maker &middot; collect the spice</div>
             <div class="bar"><div class="bar-fill" id="boot-bar"></div></div>
             <div class="phase" id="boot-phase">initialising</div>
         </div>
@@ -197,6 +317,194 @@
             SANDWORM requires a WebGPU-capable browser. Try Chrome 113+ on a desktop GPU.
         </div>
     </div>
+
+    <script>
+    (() => {
+        const boot = document.getElementById("boot");
+        const cv = document.getElementById("boot-corona");
+        if (!boot || !cv) return;
+        const ctx = cv.getContext("2d");
+        if (!ctx) return;
+
+        let w = 0, h = 0, dpr = 1;
+        const resize = () => {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            w = window.innerWidth;
+            h = window.innerHeight;
+            cv.width = Math.max(1, Math.floor(w * dpr));
+            cv.height = Math.max(1, Math.floor(h * dpr));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        };
+        resize();
+        window.addEventListener("resize", resize);
+
+        const RAYS = 260;
+        const seedPhase = new Float32Array(RAYS);
+        const seedLen = new Float32Array(RAYS);
+        const seedFreq = new Float32Array(RAYS);
+        for (let i = 0; i < RAYS; i++) {
+            seedPhase[i] = (i * 2.3999632) % (Math.PI * 2);
+            seedLen[i] = 0.72 + ((Math.sin(i * 17.3) * 0.5 + 0.5) * 0.68);
+            seedFreq[i] = 2.0 + (i % 5) * 0.55;
+        }
+
+        const MOTES = 46;
+        const motes = [];
+        for (let i = 0; i < MOTES; i++) {
+            motes.push({
+                a: Math.random() * Math.PI * 2,
+                r: 0.75 + Math.random() * 1.45,
+                sp: (Math.random() - 0.5) * 0.08,
+                sz: 0.6 + Math.random() * 1.5,
+                ph: Math.random() * Math.PI * 2,
+            });
+        }
+
+        const t0 = performance.now();
+        let rafId = 0;
+        const draw = (now) => {
+            if (!document.body.contains(boot) || boot.classList.contains("gone")) {
+                window.removeEventListener("resize", resize);
+                cancelAnimationFrame(rafId);
+                return;
+            }
+            const t = (now - t0) * 0.001;
+            ctx.clearRect(0, 0, w, h);
+
+            const cx = w * 0.5;
+            const cy = h * 0.5;
+            const orbR = Math.min(w, h) * 0.235;
+            const maxRay = Math.min(w, h) * 0.42;
+
+            // Soft golden-top / teal-bottom celestial aura behind eclipsed orb
+            const auraTop = ctx.createRadialGradient(cx, cy - orbR * 0.95, orbR * 0.08, cx, cy - orbR * 0.35, maxRay * 1.18);
+            auraTop.addColorStop(0, "rgba(255, 214, 128, 0.32)");
+            auraTop.addColorStop(0.35, "rgba(220, 134, 38, 0.16)");
+            auraTop.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = auraTop;
+            ctx.fillRect(0, 0, w, h);
+
+            const auraBot = ctx.createRadialGradient(cx, cy + orbR * 1.1, orbR * 0.06, cx, cy + orbR * 0.55, maxRay * 1.05);
+            auraBot.addColorStop(0, "rgba(56, 178, 196, 0.22)");
+            auraBot.addColorStop(0.42, "rgba(18, 92, 108, 0.11)");
+            auraBot.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = auraBot;
+            ctx.fillRect(0, 0, w, h);
+
+            // Smooth undulating radial solar-corona plasma filaments
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            const segs = 18;
+            for (let i = 0; i < RAYS; i++) {
+                const a = (i / RAYS) * Math.PI * 2;
+                const ca = Math.cos(a), sa = Math.sin(a);
+                const px = -sa, py = ca;
+                const bottomness = Math.max(0, sa);
+                const topness = Math.max(0, -sa);
+                const len = maxRay * seedLen[i] * (0.72 + 0.30 * Math.sin(a * 3 + t * 0.45));
+                const amp = 4.6 + 8.0 * seedLen[i];
+
+                // Warm amber-gold upper/side corona transitioning to cool teal-gold plasma below
+                const rCol = Math.round(248 - bottomness * 150);
+                const gCol = Math.round(182 - bottomness * 8 + topness * 22);
+                const bCol = Math.round(82 + bottomness * 118);
+                const alpha = (0.12 + 0.16 * topness + 0.10 * bottomness) * (0.78 + 0.22 * Math.sin(t * 1.4 + seedPhase[i]));
+
+                ctx.strokeStyle = `rgba(${rCol},${gCol},${bCol},${alpha.toFixed(3)})`;
+                ctx.lineWidth = i % 3 === 0 ? 1.4 : 0.85;
+                ctx.beginPath();
+                let prevX = cx + ca * (orbR * 0.95);
+                let prevY = cy + sa * (orbR * 0.95);
+                ctx.moveTo(prevX, prevY);
+                for (let s = 1; s <= segs; s++) {
+                    const u = s / segs;
+                    const dist = orbR * 0.95 + u * len;
+                    const wave = (
+                        Math.sin(u * 4.4 * seedFreq[i] - t * 1.55 + seedPhase[i]) * 0.78 +
+                        Math.sin(u * 8.6 + t * 0.9 + seedPhase[i] * 1.7) * 0.22
+                    ) * amp * u * (1 - u * 0.22);
+                    const x = cx + ca * dist + px * wave;
+                    const y = cy + sa * dist + py * wave;
+                    const mx = (prevX + x) * 0.5;
+                    const my = (prevY + y) * 0.5;
+                    ctx.quadraticCurveTo(prevX, prevY, mx, my);
+                    prevX = x;
+                    prevY = y;
+                }
+                ctx.lineTo(prevX, prevY);
+                ctx.stroke();
+            }
+
+            // Drifting spice-ember dust motes
+            for (let i = 0; i < MOTES; i++) {
+                const m = motes[i];
+                const ang = m.a + t * m.sp;
+                const rad = orbR * m.r;
+                const mx = cx + Math.cos(ang) * rad;
+                const my = cy + Math.sin(ang) * rad;
+                const tw = 0.25 + 0.75 * (Math.sin(t * 2.1 + m.ph) * 0.5 + 0.5);
+                const isBot = my > cy + orbR * 0.4;
+                ctx.fillStyle = isBot
+                    ? `rgba(128, 224, 232, ${(tw * 0.35).toFixed(3)})`
+                    : `rgba(255, 222, 152, ${(tw * 0.45).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(mx, my, m.sz, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Dark eclipsed central orb (occludes inner ray roots cleanly)
+            const orbGrad = ctx.createRadialGradient(cx, cy - orbR * 0.35, orbR * 0.1, cx, cy, orbR * 1.03);
+            orbGrad.addColorStop(0, "rgba(18, 12, 7, 0.86)");
+            orbGrad.addColorStop(0.76, "rgba(7, 6, 5, 0.94)");
+            orbGrad.addColorStop(0.96, "rgba(12, 10, 8, 0.78)");
+            orbGrad.addColorStop(1, "rgba(12, 10, 8, 0)");
+            ctx.fillStyle = orbGrad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, orbR * 1.03, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Soft vertical axial eclipse diamond gleams (circular bloom + soft vertical shaft)
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+
+            const topY = cy - orbR * 0.64;
+            const gTopHalo = ctx.createRadialGradient(cx, topY, 0, cx, topY, orbR * 0.42);
+            gTopHalo.addColorStop(0, "rgba(255, 250, 234, 0.92)");
+            gTopHalo.addColorStop(0.12, "rgba(255, 206, 108, 0.62)");
+            gTopHalo.addColorStop(0.38, "rgba(224, 134, 36, 0.20)");
+            gTopHalo.addColorStop(1, "rgba(224, 134, 36, 0)");
+            ctx.fillStyle = gTopHalo;
+            ctx.beginPath();
+            ctx.arc(cx, topY, orbR * 0.42, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Subtle vertical optical glint streak on top solar point
+            const vStreak = ctx.createLinearGradient(cx, topY - orbR * 0.26, cx, topY + orbR * 0.26);
+            vStreak.addColorStop(0, "rgba(255, 214, 128, 0)");
+            vStreak.addColorStop(0.5, "rgba(255, 244, 216, 0.72)");
+            vStreak.addColorStop(1, "rgba(255, 214, 128, 0)");
+            ctx.fillStyle = vStreak;
+            ctx.fillRect(cx - 1.5, topY - orbR * 0.26, 3, orbR * 0.52);
+
+            const botY = cy + orbR * 0.42;
+            const gBotHalo = ctx.createRadialGradient(cx, botY, 0, cx, botY, orbR * 0.24);
+            gBotHalo.addColorStop(0, "rgba(255, 240, 200, 0.78)");
+            gBotHalo.addColorStop(0.22, "rgba(235, 148, 52, 0.34)");
+            gBotHalo.addColorStop(0.6, "rgba(180, 104, 34, 0.08)");
+            gBotHalo.addColorStop(1, "rgba(180, 104, 34, 0)");
+            ctx.fillStyle = gBotHalo;
+            ctx.beginPath();
+            ctx.arc(cx, botY, orbR * 0.24, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+
+            rafId = requestAnimationFrame(draw);
+        };
+        rafId = requestAnimationFrame(draw);
+    })();
+    </script>
 
     <script type="module" src="/src/main.js"></script>
 </body>
